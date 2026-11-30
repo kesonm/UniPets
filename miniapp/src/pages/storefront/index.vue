@@ -6,6 +6,7 @@ import { servicePhone } from '../../../../shared/h5-discovery.mjs'
 import { jobCityLabel } from '../../../../shared/h5-jobs.mjs'
 import ChoiceField from '../../components/ChoiceField.vue'
 import LoadState from '../../components/LoadState.vue'
+import PublisherOverview from '../../components/PublisherOverview.vue'
 import UiIcon from '../../components/UiIcon.vue'
 import { money } from '../../lib/cart'
 import { api, go, message, productCover, publicImage, servicePostImage } from '../../lib/client'
@@ -95,6 +96,7 @@ function call() {
       </view>
       <button v-if="servicePhone(store.phone)" class="small storefront-contact" @tap="call">联系门店</button>
     </view>
+    <PublisherOverview v-if="store" kind="store" :id="id"/>
     <view v-if="store" class="browse-filters storefront-filters">
       <ChoiceField v-model="kind" :options="filters" appearance="filter" />
     </view>

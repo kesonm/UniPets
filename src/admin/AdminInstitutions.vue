@@ -3,6 +3,10 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   institutionTypes,
+  qualificationIds,
+  qualifications,
+  isQualification,
+  type QualificationType,
   applicationStatuses,
   institutionPermissions,
   institutionContent,
@@ -16,6 +20,7 @@ const endpoint = '/admin/stores/institutions'
 const status = ref<ApplicationStatus | ''>('pending'),
   page = ref(1),
   more = ref(false)
+const typeFilter = ref<QualificationType | ''>('')
 const items = ref<ReviewItem[]>([]),
   selected = ref<ReviewItem>(),
   reason = ref('')
@@ -31,7 +36,11 @@ async function load() {
   error.value = ''
   try {
     const result = await api<{ items: ReviewItem[]; hasMore: boolean }>(
-      endpoint + '?page=' + page.value + (status.value ? '&status=' + status.value : '')
+      endpoint +
+        '?page=' +
+        page.value +
+        (status.value ? '&status=' + status.value : '') +
+        (typeFilter.value ? '&type=' + typeFilter.value : '')
     )
     if (request !== revision) return
     if (page.value > 1 && !result.items.length) {
@@ -94,9 +103,13 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <section class="admin-panel" aria-label="机构入驻审核" :aria-busy="loading">
+  <section class="admin-panel" aria-label="主体资质审核" :aria-busy="loading">
     <div class="admin-toolbar">
-      <h2>机构入驻审核</h2>
+      <h2>主体资质审核</h2>
+      <select v-model="typeFilter" aria-label="资质类型" @change="goToPage(1)">
+        <option value="">全部资质</option>
+        <option v-for="q in qualificationIds" :key="q" :value="q">{{ qualifications[q].label }}</option>
+      </select>
       <select v-model="status" aria-label="申请状态" @change="goToPage(1)">
         <option value="">全部状态</option>
         <option v-for="(label, id) in applicationStatuses" :key="id" :value="id">{{ label }}</option>
@@ -132,10 +145,16 @@ onBeforeUnmount(() => {
                 })
               }}
             </td>
-            <td>{{ applicationStatuses[item.status] }}</td>
+            <td>
+              {{
+                item.status === 'pending' && !isQualification(item.type)
+                  ? '待申请人选择新资质'
+                  : applicationStatuses[item.status]
+              }}
+            </td>
             <td>
               <button class="admin-text-button" @click="open(item)">
-                {{ item.status === 'pending' ? '查看并审核' : '查看详情' }}
+                {{ item.status === 'pending' && isQualification(item.type) ? '查看并审核' : '查看详情' }}
               </button>
             </td>
           </tr>
@@ -150,9 +169,7 @@ onBeforeUnmount(() => {
         上一页
       </button>
       <span>第 {{ page }} 页</span>
-      <button class="admin-button" :disabled="loading || !more" @click="goToPage(page + 1)">
-        下一页
-      </button>
+      <button class="admin-button" :disabled="loading || !more" @click="goToPage(page + 1)">下一页</button>
     </div>
     <el-dialog
       :model-value="!!selected"
@@ -166,7 +183,9 @@ onBeforeUnmount(() => {
       <template v-if="selected">
         <h3>{{ selected.name }}</h3>
         <dl class="review-fields">
-          <dt>申请身份</dt>
+          <dt>发布主体</dt>
+          <dd>{{ selected.subjectName }}</dd>
+          <dt>申请资质</dt>
           <dd>{{ institutionTypes[selected.type] }} · {{ applicationStatuses[selected.status] }}</dd>
           <dt>经办账号</dt>
           <dd>{{ selected.applicant }}</dd>
@@ -182,7 +201,7 @@ onBeforeUnmount(() => {
           <dd>
             {{
               [
-                ...(selected.type === 'merchant' ? ['周边服务'] : []),
+                ...(['merchant', 'serviceAgency'].includes(selected.type) ? ['周边服务'] : []),
                 ...institutionPermissions[selected.type].map((id) => institutionContent[id].label),
               ].join('、')
             }}
@@ -204,7 +223,12 @@ onBeforeUnmount(() => {
           </a>
         </div>
         <p v-if="!selected.available" class="admin-error">该地点已停用或地址已变更，请重新核对。</p>
-        <template v-if="selected.status === 'pending' || selected.status === 'approved'">
+        <template
+          v-if="
+            (selected.status === 'pending' && isQualification(selected.type)) ||
+            selected.status === 'approved'
+          "
+        >
           <label for="institution-review-note">审核意见（驳回或撤销时必填）</label>
           <el-input id="institution-review-note" v-model="reason" type="textarea" maxlength="400" :rows="3" />
         </template>
@@ -212,7 +236,7 @@ onBeforeUnmount(() => {
       </template>
       <template #footer>
         <button class="admin-button" :disabled="working" @click="selected = undefined">关闭</button>
-        <template v-if="selected?.status === 'pending'">
+        <template v-if="selected?.status === 'pending' && isQualification(selected.type)">
           <button class="admin-button" :disabled="working" @click="review('rejected')">驳回申请</button>
           <button
             class="admin-button admin-primary"

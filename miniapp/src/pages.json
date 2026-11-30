@@ -59,7 +59,7 @@
     },
     {
       "path": "pages/institutions/index",
-      "style": { "navigationBarTitleText": "机构入驻", "navigationBarBackgroundColor": "#f5f4f1" }
+      "style": { "navigationBarTitleText": "门店与机构", "navigationBarBackgroundColor": "#f5f4f1" }
     },
     {
       "path": "pages/institution-publish/index",

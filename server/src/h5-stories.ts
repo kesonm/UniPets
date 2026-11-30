@@ -88,7 +88,13 @@ h5StoriesRouter.put('/stories/:id', requireAuth, async (req,res) => {
   if (!story) throw new HttpError(404, '作品不存在')
   await assertPetPhoto(req.user.id,story.petId,input.coverAssetId)
   await transaction(async connection => {
-    if (input.storeId) await requirePublishingStore(connection,input.storeId,req.user.id)
+    let storeId = input.storeId
+    if (input.publish && storeId === undefined) {
+      const [[existing]] = await connection.execute<RowDataPacket[]>(
+        'SELECT store_id AS storeId FROM h5_stories WHERE id=? AND user_id=? FOR UPDATE',[id,req.user.id])
+      storeId = existing?.storeId
+    }
+    if (storeId) await requirePublishingStore(connection,storeId,req.user.id)
     await connection.execute(`UPDATE h5_stories SET title=?,scenes=?,cover_asset_id=?,
       store_id=IF(?, ?, store_id),published_at=IF(?,COALESCE(published_at,UTC_TIMESTAMP(3)),NULL) WHERE id=? AND user_id=?`,
     [input.title,JSON.stringify(input.scenes),input.coverAssetId,input.storeId!==undefined,input.storeId??null,input.publish,id,req.user.id])

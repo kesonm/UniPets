@@ -2,7 +2,9 @@ import { Router } from 'express'
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
 import { z } from 'zod'
 import { catalogProductHasCover, catalogStore, catalogVisible, servicePostScope, servicePostVisible } from './catalog.js'
-import { rows } from './db.js'
+import { rows, transaction } from './db.js'
+import { requireAuth } from './auth.js'
+import { storeGrant } from './institution-access.js'
 import { HttpError } from './errors.js'
 import { publicStoreJobScope, storeJobsFrom } from './h5-jobs.js'
 
@@ -17,7 +19,23 @@ export async function requirePublishingStore(connection: PoolConnection, storeId
     [storeId,owner],
   )
   if (!store) throw new HttpError(404,'门店不存在或暂不可发布')
+  await storeGrant(connection, storeId, owner)
 }
+
+// Older multi-SKU drafts predate qualifications. Attach the current grant before they can go on sale.
+h5StorefrontRouter.post('/catalog/store-products/:id/publish', requireAuth, async (req,_res,next) => {
+  const id = uuid.parse(req.params.id)
+  await transaction(async conn => {
+    const [[item]] = await conn.execute<RowDataPacket[]>(
+      `SELECT i.store_id AS storeId,i.published FROM h5_catalog_items i
+       JOIN h5_stores s ON s.id=i.store_id WHERE i.id=? AND i.kind='product' AND s.owner_user_id=? FOR UPDATE OF i`,
+      [id,req.user.id])
+    if (!item) throw new HttpError(404,'商品不存在')
+    const grant = await storeGrant(conn,item.storeId,req.user.id,'petStore')
+    if (!item.published) await conn.execute('UPDATE h5_catalog_items SET institution_application_id=? WHERE id=?',[grant,id])
+  })
+  next()
+})
 
 h5StorefrontRouter.get('/catalog/cart-stores', async (req,res) => {
   const {ids} = z.object({

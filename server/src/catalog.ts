@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { h5Areas } from '../../shared/h5-areas.mjs'
 import { db } from './db.js'
-import { institutionItemVisible } from './institution-access.js'
+import { institutionItemVisible, storeGrant } from './institution-access.js'
 
 export const catalogModules = z.enum(['immortality','services','friends','charity','shop','medical','travel','education'])
 export const catalogKinds = z.enum(['article','appointment','enrollment','product','group','link'])
@@ -61,11 +61,15 @@ export async function createCatalogItem(
   item: CatalogInput & {storeId?: string|null; publisherId?: string},
   connection: Pick<typeof db,'execute'> = db,
 ) {
+  const required = item.kind === 'product' ? 'petStore' : item.module === 'services' ? 'serviceAgency' : null
+  const grant = required && item.publisherId && item.storeId
+    ? await storeGrant(connection, item.storeId, item.publisherId, required) : null
   const id = randomUUID()
   await connection.execute(`INSERT INTO h5_catalog_items
     (id,module,category,kind,title,provider,description,area,venue,starts_at,closes_at,price_cents,
       stock,external_url,published,store_id,publisher_user_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [id,...catalogValues(item),item.publisherId ?? null])
+  if (grant) await connection.execute('UPDATE h5_catalog_items SET institution_application_id=? WHERE id=?', [grant,id])
   return id
 }
 
@@ -76,4 +80,4 @@ export const catalogVenue = 'COALESCE(i.venue,store.address)'
 export const catalogVisible = `i.published=TRUE AND (store.id IS NULL OR store.enabled=TRUE) AND ${institutionItemVisible}`
 export const catalogProductHasCover = `EXISTS(SELECT 1 FROM h5_product_covers cover WHERE cover.item_id=i.id)`
 export const servicePostScope = "i.module='services' AND i.kind NOT IN ('product','group')"
-export const servicePostVisible = `${servicePostScope} AND i.published=TRUE AND store.enabled=TRUE`
+export const servicePostVisible = `${servicePostScope} AND i.published=TRUE AND store.enabled=TRUE AND ${institutionItemVisible}`

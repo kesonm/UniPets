@@ -22,7 +22,7 @@ http://:8080 {
 	}
 	@institutionImage {
 		method GET HEAD
-		path_regexp "^/api/h5/catalog/institutions/items/[0-9a-fA-F-]{36}/images/[1-3]$"
+		path_regexp "^/api/h5/catalog/institutions/(items/[0-9a-fA-F-]{36}/images/[1-3]|subjects/(store|org)/[0-9a-fA-F-]{36}/avatar)$"
 	}
 	handle @institutionImage {
 		reverse_proxy api:3008

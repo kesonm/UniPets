@@ -205,8 +205,8 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
     <template v-if="event || item">
       <view class="card">
         <text class="title">{{ event?.title || item?.title }}</text>
-        <button v-if="item?.institutionId" class="text-button" @tap="go('institution',{id:item.institutionId})">查看认证机构主页 ›</button>
-        <StoreLink v-if="item?.storeId && (!item.institutionId || item.kind === 'product')" :store-id="item.storeId" :name="item.provider" />
+        <button v-if="item?.institutionId && !item.storeId" class="text-button" @tap="go('institution',{id:item.institutionId})">查看认证机构主页 ›</button>
+        <StoreLink v-if="item?.storeId" :store-id="item.storeId" :name="item.provider" />
         <text v-else-if="!item?.institutionId" class="sub">{{ event?.organizer || item?.provider }}</text>
         <image v-if="item?.kind==='product' && item.hasCover && !item.institutionImageCount" class="product-detail-cover" :src="productCover(item.id)" mode="aspectFill" />
         <text v-if="event" class="line">

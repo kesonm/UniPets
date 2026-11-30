@@ -5,7 +5,12 @@ import { z } from 'zod'
 import {
   institutionContent,
   institutionPermissions,
-  institutionTypes,
+  isQualification,
+  qualifications,
+  legacySplits,
+  isClinical,
+  type QualificationType,
+  type LegacyType,
   type ContentType,
   type InstitutionType,
 } from '../../shared/institutions.mjs'
@@ -16,6 +21,8 @@ import { db, rows, transaction } from './db.js'
 import { coordinatesInput, districtForPoint } from './districts.js'
 import { HttpError } from './errors.js'
 import { applicationFrom, approvedApplication, usableSite } from './institution-access.js'
+import { ownedSite, resolveSubject } from './publisher-subject.js'
+import { publisherProfiles } from './publisher-profiles.js'
 import { mapPointToWgs84 } from './map-coordinates.js'
 import { postImagePosition, postImagesInput, readPostImage } from './post-images.js'
 
@@ -23,23 +30,25 @@ export const institutionsRouter = Router()
 // Mounted after requireAuth and the administrator check in adminRouter.
 export const institutionReviewRouter = Router()
 const uuid = z.string().uuid()
-const typeInput = z.custom<InstitutionType>(
-  (s) => typeof s === 'string' && Object.hasOwn(institutionTypes, s),
-  '请选择机构类型'
+const typeInput = z.custom<QualificationType>(
+  (s) => typeof s === 'string' && isQualification(s),
+  '请选择八类独立资质中的一项'
 )
 const contentInput = z.custom<ContentType>(
   (s) => typeof s === 'string' && Object.hasOwn(institutionContent, s),
   '请选择发布类型'
 )
-const appFields = `a.id, org.id AS institutionId, org.name, a.type, a.status, a.store_id AS storeId,
+const appFields = `a.id, org.id AS institutionId, COALESCE(a.registered_name,org.name) AS name, COALESCE(site.name,org.display_name,org.name) AS subjectName, a.public_details AS publicDetails, a.source_application_id AS sourceId, a.type, a.status, a.store_id AS storeId,
   site.name AS storeName, a.site_address AS siteAddress, a.phone, a.reference_no AS reference, a.notes, a.reason,
   a.submitted_at AS submittedAt, (${usableSite}) AS available,
   (SELECT COUNT(*) FROM h5_institution_proofs proof WHERE proof.application_id=a.id) AS proofCount`
 
-institutionsRouter.get('/mine', requireAuth, async (req, res) => {
+institutionsRouter.use('/subjects', publisherProfiles)
+institutionsRouter.get(['/mine', '/workspace'], requireAuth, async (req, res) => {
   res.json({
     items: await rows(
-      `SELECT ${appFields} ${applicationFrom} WHERE org.owner_user_id=? ORDER BY a.submitted_at DESC,a.id`,
+      `SELECT ${appFields} ${applicationFrom} WHERE org.owner_user_id=?
+      ${req.path === '/mine' ? "AND a.type IN ('merchant','hospital','school','charity','rescue')" : ''} ORDER BY a.submitted_at DESC,a.id`,
       [req.user.id]
     ),
   })
@@ -50,6 +59,7 @@ institutionsRouter.post('/applications', requireAuth, async (req, res) => {
     .object({
       name: z.string().trim().min(2, '请填写机构全称').max(120),
       type: typeInput,
+      institutionId: uuid.optional(),
       storeId: uuid.nullable(),
       phone: z.string().trim().max(40).refine(servicePhone, '请填写机构联系电话'),
       reference: z.string().trim().max(120),
@@ -59,34 +69,23 @@ institutionsRouter.post('/applications', requireAuth, async (req, res) => {
     .strict()
     .parse(req.body)
   if (!input.proofs.length) throw new HttpError(400, '请上传机构证明材料')
-  if (['merchant', 'hospital'].includes(input.type) && !input.storeId)
-    throw new HttpError(400, '请选择已绑定的经营地点')
-  if (['hospital', 'charity'].includes(input.type) && !input.reference)
+  if (qualifications[input.type].site && !input.storeId) throw new HttpError(400, '请选择已绑定的经营地点')
+  if ((isClinical(input.type) || input.type === 'charity') && !input.reference)
     throw new HttpError(400, '请填写对应的证照编号')
   const proofs = await Promise.all(input.proofs.map(readPostImage))
   const id = randomUUID()
   try {
     await transaction(async (conn) => {
-      let site: RowDataPacket | undefined
-      if (input.storeId) {
-        const [[owned]] = await conn.execute<RowDataPacket[]>(
-          `SELECT address,latitude,longitude FROM h5_stores
-          WHERE id=? AND owner_user_id=? AND enabled=TRUE FOR SHARE`,
-          [input.storeId, req.user.id]
-        )
-        if (!owned) throw new HttpError(403, '请选择自己已绑定且营业中的门店')
-        site = owned
-      }
-      await conn.execute(
-        'INSERT INTO h5_institutions (id,owner_user_id,name) VALUES (?,?,?) ON DUPLICATE KEY UPDATE id=id',
-        [randomUUID(), req.user.id, input.name]
-      )
+      const site = input.storeId ? await ownedSite(conn, req.user.id, input.storeId) : undefined
+      const org = await resolveSubject(conn, req.user.id, site, input.name, input.institutionId)
       await conn.execute(
         `INSERT INTO h5_institution_applications
-        (id,institution_id,type,store_id,site_address,site_latitude,site_longitude,phone,reference_no,notes,submitted_at)
-        SELECT ?,id,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3) FROM h5_institutions WHERE owner_user_id=? AND name=?`,
+        (id,institution_id,registered_name,type,store_id,site_address,site_latitude,site_longitude,phone,reference_no,notes,submitted_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3))`,
         [
           id,
+          org,
+          input.name,
           input.type,
           input.storeId,
           site?.address ?? null,
@@ -95,8 +94,6 @@ institutionsRouter.post('/applications', requireAuth, async (req, res) => {
           input.phone,
           input.reference,
           input.notes,
-          req.user.id,
-          input.name,
         ]
       )
       for (const [index, image] of proofs.entries()) {
@@ -114,6 +111,69 @@ institutionsRouter.post('/applications', requireAuth, async (req, res) => {
   res.status(201).json({ id })
 })
 
+institutionsRouter.post('/applications/:id/split', requireAuth, async (req, res) => {
+  const source = uuid.parse(req.params.id)
+  const { types } = z
+    .object({ types: z.array(typeInput).min(1).max(2) })
+    .strict()
+    .parse(req.body)
+  if (new Set(types).size !== types.length) throw new HttpError(400, '请选择不同的资质')
+  try {
+    const ids = await transaction(async (conn) => {
+      const [[old]] = await conn.execute<RowDataPacket[]>(
+        `SELECT a.type,a.status,a.store_id AS storeId,org.name,a.institution_id AS orgId,
+          (SELECT COUNT(*) FROM h5_institution_proofs p WHERE p.application_id=a.id) AS proofs
+         ${applicationFrom} WHERE a.id=? AND org.owner_user_id=? FOR UPDATE`,
+        [source, req.user.id]
+      )
+      if (!old || !Object.hasOwn(legacySplits, old.type)) throw new HttpError(404, '未找到可拆分的旧申请')
+      if (!old.proofs || types.some((type) => !legacySplits[old.type as LegacyType].includes(type)))
+        throw new HttpError(400, '所选资质与原申请材料不匹配')
+      const [children] = await conn.execute<RowDataPacket[]>(
+        'SELECT id,type FROM h5_institution_applications WHERE source_application_id=?',
+        [source]
+      )
+      if (!['pending', 'approved'].includes(old.status) && !(old.status === 'withdrawn' && children.length))
+        throw new HttpError(409, '请按新的资质要求重新申请')
+      const site = old.storeId ? await ownedSite(conn, req.user.id, old.storeId) : undefined
+      const org = await resolveSubject(conn, req.user.id, site, old.name, site ? undefined : old.orgId)
+      const ids: string[] = []
+      for (const type of types) {
+        const previous = children.find((row) => row.type === type)
+        if (previous) {
+          ids.push(previous.id)
+          continue
+        }
+        const id = randomUUID()
+        await conn.execute(
+          `INSERT INTO h5_institution_applications
+           (id,institution_id,type,source_application_id,registered_name,store_id,site_address,site_latitude,site_longitude,phone,reference_no,notes)
+           SELECT ?,?,?,a.id,COALESCE(a.registered_name,org.name),a.store_id,a.site_address,a.site_latitude,a.site_longitude,a.phone,a.reference_no,a.notes
+           FROM h5_institution_applications a JOIN h5_institutions org ON org.id=a.institution_id WHERE a.id=?`,
+          [id, org, type, source]
+        )
+        await conn.execute(
+          `INSERT INTO h5_institution_proofs (application_id,position,image)
+          SELECT ?,position,image FROM h5_institution_proofs WHERE application_id=?`,
+          [id, source]
+        )
+        ids.push(id)
+      }
+      if (old.status === 'pending')
+        await conn.execute(
+          "UPDATE h5_institution_applications SET status='withdrawn',reason='申请人已选择独立资质，材料已转入新申请' WHERE id=?",
+          [source]
+        )
+      return ids
+    })
+    res.json({ ids })
+  } catch (e) {
+    if ((e as { code?: string }).code === 'ER_DUP_ENTRY')
+      throw new HttpError(409, '该主体已有该项申请或认证，请查看资质记录')
+    throw e
+  }
+})
+
 institutionsRouter.post('/applications/:id/withdraw', requireAuth, async (req, res) => {
   const [result] = await db.execute<ResultSetHeader>(
     `UPDATE h5_institution_applications a JOIN h5_institutions org ON org.id=a.institution_id
@@ -125,17 +185,18 @@ institutionsRouter.post('/applications/:id/withdraw', requireAuth, async (req, r
 })
 
 institutionReviewRouter.get('/', async (req, res) => {
-  const { status, page } = z
+  const { status, type, page } = z
     .object({
       status: z.enum(['pending', 'approved', 'rejected', 'revoked', 'withdrawn']).optional(),
+      type: typeInput.optional(),
       page: z.coerce.number().int().min(1).max(10000).default(1),
     })
     .parse(req.query)
   const items = await rows(
     `SELECT ${appFields},u.display_name AS applicant,site.address AS currentAddress ${applicationFrom}
-    JOIN users u ON u.id=org.owner_user_id WHERE (? IS NULL OR a.status=?)
+    JOIN users u ON u.id=org.owner_user_id WHERE (? IS NULL OR a.status=?) AND (? IS NULL OR a.type=?)
     ORDER BY a.submitted_at DESC,a.id LIMIT 21 OFFSET ?`,
-    [status ?? null, status ?? null, (page - 1) * 20]
+    [status ?? null, status ?? null, type ?? null, type ?? null, (page - 1) * 20]
   )
   res.json({ items: items.slice(0, 20), hasMore: items.length > 20 })
 })
@@ -161,7 +222,7 @@ institutionReviewRouter.patch('/:id', async (req, res) => {
   const [result] = await db.execute<ResultSetHeader>(
     `UPDATE h5_institution_applications a JOIN h5_institutions org ON org.id=a.institution_id
     LEFT JOIN h5_stores site ON site.id=a.store_id SET a.status=?,a.reason=?,a.reviewed_by=?,a.reviewed_at=UTC_TIMESTAMP(3)
-    WHERE a.id=? AND a.status=? ${status === 'approved' ? 'AND ' + usableSite : ''}`,
+    WHERE a.id=? AND a.status=? ${status === 'revoked' ? '' : "AND a.type NOT IN ('merchant','hospital','school')"} ${status === 'approved' ? 'AND ' + usableSite : ''}`,
     [status, reason, req.user.id, uuid.parse(req.params.id), status === 'revoked' ? 'approved' : 'pending']
   )
   if (!result.affectedRows) throw new HttpError(409, '申请状态或经营地点已变化，请刷新后核对')
@@ -204,11 +265,15 @@ institutionsRouter.post('/applications/:id/publications', requireAuth, async (re
   const images = await Promise.all(input.images.map(readPostImage))
   const itemId = await transaction(async (conn) => {
     const [[application]] = await conn.execute<RowDataPacket[]>(
-      `SELECT a.type,a.store_id AS storeId,org.name ${applicationFrom}
+      `SELECT a.type,a.store_id AS storeId,COALESCE(site.name,org.display_name,org.name) AS name ${applicationFrom}
       WHERE a.id=? AND org.owner_user_id=? AND ${approvedApplication} FOR UPDATE`,
       [applicationId, req.user.id]
     )
-    if (!application || !institutionPermissions[application.type as InstitutionType].includes(input.type))
+    if (
+      !application ||
+      !isQualification(application.type) ||
+      !institutionPermissions[application.type].includes(input.type)
+    )
       throw new HttpError(403, '该机构未取得此项发布权限')
     const [[previous]] = await conn.execute<RowDataPacket[]>(
       `SELECT id,institution_content AS type FROM h5_catalog_items
@@ -219,7 +284,7 @@ institutionsRouter.post('/applications/:id/publications', requireAuth, async (re
       if (previous.type !== input.type) throw new HttpError(409, '此次提交已用于另一种内容，请重新发布')
       return previous.id as string
     }
-    if (application.type === 'hospital' && (input.venue || input.location))
+    if (isClinical(application.type) && (input.venue || input.location))
       throw new HttpError(400, '诊疗项目使用已认证门店的地址')
     const point = input.location && mapPointToWgs84(input.location)
     const district = point && districtForPoint(point.latitude, point.longitude)
@@ -275,10 +340,23 @@ institutionsRouter.get('/items/:id/images/:position', async (req, res) => {
 institutionsRouter.get('/:id', async (req, res) => {
   const id = uuid.parse(req.params.id)
   const qualifications = await rows(
-    `SELECT org.name,a.type,a.store_id AS storeId,site.name AS storeName,site.address,a.phone
+    `SELECT COALESCE(site.name,org.display_name,org.name) AS name, a.type,a.store_id AS storeId,site.name AS storeName,site.address,a.phone,
+      a.public_details AS publicDetails,org.bio,org.contact_phone AS contactPhone,org.avatar_version AS avatarVersion
     ${applicationFrom} WHERE org.id=? AND ${approvedApplication} ORDER BY a.submitted_at,a.id`,
     [id]
   )
   if (!qualifications.length) throw new HttpError(404, '机构暂无有效认证')
-  res.json({ institution: { id, name: qualifications[0].name, qualifications } })
+  const first = qualifications[0]
+  const sameSite = first.storeId && qualifications.every((q) => q.storeId === first.storeId)
+  res.json({
+    institution: {
+      id,
+      name: first.name,
+      homeStoreId: sameSite ? first.storeId : null,
+      bio: first.bio,
+      phone: first.contactPhone || first.phone,
+      avatarVersion: first.avatarVersion,
+      qualifications,
+    },
+  })
 })

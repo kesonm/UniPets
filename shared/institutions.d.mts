@@ -1,6 +1,25 @@
-export type InstitutionType = 'merchant' | 'hospital' | 'rescue' | 'charity' | 'school'
+export type QualificationType =
+  'petStore' | 'serviceAgency' | 'petHospital' | 'petClinic' | 'rescue' | 'charity' | 'petSchool' | 'training'
+export type LegacyType = 'merchant' | 'hospital' | 'school'
+export type InstitutionType = QualificationType | LegacyType
+export const qualifications: Readonly<
+  Record<
+    QualificationType,
+    { label: string; icon: string; section: string; reference: string; site: boolean }
+  >
+>
+export const qualificationIds: readonly QualificationType[]
+export const legacySplits: Readonly<Record<LegacyType, readonly QualificationType[]>>
+export function isQualification(type: string): type is QualificationType
+export function isClinical(type: string): boolean
 export type ApplicationStatus = 'pending' | 'approved' | 'rejected' | 'revoked' | 'withdrawn'
 export type ContentType =
+  | 'specialty'
+  | 'sessions'
+  | 'project'
+  | 'projectNews'
+  | 'admission'
+  | 'classNotice'
   | 'goods'
   | 'place'
   | 'outing'
@@ -46,5 +65,8 @@ export interface InstitutionApplication {
   reason: string
   submittedAt: string
   proofCount: number
+  subjectName: string
+  publicDetails: string
+  sourceId: string | null
   available: boolean | number
 }

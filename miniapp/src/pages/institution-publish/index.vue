@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import {
-  institutionContent,
+  institutionContent, isQualification, isClinical,
   institutionPermissions,
   institutionTypes,
   type ContentType,
@@ -10,7 +10,7 @@ import {
 } from '../../../../shared/institutions.mjs'
 import { businessModules } from '../../../../src/h5/business'
 import { categories } from '../../../../src/h5/catalog'
-import { api, go, message, toast, user } from '../../lib/client'
+import { api, message, toast, user } from '../../lib/client'
 import { chooseNativeLocation } from '../../lib/district'
 import { institutionsPath } from '../../lib/institutions'
 import { pageLoad, submitAction } from '../../lib/page'
@@ -57,13 +57,14 @@ watch(
 const productOptions = categories.filter((option) => ['food', 'care', 'toys', 'culture'].includes(option.id))
 onLoad((o) => {
   id.value = o?.id || ''
+  if(o?.type && Object.prototype.hasOwnProperty.call(institutionContent,o.type)) type.value=o.type as ContentType
 })
 const { busy, run, error: actionError } = submitAction()
 const { error, loading, refresh } = pageLoad(
   async () => {
     if (!user.value) return
-    const { items } = await api<{ items: InstitutionApplication[] }>(institutionsPath + '/mine')
-    application.value = items.find((a) => a.id === id.value && a.status === 'approved' && a.available)
+    const { items } = await api<{ items: InstitutionApplication[] }>(institutionsPath + '/workspace')
+    application.value = items.find((a) => a.id === id.value && isQualification(a.type) && a.status === 'approved' && a.available)
     if (!application.value) throw new Error('此项认证暂不可用于发布，请查看机构入驻记录')
     if (!options.value.some((o) => o.id === type.value)) type.value = options.value[0]?.id
   },
@@ -160,18 +161,10 @@ function publish() {
       <LoadState :error="error" :loading="loading" @retry="refresh" />
       <template v-if="application && template && !error">
         <view class="card">
-          <text class="heading">{{ application.name }}</text>
+          <text class="heading">发布到 · {{ application.subjectName || application.storeName || application.name }}</text>
           <text class="sub">
             {{ institutionTypes[application.type] }} · {{ application.storeName || '独立机构' }}
           </text>
-        </view>
-        <view v-if="application.type === 'merchant' && application.storeId" class="card">
-          <text class="label">门店商品与周边服务</text>
-          <view class="actions">
-            <button class="small" @tap="type = 'goods'">发布商品</button>
-            <button class="small" @tap="go('stores', { storeId: application.storeId })">发布周边服务</button>
-          </view>
-          <text class="sub">该门店已上架的商品和周边服务会同步展示在机构主页。</text>
         </view>
         <view class="card">
           <text class="label">发布类型</text>
@@ -196,7 +189,7 @@ function publish() {
           <text class="label">详情</text>
           <textarea v-model="description" maxlength="5000" placeholder="说明具体内容、适用对象和参与方式" />
           <text class="label">地点</text>
-          <text v-if="application.type === 'hospital'" class="line">{{ application.siteAddress }}</text>
+          <text v-if="isClinical(application.type)" class="line">{{ application.siteAddress }}</text>
           <button v-else class="small" @tap="chooseVenue">
             {{ venue || application.siteAddress || '地图选择地点（选填）' }}
           </button>

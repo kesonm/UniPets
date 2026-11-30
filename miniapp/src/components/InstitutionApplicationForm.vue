@@ -3,11 +3,17 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { servicePhone } from '../../../shared/h5-discovery.mjs'
 import {
   institutionTypes,
+  qualifications,
+  qualificationIds,
+  isQualification,
+  isClinical,
+  institutionContent,
+  institutionPermissions,
   type InstitutionApplication,
-  type InstitutionType,
+  type QualificationType,
 } from '../../../shared/institutions.mjs'
 import type { BoundStore } from '../../../src/h5/types'
-import { api, go, user } from '../lib/client'
+import { api, user } from '../lib/client'
 import { institutionsPath } from '../lib/institutions'
 import { submitAction } from '../lib/page'
 import { postPhotoLimitMb, readPhoto } from '../lib/photo'
@@ -16,43 +22,26 @@ import UiIcon from './UiIcon.vue'
 
 const props = defineProps<{
   initial?: InstitutionApplication
-  stores: BoundStore[]
-  loadingStores: boolean
-  storesError: string
-  knownNames: string[]
+  store?: BoundStore
+  subject?: { id: string; name: string; phone?: string }
+  occupied: QualificationType[]
 }>()
-const emit = defineEmits<{ cancel: []; submitted: []; retryStores: [] }>()
+const emit = defineEmits<{ cancel: []; submitted: [id: string] }>()
 
 const steps = [
-  { label: '类型', title: '选择机构类型' },
-  { label: '地点', title: '选择经营或服务地点' },
+  { label: '类型', title: '选择资质类型' },
   { label: '资料', title: '填写机构资料' },
   { label: '材料', title: '提供认证材料' },
   { label: '确认', title: '核对入驻申请' },
 ]
-const typeDetails = {
-  merchant: { icon: 'entry-shop', summary: '门店商品、周边服务与带宠出行', reference: '统一社会信用代码' },
-  hospital: {
-    icon: 'entry-medical',
-    summary: '诊疗服务、老年照护与临终关怀',
-    reference: '动物诊疗许可证编号',
-  },
-  rescue: { icon: 'entry-friends', summary: '宠物领养、救助进展与志愿活动', reference: '登记或合作机构编号' },
-  charity: { icon: 'entry-charity', summary: '公益活动、领养项目与救助进展', reference: '慈善组织登记编号' },
-  school: {
-    icon: 'entry-education',
-    summary: '宠物训练、主人课堂与职业培训',
-    reference: '登记或办学证照编号',
-  },
-} satisfies Record<InstitutionType, { icon: string; summary: string; reference: string }>
-const types = Object.keys(institutionTypes) as InstitutionType[]
+const types = qualificationIds.filter((id) => props.store || !qualifications[id].site)
 const step = ref(0)
 const attempted = ref(false)
-const type = ref<InstitutionType | undefined>(props.initial?.type)
-// null is an explicit choice to register independently. undefined still needs a choice.
-const siteId = ref<string | null | undefined>(props.initial?.storeId)
-const name = ref(props.initial?.name || '')
-const phone = ref(props.initial?.phone || '')
+const type = ref<QualificationType | undefined>(
+  props.initial && isQualification(props.initial.type) ? props.initial.type : undefined
+)
+const name = ref(props.initial?.name || props.store?.name || props.subject?.name || '')
+const phone = ref(props.initial?.phone || props.store?.phone || props.subject?.phone || '')
 const reference = ref(props.initial?.reference || '')
 const notes = ref(props.initial?.notes || '')
 const proofs = ref<string[]>([])
@@ -63,12 +52,8 @@ onBeforeUnmount(() => {
   mounted = false
 })
 
-const enabledStores = computed(() => props.stores.filter((store) => store.enabled))
-const selectedStore = computed(() => enabledStores.value.find((store) => store.id === siteId.value))
-const requiresSite = computed(() => type.value === 'merchant' || type.value === 'hospital')
-const requiresReference = computed(() => type.value === 'hospital' || type.value === 'charity')
-const referenceLabel = computed(() => (type.value ? typeDetails[type.value].reference : ''))
-const siteChosen = computed(() => !!selectedStore.value || (!requiresSite.value && siteId.value === null))
+const requiresReference = computed(() => !!type.value && (isClinical(type.value) || type.value === 'charity'))
+const referenceLabel = computed(() => (type.value ? qualifications[type.value].reference : ''))
 const nameError = computed(() => (name.value.trim().length < 2 ? '请填写至少 2 个字的机构全称' : ''))
 const phoneError = computed(() => (servicePhone(phone.value.trim()) ? '' : '请填写可联系的手机或座机号码'))
 const referenceError = computed(() =>
@@ -76,26 +61,16 @@ const referenceError = computed(() =>
 )
 const proofError = computed(() => (proofs.value.length ? '' : '请至少添加 1 张证明图片'))
 const stepErrors = computed(() => [
-  type.value ? '' : '请选择机构类型',
-  siteChosen.value ? '' : '请选择经营或服务地点',
+  type.value && types.includes(type.value) && !props.occupied.includes(type.value)
+    ? ''
+    : '请选择可申请的资质',
   nameError.value || phoneError.value,
   referenceError.value || proofError.value,
 ])
 const isReview = computed(() => step.value === steps.length - 1)
-const waitingForChoice = computed(
-  () => (step.value === 0 && !type.value) || (step.value === 1 && !siteChosen.value)
-)
-const nextDisabled = computed(() => busy.value || choosingPhoto.value || waitingForChoice.value)
-
-function selectType(next: InstitutionType) {
+const nextDisabled = computed(() => busy.value || choosingPhoto.value || (step.value === 0 && !type.value))
+function selectType(next: QualificationType) {
   type.value = next
-  if (requiresSite.value && siteId.value === null) siteId.value = undefined
-}
-function selectSite(store: BoundStore | null) {
-  const previous = selectedStore.value
-  if (!name.value.trim() || name.value === previous?.name) name.value = store?.name || ''
-  if (!phone.value.trim() || phone.value === previous?.phone) phone.value = store?.phone || ''
-  siteId.value = store?.id ?? null
 }
 function moveTo(index: number) {
   if (busy.value || choosingPhoto.value) return
@@ -126,12 +101,13 @@ function next() {
     if (!owner) throw new Error('请先登录')
     const images = await Promise.all(proofs.value.map((path) => readPhoto(path, postPhotoLimitMb)))
     if (!mounted || user.value?.id !== owner) return
-    await api(
+    const result = await api<{ id: string }>(
       institutionsPath + '/applications',
       'POST',
       {
         type: type.value,
-        storeId: siteId.value ?? null,
+        storeId: props.store?.id ?? null,
+        institutionId: props.store ? undefined : props.subject?.id,
         name: name.value.trim(),
         phone: phone.value.trim(),
         reference: reference.value.trim(),
@@ -140,7 +116,7 @@ function next() {
       },
       45000
     )
-    if (mounted && user.value?.id === owner) emit('submitted')
+    if (mounted && user.value?.id === owner) emit('submitted', result.id)
   })
 }
 function preview(path: string) {
@@ -166,12 +142,13 @@ function preview(path: string) {
       <text class="step-title">{{ steps[step].title }}</text>
 
       <template v-if="step === 0">
-        <text class="step-hint">按登记材料选择，类型决定认证后可以发布的内容。</text>
-        <view class="choices" aria-role="radiogroup" aria-label="机构类型">
+        <text class="step-hint">{{ store?.name || subject?.name || '独立机构' }} · 每项资质单独审核</text>
+        <view class="choices" aria-role="radiogroup" aria-label="资质类型">
           <button
             v-for="id in types"
             :id="'type-' + id"
             :key="id"
+            :disabled="occupied.includes(id)"
             class="choice"
             :class="{ selected: type === id }"
             aria-role="radio"
@@ -180,11 +157,16 @@ function preview(path: string) {
             @tap="selectType(id)"
           >
             <view class="choice-icon" :class="'icon-' + id">
-              <UiIcon :name="typeDetails[id].icon" :size="21" />
+              <UiIcon :name="qualifications[id].icon" :size="21" />
             </view>
             <view class="choice-copy">
               <text class="choice-title">{{ institutionTypes[id] }}</text>
-              <text class="choice-note">{{ typeDetails[id].summary }}</text>
+              <text class="choice-note">{{
+                occupied.includes(id)
+                  ? '已申请或已认证'
+                  : (id === 'serviceAgency' ? '周边服务、' : '') +
+                    institutionPermissions[id].map((key) => institutionContent[key].label).join('、')
+              }}</text>
             </view>
             <view class="choice-radio" aria-hidden="true"><view v-if="type === id" class="radio-dot" /></view>
           </button>
@@ -192,67 +174,6 @@ function preview(path: string) {
       </template>
 
       <template v-else-if="step === 1">
-        <text class="step-hint">
-          {{
-            requiresSite
-              ? '请选择本账号已绑定、正在营业的门店。'
-              : '可独立入驻，也可以关联本账号已绑定的门店。'
-          }}
-        </text>
-        <view class="choices" aria-role="radiogroup" aria-label="经营或服务地点">
-          <button
-            v-if="!requiresSite"
-            id="site-independent"
-            class="choice"
-            :class="{ selected: siteId === null }"
-            aria-role="radio"
-            :aria-checked="siteId === null"
-            @tap="selectSite(null)"
-          >
-            <view class="choice-icon icon-school"><UiIcon name="identity-card" :size="21" /></view>
-            <view class="choice-copy">
-              <text class="choice-title">机构独立入驻</text>
-              <text class="choice-note">以机构名义申请，无需绑定门店</text>
-            </view>
-            <view class="choice-radio" aria-hidden="true">
-              <view v-if="siteId === null" class="radio-dot" />
-            </view>
-          </button>
-          <button
-            v-for="store in enabledStores"
-            :id="'site-' + store.id"
-            :key="store.id"
-            class="choice"
-            :class="{ selected: siteId === store.id }"
-            aria-role="radio"
-            :aria-checked="siteId === store.id"
-            @tap="selectSite(store)"
-          >
-            <view class="choice-icon icon-merchant"><UiIcon name="location" :size="21" /></view>
-            <view class="choice-copy">
-              <text class="choice-title">{{ store.name }}</text>
-              <text v-if="store.address" class="choice-note">{{ store.address }}</text>
-            </view>
-            <view class="choice-radio" aria-hidden="true">
-              <view v-if="siteId === store.id" class="radio-dot" />
-            </view>
-          </button>
-        </view>
-        <view v-if="storesError" class="no-store">
-          <text class="field-error" role="alert">{{ storesError }}</text>
-          <button class="inline-action" @tap="emit('retryStores')">重新读取门店</button>
-        </view>
-        <text v-else-if="loadingStores && !enabledStores.length" class="step-hint">
-          正在读取已绑定的门店…
-        </text>
-        <view v-else-if="requiresSite && !enabledStores.length" class="no-store">
-          <text class="choice-title">暂无可选门店</text>
-          <text class="step-hint">绑定门店后，返回这里继续申请。</text>
-          <button class="inline-action" @tap="go('stores')">去我的门店绑定 ›</button>
-        </view>
-      </template>
-
-      <template v-else-if="step === 2">
         <view class="form-field">
           <text class="field-label">机构全称</text>
           <input
@@ -266,12 +187,6 @@ function preview(path: string) {
             placeholder="填写与登记材料一致的名称"
           />
           <text v-if="attempted && nameError" class="field-error">{{ nameError }}</text>
-          <view v-if="knownNames.length" class="name-options">
-            <text class="field-help">曾用名称</text>
-            <button v-for="known in knownNames" :key="known" class="name-option" @tap="name = known">
-              {{ known }}
-            </button>
-          </view>
         </view>
         <view class="form-field">
           <text class="field-label">对外联系电话</text>
@@ -290,7 +205,7 @@ function preview(path: string) {
         </view>
       </template>
 
-      <template v-else-if="step === 3">
+      <template v-else-if="step === 2">
         <view class="form-field">
           <text class="field-label">
             {{ referenceLabel }}
@@ -313,7 +228,7 @@ function preview(path: string) {
           <text v-if="attempted && proofError" class="field-error">{{ proofError }}</text>
           <text class="field-help">
             {{
-              type === 'hospital'
+              type && isClinical(type)
                 ? '请上传与所选门店地址一致的动物诊疗许可证。'
                 : type === 'charity'
                   ? '请上传慈善组织登记材料。'
@@ -342,18 +257,18 @@ function preview(path: string) {
         <view class="review-section">
           <view class="review-heading">
             <text>机构资料</text>
-            <button class="inline-action" :disabled="busy" @tap="moveTo(2)">修改资料</button>
+            <button class="inline-action" :disabled="busy" @tap="moveTo(1)">修改资料</button>
           </view>
           <text class="review-name">{{ name }}</text>
           <view class="review-row">
-            <text>机构类型</text>
+            <text>资质类型</text>
             <text class="review-value">{{ type && institutionTypes[type] }}</text>
           </view>
           <view class="review-row">
             <text>经营地点</text>
-            <text class="review-value">{{ selectedStore?.name || '机构独立入驻' }}</text>
+            <text class="review-value">{{ store?.name || subject?.name || '机构独立入驻' }}</text>
           </view>
-          <text v-if="selectedStore?.address" class="review-address">{{ selectedStore.address }}</text>
+          <text v-if="store?.address" class="review-address">{{ store.address }}</text>
           <view class="review-row">
             <text>联系电话</text>
             <text class="review-value">{{ phone }}</text>
@@ -362,7 +277,7 @@ function preview(path: string) {
         <view class="review-section">
           <view class="review-heading">
             <text>认证材料</text>
-            <button class="inline-action" :disabled="busy" @tap="moveTo(3)">修改材料</button>
+            <button class="inline-action" :disabled="busy" @tap="moveTo(2)">修改材料</button>
           </view>
           <view v-if="reference.trim()" class="review-row">
             <text>{{ referenceLabel }}</text>
@@ -397,7 +312,7 @@ function preview(path: string) {
         :loading="busy"
         @tap="next"
       >
-        {{ isReview ? '确认并提交审核' : '下一步' }}
+        {{ isReview ? '提交资质审核' : '下一步' }}
       </button>
     </view>
   </view>

@@ -3,7 +3,7 @@ import { Router, type Request, type Response } from 'express'
 import type { RowDataPacket } from 'mysql2/promise'
 import { z } from 'zod'
 import { institutionContent, type ContentType } from '../../shared/institutions.mjs'
-import { catalogInstitutionId } from './institution-access.js'
+import { applicationFrom, approvedApplication, catalogInstitutionId } from './institution-access.js'
 import { requireAuth } from './auth.js'
 import { catalogArea, catalogKinds, catalogModules, catalogProductHasCover, catalogProvider, catalogStore, catalogVenue, catalogVisible, h5Area } from './catalog.js'
 import { rows, transaction } from './db.js'
@@ -70,26 +70,32 @@ function publicListing({storeDistrictCode, latitude, longitude, ...item}: Catalo
 h5DirectoryRouter.get('/catalog', async (req, res) => {
   const filter = z.object({module:catalogModules.optional(), area:h5Area.optional(), district:knownDistrictInput.optional(),
     kind:catalogKinds.optional(), local:z.literal('1').optional(),
-    institutionId:uuid.optional(),page:z.coerce.number().int().min(1).max(10000).optional(),
+    institutionId:uuid.optional(),qualificationId:uuid.optional(),page:z.coerce.number().int().min(1).max(10000).optional(),
     category:z.string().trim().max(48).default(''),
     q:z.string().trim().max(60).default('')}).parse(req.query)
   const preferredAreas = filter.district ? districtAreaIds([filter.district]) : [filter.area ?? null]
   const preferredField = filter.district ? `COALESCE(${listingDistrict},${catalogArea})` : catalogArea
   const preferred = `COALESCE(${preferredField} IN (${preferredAreas.map(() => '?').join(',')}), FALSE)`
   const localAreas = filter.local && filter.district ? preferredAreas : []
+  const qualificationFilter = filter.qualificationId ? `AND EXISTS (SELECT 1 ${applicationFrom}
+    WHERE a.id=? AND ${approvedApplication} AND (i.institution_application_id=a.id OR
+      (i.institution_application_id IS NULL AND i.store_id=a.store_id AND
+       ((a.type IN ('petStore','merchant') AND i.kind='product') OR
+        (a.type IN ('serviceAgency','merchant') AND i.module='services')))))` : ''
   const listings = await rows<CatalogItem>(`SELECT ${fields}${filter.kind === 'product' ? ', '+salesCount : ''} ${from} WHERE ${catalogVisible}
     AND (? IS NULL OR i.module=?)
     AND (? IS NULL OR i.kind=?)
     AND (?='' OR i.category=?)
     AND (?='' OR LOCATE(?, CONCAT_WS(' ',i.title,${catalogProvider},i.description,${catalogVenue}))>0)
     ${filter.institutionId ? 'AND ('+catalogInstitutionId+')=?' : ''}
+    ${qualificationFilter}
     ${localAreas.length ? 'AND '+preferred : ''}
-    ORDER BY ${filter.institutionId ? 'i.updated_at DESC,' : ''}${preferred} DESC,
+    ORDER BY ${filter.institutionId || filter.qualificationId ? 'i.updated_at DESC,' : ''}${preferred} DESC,
       (i.starts_at IS NOT NULL AND i.starts_at < UTC_TIMESTAMP(3)),
       i.starts_at,i.title,i.id LIMIT ? OFFSET ?`,
   [filter.module ?? null, filter.module ?? null, filter.kind ?? null, filter.kind ?? null,
     filter.category, filter.category, filter.q, filter.q, ...(filter.institutionId ? [filter.institutionId] : []),
-    ...localAreas, ...preferredAreas, filter.page ? 21 : 200, filter.page ? (filter.page-1)*20 : 0])
+    ...(filter.qualificationId ? [filter.qualificationId] : []), ...localAreas, ...preferredAreas, filter.page ? 21 : 200, filter.page ? (filter.page-1)*20 : 0])
   res.json({listings:(filter.page ? listings.slice(0,20) : listings).map(publicListing),hasMore:!!filter.page && listings.length>20})
 })
 

@@ -137,11 +137,11 @@ function publish() {
       <StoreDetailsForm v-if="verifiedCode || editingStore" :store="editingStore" :busy="busy" :error="actionError"
         @cancel="closeStoreForm" @save="saveStore" />
       <template v-else-if="!storeId">
-        <button class="card institution-entry" @tap="go('institutions')">
-          <UiIcon name="entry-education" :size="22" />
-          <view><text class="heading">机构入驻</text><text class="sub">申请认证、查看审核进度与发布内容</text></view>
-          <UiIcon name="right" :size="14" />
-        </button>
+        <view class="card institution-entry">
+          <button class="primary" @tap="go('institutions',{mode:'publish'})">发布内容</button>
+          <button class="small" @tap="go('institutions',{mode:'apply'})">资质管理</button>
+          <button class="text-button" @tap="go('institutions',{mode:'profile'})">主页资料</button>
+        </view>
         <view class="card store-binding-card">
           <view class="store-binding-intro">
             <view class="store-binding-icon" aria-hidden="true">
@@ -176,8 +176,8 @@ function publish() {
           <text v-if="store.enabled && !store.ready" class="sub">完善地区和联系电话后可以发布服务帖</text>
           <view class="store-card-actions">
             <button class="small" :disabled="busy || scanning" @tap="editStore(store)">编辑门店</button>
-            <button class="small" :disabled="!store.enabled || !store.ready" @tap="go('stores',{storeId:store.id})">发服务帖</button>
-            <button :id="'open-store-jobs-'+store.id" class="small" :disabled="busy || scanning" @tap="go('store-jobs',{storeId:store.id})">门店招聘</button>
+            <button class="small" :disabled="!store.enabled" @tap="go('institutions',{storeId:store.id,mode:'publish'})">发布内容</button>
+            <button class="small" :disabled="!store.enabled" @tap="go('institutions',{storeId:store.id,mode:'apply'})">申请资质</button>
           </view>
         </view>
         <view v-if="!loading && !error && !stores.length" class="card store-empty">

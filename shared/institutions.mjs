@@ -1,9 +1,78 @@
+export const qualifications = {
+  petStore: {
+    label: '宠物门店',
+    icon: 'entry-shop',
+    section: '商品分类与营业时间',
+    reference: '统一社会信用代码',
+    site: true,
+  },
+  serviceAgency: {
+    label: '服务机构',
+    icon: 'entry-services',
+    section: '服务项目、价目与上门范围',
+    reference: '经营或合作证明编号',
+    site: true,
+  },
+  petHospital: {
+    label: '宠物医院',
+    icon: 'entry-medical',
+    section: '科室、接诊时间与就诊方式',
+    reference: '动物诊疗许可证编号',
+    site: true,
+  },
+  petClinic: {
+    label: '宠物诊所',
+    icon: 'entry-medical',
+    section: '诊疗范围与接诊时段',
+    reference: '动物诊疗许可证编号',
+    site: true,
+  },
+  rescue: {
+    label: '救助团队',
+    icon: 'entry-friends',
+    section: '领养条件与救助地区',
+    reference: '登记或合作机构编号',
+    site: false,
+  },
+  charity: {
+    label: '慈善组织',
+    icon: 'entry-charity',
+    section: '公益项目与参与方式',
+    reference: '慈善组织登记编号',
+    site: false,
+  },
+  petSchool: {
+    label: '宠物学校',
+    icon: 'entry-education',
+    section: '招生对象、训练课程与校区',
+    reference: '登记或办学证照编号',
+    site: false,
+  },
+  training: {
+    label: '培训机构',
+    icon: 'entry-education',
+    section: '讲师、班期与报名方式',
+    reference: '登记或培训证明编号',
+    site: false,
+  },
+}
+export const qualificationIds = Object.keys(qualifications)
+export const legacySplits = {
+  merchant: ['petStore', 'serviceAgency'],
+  hospital: ['petHospital', 'petClinic'],
+  school: ['petSchool', 'training'],
+}
+export function isQualification(type) {
+  return Object.prototype.hasOwnProperty.call(qualifications, type)
+}
+export function isClinical(type) {
+  return ['hospital', 'petHospital', 'petClinic'].includes(type)
+}
 export const institutionTypes = {
-  merchant: '门店与服务机构',
-  hospital: '动物医院 / 诊所',
-  rescue: '救助团队',
-  charity: '慈善组织',
-  school: '宠物学校 / 培训机构',
+  ...Object.fromEntries(Object.entries(qualifications).map(([key, value]) => [key, value.label])),
+  merchant: '门店与服务机构（旧类）',
+  hospital: '医院与诊所（旧类）',
+  school: '学校与培训机构（旧类）',
 }
 export const applicationStatuses = {
   pending: '待审核',
@@ -15,6 +84,12 @@ export const applicationStatuses = {
 
 // These are publishing templates. The server derives the destination and participation rules.
 export const institutionContent = {
+  specialty: { label: '专科门诊安排', module: 'medical', category: 'hospital', kind: 'article' },
+  sessions: { label: '接诊安排', module: 'medical', category: 'consultation', kind: 'article' },
+  project: { label: '公益项目', module: 'charity', category: 'activity', kind: 'article' },
+  projectNews: { label: '项目进展公示', module: 'charity', category: 'rescue', kind: 'article' },
+  admission: { label: '招生信息', module: 'education', category: 'training', kind: 'article' },
+  classNotice: { label: '开班信息', module: 'education', category: 'vocational', kind: 'article' },
   goods: { label: '门店商品', module: 'shop', category: 'food', kind: 'product' },
   place: { label: '宠物友好地点', module: 'travel', category: 'places', kind: 'article' },
   outing: { label: '带宠出游活动', module: 'travel', category: 'packages', kind: 'enrollment', pet: true },
@@ -32,9 +107,15 @@ export const institutionContent = {
   careerClass: { label: '职业培训', module: 'education', category: 'vocational', kind: 'enrollment' },
 }
 export const institutionPermissions = {
+  petStore: ['goods'],
+  serviceAgency: ['place', 'outing', 'guide', 'farewell', 'storage'],
+  petHospital: ['clinic', 'specialty', 'senior', 'hospice'],
+  petClinic: ['clinic', 'sessions', 'senior'],
+  petSchool: ['petClass', 'admission'],
+  training: ['ownerClass', 'careerClass', 'classNotice'],
   merchant: ['place', 'outing', 'guide', 'farewell', 'storage', 'goods'],
   hospital: ['clinic', 'senior', 'hospice'],
   rescue: ['adoption', 'volunteer', 'rescueNews'],
-  charity: ['adoption', 'volunteer', 'rescueNews'],
+  charity: ['project', 'volunteer', 'projectNews'],
   school: ['petClass', 'ownerClass', 'careerClass'],
 }

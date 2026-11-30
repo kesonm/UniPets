@@ -7,6 +7,14 @@ import UiIcon from './UiIcon.vue'
 
 defineProps<{ listing: Listing }>()
 
+function open(listing: Listing) {
+  if (listing.module === 'services' && listing.kind !== 'product' && listing.kind !== 'group') {
+    go('services', { id: listing.id })
+  } else {
+    go('directory', { module: listing.kind === 'product' ? 'shop' : listing.module, id: listing.id })
+  }
+}
+
 function categoryLabel(listing: Listing) {
   if (isBusinessModule(listing.module))
     return businessModules[listing.module].categories.find(item => item.id === listing.category)?.label
@@ -14,7 +22,7 @@ function categoryLabel(listing: Listing) {
 </script>
 
 <template>
-  <button class="browse-card directory-listing" @tap="go('directory', { module: listing.kind === 'product' ? 'shop' : listing.module, id: listing.id })">
+  <button class="browse-card directory-listing" @tap="open(listing)">
     <image v-if="listing.institutionImageCount || listing.hasServiceCover || listing.hasCover" class="browse-card-cover"
       :src="listing.institutionImageCount ? institutionImage(listing.id,1) : listing.hasServiceCover ? servicePostImage(listing.id) : productCover(listing.id)" mode="aspectFill" lazy-load />
     <view v-else class="browse-card-cover directory-cover" :class="'directory-cover-' + listing.module">

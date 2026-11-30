@@ -74,7 +74,7 @@ test(
         foreign = await makeStore(other.id)
       const form = {
         name: '测试机构' + prefix,
-        type: 'school',
+        type: 'training',
         storeId: site,
         phone: '0791-00000000',
         reference: '登记编号',
@@ -101,10 +101,10 @@ test(
       ])
       assert.deepEqual(submissions.map((r) => r.status).sort(), [201, 409])
       const id = submissions.find((r) => r.status === 201)!.data.id
-      const mine = await request(root + '/mine', owner.cookie),
+      const mine = await request(root + '/workspace', owner.cookie),
         org = mine.data.items[0].institutionId
       assert.equal(mine.data.items[0].status, 'pending')
-      assert.equal((await request(root + '/mine', other.cookie)).data.items.length, 0)
+      assert.equal((await request(root + '/workspace', other.cookie)).data.items.length, 0)
       const publish = root + '/applications/' + id + '/publications',
         orgPage = root + '/' + org,
         orgListings = '/h5/catalog?institutionId=' + org + '&page=1'
@@ -144,11 +144,22 @@ test(
       assert.equal((await request(detail)).data.listing.institutionId, org)
       assert.equal((await request(image)).status, 200)
       assert.equal((await request(detail + '/participation', other.cookie, {})).status, 200)
-      const petClass = await request(publish, owner.cookie, {
-        ...draft,
-        type: 'petClass',
-        requestKey: randomUUID(),
-      })
+      assert.equal((await request(publish, owner.cookie, { ...draft, type: 'petClass' })).status, 403)
+      const school = await request(root + '/applications', owner.cookie, { ...form, type: 'petSchool' })
+      assert.equal(school.status, 201)
+      assert.equal(
+        (await request(review + '/' + school.data.id, admin.cookie, { status: 'approved' }, 'PATCH')).status,
+        200
+      )
+      const petClass = await request(
+        root + '/applications/' + school.data.id + '/publications',
+        owner.cookie,
+        {
+          ...draft,
+          type: 'petClass',
+          requestKey: randomUUID(),
+        }
+      )
       assert.equal(petClass.status, 201)
       listings.push(petClass.data.id)
       assert.equal(
@@ -195,7 +206,113 @@ test(
           (i: any) => i.id === social.data.id
         )
       )
-      const merchant = await request(root + '/applications', owner.cookie, { ...form, type: 'merchant' })
+      const legacyId = randomUUID()
+      await db.execute(
+        `INSERT INTO h5_institution_applications
+        (id,institution_id,type,store_id,phone,reference_no,notes)
+        VALUES (?,?,'merchant',?,'0791-00000000','','')`,
+        [legacyId, org, site]
+      )
+      await db.execute(
+        'INSERT INTO h5_institution_proofs(application_id,position,image) SELECT ?,position,image FROM h5_institution_proofs WHERE application_id=?',
+        [legacyId, id]
+      )
+      const splitPath = root + '/applications/' + legacyId + '/split'
+      assert.equal((await request(splitPath, other.cookie, { types: ['petStore'] })).status, 404)
+      assert.equal((await request(splitPath, owner.cookie, { types: ['petHospital'] })).status, 400)
+      assert.equal(
+        (await request(review + '/' + legacyId, admin.cookie, { status: 'approved' }, 'PATCH')).status,
+        409
+      )
+      const split = await request(splitPath, owner.cookie, { types: ['petStore', 'serviceAgency'] })
+      assert.equal(split.status, 200, JSON.stringify(split.data))
+      assert.deepEqual(
+        (await request(splitPath, owner.cookie, { types: ['petStore', 'serviceAgency'] })).data.ids,
+        split.data.ids
+      )
+      const splitRows = (await request(root + '/workspace', owner.cookie)).data.items.filter(
+        (a: any) => a.sourceId === legacyId
+      )
+      assert.equal(splitRows.length, 2)
+      assert.ok(splitRows.every((a: any) => Number(a.proofCount) === 1 && a.status === 'pending'))
+      const merchant = { status: 201, data: { id: split.data.ids[0] } }
+      const serviceId = split.data.ids[1]
+      const servicePayload = {
+        storeId: site,
+        category: 'grooming',
+        title: '洗护' + prefix,
+        description: '到店洗护',
+        images: [],
+      }
+      const cats = (await request('/h5/catalog/service-categories')).data.items
+      servicePayload.category = cats[0].id
+      assert.equal((await request('/h5/catalog/service-posts', owner.cookie, servicePayload)).status, 403)
+      assert.equal(
+        (await request(review + '/' + serviceId, admin.cookie, { status: 'approved' }, 'PATCH')).status,
+        200
+      )
+      const service = await request('/h5/catalog/service-posts', owner.cookie, servicePayload)
+      assert.equal(service.status, 201, JSON.stringify(service.data))
+      listings.push(service.data.id)
+      assert.equal(
+        (
+          await request(root + '/applications/' + serviceId + '/publications', owner.cookie, {
+            ...draft,
+            type: 'ownerClass',
+          })
+        ).status,
+        403
+      )
+      const profilePath = root + '/subjects/store/' + site
+      assert.equal(
+        (
+          await request(
+            profilePath,
+            owner.cookie,
+            { bio: '欢迎携宠', sections: [{ id: serviceId, text: '洗护与上门预约' }] },
+            'PUT'
+          )
+        ).status,
+        200
+      )
+      assert.equal(
+        (await request(profilePath, other.cookie, { bio: '改变', sections: [] }, 'PUT')).status,
+        403
+      )
+      assert.equal(
+        (await request(profilePath)).data.qualifications.find((q: any) => q.id === serviceId).publicDetails,
+        '洗护与上门预约'
+      )
+      assert.equal((await request(orgPage)).data.institution.homeStoreId, site)
+      const otherSite = await makeStore(owner.id)
+      await db.execute(
+        'UPDATE h5_stores SET name=(SELECT t.name FROM (SELECT name FROM h5_stores WHERE id=?) t) WHERE id=?',
+        [site, otherSite]
+      )
+      const another = await request(root + '/applications', owner.cookie, {
+        ...form,
+        storeId: otherSite,
+        type: 'petStore',
+      })
+      assert.equal(another.status, 201)
+      const anotherOrg = (await request(root + '/workspace', owner.cookie)).data.items.find(
+        (a: any) => a.id === another.data.id
+      ).institutionId
+      assert.notEqual(anotherOrg, org)
+      assert.equal(
+        (
+          await request(
+            profilePath,
+            owner.cookie,
+            { bio: '跨主体', sections: [{ id: another.data.id, text: '不能修改' }] },
+            'PUT'
+          )
+        ).status,
+        409
+      )
+      assert.equal((await request(profilePath)).data.bio, '欢迎携宠')
+      const badOld = await request(root + '/applications', owner.cookie, { ...form, type: 'petStore' })
+      assert.equal(badOld.status, 409)
       assert.equal(merchant.status, 201)
       assert.equal(
         (await request(review + '/' + merchant.data.id, admin.cookie, { status: 'approved' }, 'PATCH'))
@@ -226,7 +343,7 @@ test(
       )
       assert.ok((await request(orgListings)).data.listings.some((i: any) => i.id === goods.data.id))
       assert.equal((await request('/h5/catalog/' + goods.data.id + '/cover')).status, 200)
-      const hospital = await request(root + '/applications', owner.cookie, { ...form, type: 'hospital' })
+      const hospital = await request(root + '/applications', owner.cookie, { ...form, type: 'petHospital' })
       assert.equal(hospital.status, 201)
       assert.equal(
         (await request(review + '/' + hospital.data.id, admin.cookie, { status: 'approved' }, 'PATCH'))
@@ -254,6 +371,21 @@ test(
         (await request(clinicPublish, owner.cookie, { ...clinical, requestKey: randomUUID() })).status,
         403
       )
+      for (const t of ['petClinic', 'charity']) {
+        const branch = await request(root + '/applications', owner.cookie, { ...form, type: t })
+        assert.equal(branch.status, 201)
+        assert.equal(
+          (await request(review + '/' + branch.data.id, admin.cookie, { status: 'approved' }, 'PATCH'))
+            .status,
+          200
+        )
+        const wrong = await request(
+          root + '/applications/' + branch.data.id + '/publications',
+          owner.cookie,
+          { ...clinical, type: t === 'petClinic' ? 'specialty' : 'adoption' }
+        )
+        assert.equal(wrong.status, 403)
+      }
       const product = randomUUID()
       listings.push(product)
       await db.execute(
@@ -261,6 +393,15 @@ test(
         [product, site]
       )
       assert.ok((await request(orgListings)).data.listings.some((i: any) => i.id === product))
+      const businessListings = async (application: string) =>
+        (await request('/h5/catalog?qualificationId=' + application + '&page=1')).data.listings.map(
+          (i: any) => i.id
+        )
+      assert.ok((await businessListings(merchant.data.id)).includes(product))
+      assert.ok((await businessListings(merchant.data.id)).includes(goods.data.id))
+      assert.ok(!(await businessListings(merchant.data.id)).includes(service.data.id))
+      assert.ok((await businessListings(serviceId)).includes(service.data.id))
+      assert.ok(!(await businessListings(serviceId)).includes(product))
       assert.equal(
         (await request(review + '/' + id, admin.cookie, { status: 'revoked', reason: '认证到期' }, 'PATCH'))
           .status,
@@ -268,10 +409,11 @@ test(
       )
       assert.equal((await request(publish, owner.cookie, draft)).status, 403)
       assert.equal((await request(detail)).status, 404)
+      assert.deepEqual(await businessListings(id), [])
       assert.equal((await request(image)).status, 404)
       assert.ok(!(await request(orgListings)).data.listings.some((i: any) => i.id === itemId))
       assert.ok(!(await request(directory)).data.listings.some((i: any) => i.id === itemId))
-      assert.ok((await request(orgListings)).data.listings.some((i: any) => i.id === social.data.id))
+      assert.ok(!(await request(orgListings)).data.listings.some((i: any) => i.id === social.data.id))
       assert.equal(
         (await request(root + '/applications/' + merchant.data.id + '/withdraw', owner.cookie, {})).status,
         200
