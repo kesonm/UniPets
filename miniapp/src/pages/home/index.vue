@@ -14,9 +14,11 @@ import HomeRecommendations from '../../components/HomeRecommendations.vue'
 import ShopShelf from '../../components/ShopShelf.vue'
 import UiIcon from '../../components/UiIcon.vue'
 
-const entries = homeEntries.map(entry => entry.id === 'stories'
-  ? { id: 'jobs', label: '宠物人才就业', tone: entry.tone } as const
-  : entry)
+const entries = homeEntries.map(entry => {
+  if (entry.id === 'friends') return { id: 'stories', label: '宠物创作', tone: entry.tone } as const
+  if (entry.id === 'stories') return { id: 'jobs', label: '宠物人才就业', tone: entry.tone } as const
+  return entry
+})
 type Destination = (typeof entries)[number]['id'] | (typeof homeSlides)[number]['action']
 type SearchKind = (typeof homeSearchKinds)[number]['id']
 
@@ -44,7 +46,7 @@ onShow(() => {
 onHide(() => { active.value = false })
 
 function openEntry(id: Destination) {
-  if (id === 'friends' || id === 'jobs' || id === 'immortality' || id === 'services') go(id)
+  if (id === 'stories' || id === 'jobs' || id === 'immortality' || id === 'services') go(id)
   else go('directory', { module: id })
 }
 
@@ -156,11 +158,6 @@ watch([query, kind, () => browseDistrict.value?.id, retry], async ([term, target
     </view>
 
     <view v-if="!query" class="market-content">
-      <button id="entry-stories" class="stories-link" @tap="go('stories')">
-        <view class="stories-link-icon"><UiIcon name="entry-stories" :size="18" /></view>
-        <text>宠物创作</text>
-        <UiIcon name="right" :size="12" />
-      </button>
       <HomeRecommendations :active="active" />
     </view>
     <view v-else-if="kind === 'feed'" class="market-content">
@@ -197,28 +194,6 @@ watch([query, kind, () => browseDistrict.value?.id, retry], async ([term, target
 
 <style scoped>
 .market-home { max-width: 500px; margin: auto; }
-.stories-link {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  margin: 0 0 12px;
-  padding: 9px 12px;
-  border: 1px solid var(--border);
-  border-radius: 13px;
-  background: var(--paper);
-  text-align: left;
-}
-.stories-link text { flex: 1; }
-.stories-link-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  background: #e9ddfc;
-}
 .market-top {
   padding: var(--tab-start, 8px) 14px 5px;
   background: #ffe34e;
