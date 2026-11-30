@@ -54,6 +54,7 @@ const subjects = computed(() => {
   return result
 })
 const subject = computed(() => subjects.value.find((s) => s.kind + ':' + s.id === selected.value))
+const organizations = computed(() => subjects.value.filter(s => s.kind === 'org'))
 const records = computed(() =>
   items.value.filter((a) =>
     subject.value?.kind === 'store'
@@ -82,10 +83,13 @@ onLoad((o) => {
   if (o?.storeId) linkedSubject = 'store:' + o.storeId
   else if (o?.orgId) linkedSubject = 'org:' + o.orgId
   selected.value = linkedSubject
-  if (o?.mode === 'apply' || o?.mode === 'profile') tab.value = o.mode
-  if (tab.value === 'apply') {
-    if (linkedSubject && typeof o?.type === 'string' && isQualification(o.type)) requestedType.value = o.type
-    uni.setNavigationBarTitle({ title: '资质管理' })
+  const task = tabs.find(item => item.id === o?.mode) ?? (o?.storeId ? tabs[0] : undefined)
+  if (task) {
+    tab.value = task.id
+    uni.setNavigationBarTitle({ title: task.name })
+  }
+  if (tab.value === 'apply' && linkedSubject && typeof o?.type === 'string' && isQualification(o.type)) {
+    requestedType.value = o.type
   }
 })
 const { busy, run, error: actionError } = submitAction()
@@ -103,7 +107,6 @@ const { loading, error, refresh } = pageLoad(
     items.value = a.items
     stores.value = s.stores
     loadedOwner.value = owner
-    if (!editing.value && !selected.value && subjects.value.length === 1) select(subjects.value[0])
     if (requestedType.value && !applicationType.value) requestedType.value = undefined
   },
   () => {
@@ -123,7 +126,7 @@ function select(s: PublisherSubject) {
   actionError.value = ''
 }
 function openQualifications(kind: PublisherSubject['kind'], id: string, type?: QualificationType) {
-  go('institutions', { mode: 'apply', [kind === 'store' ? 'storeId' : 'orgId']: id, ...(type ? { type } : {}) })
+  go('publisher-tools', { mode: 'apply', [kind === 'store' ? 'storeId' : 'orgId']: id, ...(type ? { type } : {}) })
 }
 function selectTab(next: WorkspaceTab) {
   if (next === 'apply' && subject.value) openQualifications(subject.value.kind, subject.value.id)
@@ -200,14 +203,14 @@ function withdraw(a: InstitutionApplication) {
     <template v-else>
       <LoadState :loading="loading" :error="error" @retry="refresh" />
       <template v-if="!loading && !error && loadedOwner === user?.id">
-        <view v-if="!subject && selected && tab === 'apply'" class="card empty-card">当前账号无法管理此主体</view>
+        <view v-if="!subject && selected" class="card empty-card">当前账号无法管理此主体</view>
         <view v-else-if="!subject" class="card subject-list">
-          <text class="heading">选择发布主体</text>
-          <button v-for="s in subjects" :key="s.kind + s.id" class="subject-row" @tap="select(s)">
+          <button v-for="s in organizations" :key="s.kind + s.id" class="subject-row" @tap="select(s)">
             <text>{{ s.name }}</text
-            ><text class="sub">{{ s.kind === 'store' ? '门店' : '独立机构' }} ›</text>
+            ><text class="sub">管理 ›</text>
           </button>
-          <button class="small" @tap="independentForm = true">申请独立机构资质</button>
+          <text v-if="!organizations.length" class="sub">暂无独立机构</text>
+          <button id="apply-independent" class="small" @tap="independentForm = true">申请独立机构资质</button>
           <button v-if="!stores.length" class="text-button" @tap="go('stores')">绑定实体门店</button>
         </view>
         <QualificationList
@@ -221,18 +224,13 @@ function withdraw(a: InstitutionApplication) {
           @open-store="openStoreQualifications"
         />
         <template v-else>
-          <view class="subject-head">
+          <view v-if="subject.kind === 'org' || tab === 'publish'" class="subject-head">
             <view
-              ><text class="sub">当前发布主体</text><text class="heading">{{ subject.name }}</text></view
+              ><text class="sub">发布主体</text><text class="heading">{{ subject.name }}</text></view
             >
-            <button
-              class="small"
-              @tap="chooseSubject"
-            >
-              {{ subjects.length > 1 ? '切换主体' : '管理主体' }}
-            </button>
+            <button v-if="subject.kind === 'org'" class="small" @tap="chooseSubject">机构列表</button>
           </view>
-          <view class="workspace-tabs"
+          <view v-if="subject.kind === 'org'" class="workspace-tabs"
             ><button
               v-for="t in tabs"
               :key="t.id"

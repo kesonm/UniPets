@@ -58,8 +58,8 @@
       }
     },
     {
-      "path": "pages/institutions/index",
-      "style": { "navigationBarTitleText": "门店设置", "navigationBarBackgroundColor": "#f5f4f1" }
+      "path": "pages/publisher-tools/index",
+      "style": { "navigationBarTitleText": "独立机构管理", "navigationBarBackgroundColor": "#f5f4f1" }
     },
     {
       "path": "pages/institution-publish/index",

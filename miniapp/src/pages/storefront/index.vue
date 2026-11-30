@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onLoad, onReachBottom, onShareAppMessage } from '@dcloudio/uni-app'
-import type { PublicStore, StoreContent, StoreContentKind } from '../../../../src/h5/types'
+import type { MerchantStoreProfile, PublicStore, StoreContent, StoreContentKind } from '../../../../src/h5/types'
 import { servicePhone } from '../../../../shared/h5-discovery.mjs'
 import { jobCityLabel } from '../../../../shared/h5-jobs.mjs'
 import ChoiceField from '../../components/ChoiceField.vue'
@@ -9,13 +9,23 @@ import LoadState from '../../components/LoadState.vue'
 import PublisherOverview from '../../components/PublisherOverview.vue'
 import UiIcon from '../../components/UiIcon.vue'
 import { money } from '../../lib/cart'
-import { api, go, message, productCover, publicImage, servicePostImage, user } from '../../lib/client'
-import { pageLoad } from '../../lib/page'
+import { api, go, message, productCover, publicImage, servicePostImage, toast } from '../../lib/client'
+import { pageLoad, submitAction } from '../../lib/page'
+import { useStorefrontOwner } from '../../lib/storefront-owner'
+import StoreDetailsForm from '../../components/StoreDetailsForm.vue'
+import StorefrontSettings from '../../components/StorefrontSettings.vue'
 
 const id = ref('')
-const settingsOwner = ref('')
-const kind = ref('')
-const store = ref<PublicStore>()
+type StorefrontTab = 'product' | 'service' | 'catalog' | 'feed' | 'manage'
+const activeTab = ref<StorefrontTab>('product')
+const feedKind = ref<StoreContentKind>('post')
+const kind = computed(() => activeTab.value === 'feed' ? feedKind.value : activeTab.value)
+const publicStore = ref<PublicStore>()
+const { ownedStore, loadOwner, clearOwner } = useStorefrontOwner(id)
+const isOwner = computed(() => Boolean(ownedStore.value))
+const store = computed(() => activeTab.value === 'manage' ? ownedStore.value : publicStore.value)
+const editingStore = ref(false)
+const { run: runSave, busy: savingStore, error: saveStoreError } = submitAction()
 const entries = ref<StoreContent[]>([])
 const nextPage = ref(2)
 const hasMore = ref(false)
@@ -31,9 +41,24 @@ const kinds = {
   story: {label:'短剧',icon:'entry-stories',page:'stories'},
   catalog: {label:'项目',icon:'entry-education',page:'directory'},
 }
-const filters = [{id:'',label:'全部内容'}, ...Object.entries(kinds).map(([id,item])=>({id,label:item.label}))]
+const feedFilters = (['post','story','job'] as const).map(id => ({ id, label: kinds[id].label }))
+const navTabs = computed(() => {
+  const base: { id: StorefrontTab; label: string; icon: string }[] = [
+    { id: 'product', label: '商品', icon: 'entry-shop' },
+    { id: 'service', label: '服务', icon: 'entry-services' },
+    { id: 'catalog', label: '项目', icon: 'entry-education' },
+    { id: 'feed', label: '动态', icon: 'entry-friends' },
+  ]
+  if (isOwner.value) base.push({ id: 'manage', label: '设置', icon: 'account-settings' })
+  return ownedStore.value?.enabled === false ? base.filter(item => item.id === 'manage') : base
+})
 
-onLoad(options => { id.value = options?.id || '' })
+onLoad(options => {
+  id.value = options?.id || ''
+  if (options?.tab === 'manage' || options?.tab === 'catalog' || options?.tab === 'service' || options?.tab === 'feed' || options?.tab === 'product') {
+    activeTab.value = options.tab
+  }
+})
 onShareAppMessage(() => ({title:store.value?.name || '拼宠宠门店',path:'/pages/storefront/index?id='+encodeURIComponent(id.value)}))
 
 async function fetchPage(page: number) {
@@ -44,28 +69,36 @@ async function fetchPage(page: number) {
     '/h5/catalog/storefront/'+encodeURIComponent(id.value)+'?page='+page+scope,
   )
   if (current !== version) return
-  store.value = result.store
+  publicStore.value = result.store
   const seen = new Set(entries.value.map(entry => entry.kind+':'+entry.id))
   entries.value = page === 1 ? result.items : [...entries.value,...result.items.filter(entry => !seen.has(entry.kind+':'+entry.id))]
   nextPage.value = page + 1
   hasMore.value = result.hasMore
 }
-async function loadSettingsAccess() {
-  const owner = user.value?.id
-  if (!owner) return
-  const target = id.value
-  try {
-    const {stores} = await api<{stores: {id:string}[]}>('/h5/catalog/stores/mine')
-    if (user.value?.id === owner && id.value === target) settingsOwner.value = stores.some(s => s.id === target) ? owner : ''
-  } catch {
-    if (user.value?.id === owner) settingsOwner.value = ''
-  }
-}
 const { loading, error, refresh } = pageLoad(async () => {
-  await Promise.all([fetchPage(1), loadSettingsAccess()])
-}, () => { settingsOwner.value = '' })
-watch(kind, () => { entries.value = []; pagingError.value = ''; void refresh() })
-onReachBottom(more)
+  if (editingStore.value && ownedStore.value) return
+  if (activeTab.value === 'manage') await loadOwner(true)
+  else await Promise.all([fetchPage(1), loadOwner(false)])
+}, () => {
+  clearOwner()
+  editingStore.value = false
+})
+
+function setFeedKind(value: string) {
+  if (value === 'post' || value === 'story' || value === 'job') feedKind.value = value
+}
+function selectTab(tab: StorefrontTab) {
+  if (tab === 'manage' && !isOwner.value) return
+  activeTab.value = tab
+}
+watch(kind, () => {
+  version++
+  entries.value = []
+  pagingError.value = ''
+  hasMore.value = false
+  if (activeTab.value !== 'manage' && (publicStore.value || isOwner.value)) void refresh()
+})
+onReachBottom(() => { if (activeTab.value !== 'manage') void more() })
 
 async function more() {
   if (!hasMore.value || loading.value || paging.value) return
@@ -98,25 +131,39 @@ function call() {
   const phoneNumber = servicePhone(store.value?.phone || '')
   if (phoneNumber) uni.makePhoneCall({phoneNumber})
 }
+function saveStoreProfile(profile: MerchantStoreProfile) {
+  const target = ownedStore.value
+  if (!target) return
+  return runSave(async () => {
+    await api('/h5/catalog/stores/mine/' + target.id, 'PUT', { ...profile })
+    editingStore.value = false
+    await refresh()
+    toast('门店资料已保存')
+  })
+}
 </script>
 
 <template>
   <view class="screen storefront">
-    <view v-if="store" class="storefront-header">
+    <view v-if="store && !editingStore" class="storefront-header">
       <view class="storefront-icon"><UiIcon name="entry-shop" :size="25" /></view>
       <view class="grow">
         <text class="storefront-name">{{ store.name }}</text>
         <text v-if="store.cityCode || store.address" class="sub">{{ [jobCityLabel(store.cityCode),store.address].filter(Boolean).join(' · ') }}</text>
       </view>
-      <button v-if="settingsOwner && settingsOwner === user?.id" id="manage-business-settings" class="small" @tap="go('institutions', { storeId: id, mode: 'apply' })">资质管理</button>
       <button v-if="servicePhone(store.phone)" class="small storefront-contact" @tap="call">联系门店</button>
     </view>
-    <PublisherOverview v-if="store" kind="store" :id="id"/>
-    <view v-if="store" class="browse-filters storefront-filters">
-      <ChoiceField v-model="kind" :options="filters" appearance="filter" />
+    <PublisherOverview v-if="store && activeTab !== 'manage'" kind="store" :id="id"/>
+    <view v-if="store && activeTab === 'feed'" class="browse-filters storefront-filters">
+      <ChoiceField :model-value="feedKind" :options="feedFilters" appearance="filter" @update:model-value="setFeedKind" />
     </view>
-    <LoadState :loading="loading" :error="error" @retry="refresh" />
-    <template v-if="!loading && !error">
+    <LoadState :loading="loading && !store" :error="error" @retry="refresh" />
+    <template v-if="activeTab === 'manage' && ownedStore && !error">
+      <StoreDetailsForm v-if="editingStore" :store="ownedStore" :busy="savingStore" :error="saveStoreError"
+        @cancel="editingStore = false" @save="saveStoreProfile" />
+      <StorefrontSettings v-else :store="ownedStore" @edit="editingStore = true" />
+    </template>
+    <template v-if="activeTab !== 'manage' && !loading && !error && store">
       <view v-if="entries.length" class="browse-grid">
         <button v-for="entry in entries" :key="entry.kind+':'+entry.id" class="browse-card storefront-card" @tap="open(entry)">
           <image v-if="entry.hasCover" class="browse-card-cover" :src="cover(entry)" mode="aspectFill" lazy-load />
@@ -137,10 +184,68 @@ function call() {
       <text v-if="pagingError" class="error">{{ pagingError }}</text>
       <button v-if="hasMore" class="text-button storefront-more" :disabled="paging" :loading="paging" @tap="more">加载更多</button>
     </template>
+    <view v-if="store && !editingStore" class="storefront-tabbar" role="tablist" aria-label="门店导航">
+      <button
+        v-for="item in navTabs"
+        :id="'storefront-tab-' + item.id"
+        :key="item.id"
+        :class="['storefront-tab', { active: activeTab === item.id }]"
+        :aria-pressed="activeTab === item.id"
+        @tap="selectTab(item.id)"
+      >
+        <view class="storefront-tab-icon">
+          <UiIcon :name="item.icon" :size="19" />
+        </view>
+        <text>{{ item.label }}</text>
+      </button>
+    </view>
   </view>
 </template>
 
 <style scoped>
+.storefront { padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
+.storefront-tabbar {
+  position: fixed;
+  z-index: 30;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  max-width: 500px;
+  margin: auto;
+  padding: 4px 6px env(safe-area-inset-bottom, 0px);
+  min-height: calc(62px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid #ebe8e1;
+  background: #fff;
+  box-shadow: 0 -4px 16px rgba(46, 35, 14, 0.05);
+}
+.storefront-tab {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px 0 5px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #61594b;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 16px;
+}
+.storefront-tab-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 30px;
+  border-radius: 14px;
+}
+.storefront-tab.active { color: #2c230c; font-weight: 850; }
+.storefront-tab.active .storefront-tab-icon { background: #ffdf49; }
 .storefront-header { display:flex; align-items:center; gap:10px; padding:5px 0 16px; border-bottom:1px solid var(--border); }
 .storefront-icon { display:grid; place-items:center; flex:none; width:45px; height:45px; border-radius:13px; background:#fff1c6; }
 .storefront-name { display:block; overflow-wrap:anywhere; font-size:19px; font-weight:800; }

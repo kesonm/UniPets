@@ -201,13 +201,13 @@ function publish() {
           <text v-if="store.enabled && !store.ready" class="sub">完善地区和联系电话后可以发布服务帖</text>
           <view class="store-card-actions">
             <button class="small" :disabled="busy || scanning" @tap="editStore(store)">编辑门店</button>
-            <button :id="'open-store-settings-' + store.id" class="small" @tap="go('institutions', { storeId: store.id })">门店设置</button>
+            <button :id="'open-store-settings-' + store.id" class="small" @tap="go('storefront', { id: store.id, tab: 'manage' })">门店设置</button>
           </view>
         </view>
         <view v-if="!loading && canBindStore" class="card store-empty">
           <UiIcon name="entry-services" :size="28" />
           <text>还没有绑定门店</text>
-          <button class="text-button" @tap="go('institutions')">门店设置</button>
+          <button class="text-button" @tap="go('publisher-tools')">独立机构管理</button>
         </view>
       </template>
       <template v-else-if="selected?.enabled && selected.ready && !error">
