@@ -4,7 +4,7 @@ import type { Recommendation } from '../../../src/h5/types'
 import type { RecommendationLabels } from '../../../shared/h5-recommendation-labels.mjs'
 import { api, go, message, user } from '../lib/client'
 import { browseDistrict } from '../lib/location'
-import { recommendationSeed } from '../lib/home'
+import { recentInterest, recommendationSeed } from '../lib/home'
 import { usePostLikes } from '../lib/post-likes'
 import PostGrid from './PostGrid.vue'
 
@@ -28,7 +28,8 @@ watch([() => props.active, () => user.value?.id, () => browseDistrict.value?.id,
   error.value = ''
   loading.value = true
   try {
-    const query = '?scope=all&seed=' + recommendationSeed + (area ? '&district=' + encodeURIComponent(area) : '')
+    const interest = recentInterest(user.value?.id)
+    const query = '?scope=all&catalog=1&seed=' + recommendationSeed + (interest ? '&interest='+interest : '') + (area ? '&district=' + encodeURIComponent(area) : '')
     const result = await api<{items: Recommendation[]; labels?: RecommendationLabels}>('/h5/posts/recommendations' + query)
     if (current) {
       items.value = result.items

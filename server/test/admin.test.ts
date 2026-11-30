@@ -60,7 +60,7 @@ test('admin management updates the same records used by the customer APIs', {tim
     assert.equal((await request('/admin'+labelPath,'PUT',{},member.cookie)).status,403)
     const labelSettings = await admin(labelPath)
     assert.equal(labelSettings.status,200)
-    assert.deepEqual(labelSettings.data,previousLabels ?? {labels:defaultRecommendationLabels,revision:0})
+    assert.deepEqual(labelSettings.data,{labels:{...defaultRecommendationLabels,...previousLabels?.labels},revision:previousLabels?.revision ?? 0})
     const next = {labels:{...labelSettings.data.labels,
       service:{text:' 周边服务 ',textColor:'#2f503c',backgroundColor:'#cfead5'}},revision:labelSettings.data.revision}
     assert.equal((await admin(labelPath,'PUT',{...next,labels:{...next.labels,service:{...next.labels.service,textColor:'red'}}})).status,400)
@@ -73,6 +73,14 @@ test('admin management updates the same records used by the customer APIs', {tim
     assert.deepEqual((await admin(labelPath)).data,savedLabels)
     assert.deepEqual((await request(labelsApi)).data.labels,savedLabels.labels)
     assert.equal((await request('/h5/posts/recommendations')).data.labels,undefined)
+    const customCourse = {...savedLabels.labels.course,text:'公开课'}
+    const updated = await admin(labelPath,'PUT',{revision:savedLabels.revision,labels:{...savedLabels.labels,course:customCourse}})
+    assert.equal(updated.status,200)
+    const oldLabels = Object.fromEntries(['product','service','job','story'].map(key => [key,updated.data.labels[key]]))
+    const legacySave = await admin(labelPath,'PUT',{revision:updated.data.revision,labels:oldLabels})
+    assert.equal(legacySave.status,200)
+    assert.deepEqual(legacySave.data.labels.course,customCourse)
+    assert.deepEqual((await request(labelsApi+'&catalog=1')).data.labels.course,customCourse)
     const users = (await admin('/users?q='+suffix+'&state=enabled')).data
     assert.equal(users.items.length,2)
     assert.equal(users.hasMore,false)

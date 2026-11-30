@@ -42,6 +42,7 @@ interface CatalogItem {
 const listingDistrict = 'COALESCE(IF(i.institution_application_id IS NULL,NULL,i.area),store.district_code)'
 const fields = `i.id,store.id AS storeId,i.module,i.category,i.kind,i.title,${catalogProvider} AS provider,i.description,
   (${catalogInstitutionId}) AS institutionId,i.institution_content AS institutionContent,
+  CASE WHEN i.institution_content='adoption' THEN COALESCE((SELECT ac.status FROM h5_adoption_cases ac WHERE ac.item_id=i.id),'open') END AS adoptionStatus,
   (SELECT a.phone FROM h5_institution_applications a WHERE a.id=i.institution_application_id) AS institutionPhone,
   IF(i.institution_application_id IS NULL,0,(SELECT COUNT(*) FROM h5_institution_content_images photo WHERE photo.item_id=i.id)) AS institutionImageCount,
   IF(i.module='services' AND i.kind<>'product',EXISTS(SELECT 1 FROM h5_service_post_images photo WHERE photo.item_id=i.id),FALSE) AS hasServiceCover,

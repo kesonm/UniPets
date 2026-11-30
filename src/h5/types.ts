@@ -113,6 +113,10 @@ export interface PersonalContentItem {
 export type Recommendation = { kind: 'post'; post: H5Post } | { kind: 'service'; post: ServicePost }
   | { kind: 'product'; post: {id:string; storeId?:string|null; title:string; provider:string; priceCents:number; stock?:number; hasCover?:boolean|number} }
   | { kind: 'job'; post: StoreJob } | { kind: 'story'; post: StorySummary }
+  | { kind: 'adoption' | 'course' | 'outing'; post: {
+    id:string; title:string; provider:string; storeId:string|null; institutionId:string; module:'charity'|'education'|'travel';
+    priceCents:number|null; hasCover:boolean|number; city:string; startsAt:string|null
+  } }
 
 export interface H5Social {
   published: H5Post[]

@@ -67,3 +67,28 @@ export interface InstitutionApplication {
   publicDetails: string
   available: boolean | number
 }
+
+export type AdoptionStatus = 'open' | 'matching' | 'adopted'
+export const adoptionStatuses: Readonly<Record<AdoptionStatus, string>>
+export interface AdoptionInfo {
+  petName: string
+  petType: 'cat' | 'dog' | 'rabbit' | 'other' | null
+  city: string
+  requirements: string
+}
+export interface AdoptionRequest {
+  userId: string
+  name: string
+  phone: string
+  note: string
+}
+export interface AdoptionDetail extends AdoptionInfo {
+  status: AdoptionStatus
+  revision: number
+  isOwner: boolean
+  applied: boolean
+  chosen: boolean
+  selectedUserId?: string | null
+  requests?: AdoptionRequest[]
+  hasMore?: boolean
+}

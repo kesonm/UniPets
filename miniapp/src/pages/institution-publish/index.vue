@@ -26,6 +26,12 @@ const type = ref<ContentType>(),
   title = ref(''),
   description = ref(''),
   venue = ref('')
+const fixedType = ref<ContentType>()
+const petType = ref('')
+const petName = ref('')
+const city = ref('')
+const requirements = ref('')
+const petOptions = [{id:'cat',label:'猫'},{id:'dog',label:'狗'},{id:'rabbit',label:'兔'},{id:'other',label:'其他'}]
 const date = ref(''),
   time = ref(''),
   price = ref(''),
@@ -48,7 +54,7 @@ const productCategory = ref('food'),
   stock = ref('')
 let requestKey = ''
 watch(
-  [type, title, description, venue, date, time, price, seats, productCategory, stock, images, point],
+  [type, title, description, venue, date, time, price, seats, productCategory, stock, images, point, petType, petName, city, requirements],
   () => {
     requestKey = ''
   },
@@ -57,7 +63,7 @@ watch(
 const productOptions = categories.filter((option) => ['food', 'care', 'toys', 'culture'].includes(option.id))
 onLoad((o) => {
   id.value = o?.id || ''
-  if(o?.type && Object.prototype.hasOwnProperty.call(institutionContent,o.type)) type.value=o.type as ContentType
+  if(o?.type && Object.prototype.hasOwnProperty.call(institutionContent,o.type)) fixedType.value = type.value = o.type as ContentType
 })
 const { busy, run, error: actionError } = submitAction()
 const { error, loading, refresh } = pageLoad(
@@ -66,6 +72,7 @@ const { error, loading, refresh } = pageLoad(
     const { items } = await api<{ items: InstitutionApplication[] }>(institutionsPath + '/workspace')
     application.value = items.find((a) => a.id === id.value && a.status === 'approved' && a.available)
     if (!application.value) throw new Error('此项认证暂不可用于发布，请查看机构入驻记录')
+    if (fixedType.value && !options.value.some(o => o.id === fixedType.value)) throw new Error('当前资质没有这项发布权限')
     if (!options.value.some((o) => o.id === type.value)) type.value = options.value[0]?.id
   },
   () => {
@@ -73,6 +80,7 @@ const { error, loading, refresh } = pageLoad(
     title.value = ''
     description.value = ''
     images.value = []
+    petName.value = petType.value = city.value = requirements.value = ''
     venue.value = ''
     point.value = undefined
     price.value = ''
@@ -115,6 +123,7 @@ function publish() {
       if (!Number.isFinite(start) || start <= Date.now()) throw new Error('请选择未来的开始日期和时间')
       startsAt = new Date(start).toISOString()
     }
+    if (type.value === 'adoption' && (!petType.value || !city.value.trim() || !requirements.value.trim())) throw new Error('请补齐宠物类型、城市和领养条件')
     const photos = await Promise.all(images.value.map((path) => readPhoto(path, postPhotoLimitMb)))
     requestKey ||=
       Date.now().toString(36) +
@@ -128,6 +137,7 @@ function publish() {
       {
         requestKey,
         type: type.value,
+        ...(type.value === 'adoption' ? {adoption:{ petName:petName.value, petType:petType.value, city:city.value, requirements:requirements.value }} : {}),
         title: title.value,
         description: description.value,
         venue: venue.value,
@@ -168,7 +178,8 @@ function publish() {
         </view>
         <view class="card">
           <text class="label">发布类型</text>
-          <ChoiceField
+          <text v-if="fixedType" class="line">{{ template.label }}</text>
+          <ChoiceField v-else
             :model-value="type || ''"
             :options="options"
             @update:model-value="type = $event as ContentType"
@@ -183,6 +194,12 @@ function publish() {
             <ChoiceField v-model="productCategory" :options="productOptions" />
             <text class="label">库存</text>
             <input v-model="stock" :always-embed="true" type="number" maxlength="6" placeholder="可售数量" />
+          </template>
+          <template v-if="type === 'adoption'">
+            <text class="label">宠物类型</text><ChoiceField v-model="petType" :options="petOptions" placeholder="选择宠物类型" />
+            <text class="label">宠物名字（选填）</text><input v-model="petName" :always-embed="true" maxlength="60" placeholder="这只宠物叫什么" />
+            <text class="label">所在城市</text><input v-model="city" :always-embed="true" maxlength="60" placeholder="例如 南昌市" />
+            <text class="label">领养条件</text><textarea v-model="requirements" maxlength="500" placeholder="说明饲养条件、交接和回访安排" />
           </template>
           <text class="label">标题</text>
           <input v-model="title" :always-embed="true" maxlength="120" placeholder="填写内容名称" />
@@ -233,6 +250,7 @@ function publish() {
               choosing ||
               !title.trim() ||
               !description.trim() ||
+              (type === 'adoption' && (!petType || !city.trim() || !requirements.trim())) ||
               (enrollment && (!date || !time))
             "
             @tap="publish"

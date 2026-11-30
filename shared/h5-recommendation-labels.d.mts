@@ -1,4 +1,4 @@
-export const recommendationLabelKinds: readonly ['product', 'service', 'job', 'story']
+export const recommendationLabelKinds: readonly ['product', 'service', 'job', 'story', 'adoption', 'course', 'outing']
 export const recommendationLabelTextLimit: number
 export const recommendationLabelColor: RegExp
 

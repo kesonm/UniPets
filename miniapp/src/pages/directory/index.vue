@@ -9,6 +9,7 @@ import type { Pet } from '../../../../src/lib/types'
 import { api, user, go, productCover, toast } from '../../lib/client'
 import { listPets } from '../../lib/pets'
 import { addProduct, money } from '../../lib/cart'
+import { recordInstitutionVisit } from '../../lib/home'
 import { searchListings } from '../../lib/directory'
 import { pageLoad, submitAction } from '../../lib/page'
 import { selectedLocation } from '../../lib/location'
@@ -16,6 +17,7 @@ import { useMenuLayout } from '../../lib/tab-page'
 import BrowseLocation from '../../components/BrowseLocation.vue'
 import BrowseToolbar from '../../components/BrowseToolbar.vue'
 import ChoiceField from '../../components/ChoiceField.vue'
+import AdoptionPanel from '../../components/AdoptionPanel.vue'
 import DirectoryListing from '../../components/DirectoryListing.vue'
 import LoginCard from '../../components/LoginCard.vue'
 import StoreLink from '../../components/StoreLink.vue'
@@ -30,6 +32,7 @@ const names: Record<string, string> = {
   shop: '宠物品牌超市',
   ...Object.fromEntries(Object.entries(businessModules).map(([id, module]) => [id, module.title])),
 }
+const adoptionRefresh = ref(0)
 const eventStatus = { open: '报名中', closed: '报名结束', upcoming: '即将开放' }
 const section = ref('services'),
   id = ref(''),
@@ -97,6 +100,8 @@ async function load() {
       return
     }
     item.value = result.listing
+    recordInstitutionVisit(user.value?.id,item.value.id,item.value.institutionContent)
+    if (item.value.institutionContent === 'adoption') adoptionRefresh.value++
   }
   else {
     const current = ++listRequest
@@ -221,6 +226,7 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
         <button v-if="item?.institutionPhone" class="small" @tap="callInstitution">电话咨询</button>
         <button v-if="item?.externalUrl" class="small" @tap="copyLink">复制官方链接</button>
       </view>
+      <AdoptionPanel v-if="item?.institutionContent === 'adoption'" :id="item.id" :updated="adoptionRefresh" />
       <LoginCard v-if="!user && (event || participate || (item?.kind === 'product' && item.stock))" />
       <view v-if="user && (event || participate)" class="card">
         <PetPicker v-if="needsPet" v-model="petId" :pets="pets" />

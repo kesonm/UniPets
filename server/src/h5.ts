@@ -205,16 +205,17 @@ h5Router.get('/posts/breeds', async (req, res) => {
 h5Router.get('/posts/recommendations', optionalAuth, async (req, res) => {
   const query = z.object({
     district: districtInput.optional(), seed: z.string().regex(/^[a-zA-Z0-9-]{1,40}$/).default('guest'),
-    scope: z.enum(['all']).optional(),
+    scope: z.enum(['all']).optional(), catalog: z.literal('1').optional(),
+    interest: z.enum(['adoption','course','outing']).optional(),
   }).parse(req.query)
   const owner = req.user?.id
   const [posts, services, extra, labelSettings] = await Promise.all([
     rows<PostWithArea>(`${postSelect} WHERE post.hidden_at IS NULL ORDER BY post.created_at DESC,post.id DESC LIMIT 60`),
     servicePosts({ district: query.district, q: '', limit: 60, offset: 0 }, owner),
-    query.scope === 'all' ? additionalRecommendationPosts(query.district) : [],
+    query.scope === 'all' ? additionalRecommendationPosts(query.district, query.catalog === '1') : [],
     query.scope === 'all' ? getRecommendationLabelSettings() : undefined,
   ])
-  res.json({ items: await recommendedPosts(posts.map(withDistrict), services, extra, owner, query.seed), labels: labelSettings?.labels })
+  res.json({ items: await recommendedPosts(posts.map(withDistrict), services, extra, owner, query.seed, query.interest), labels: labelSettings?.labels })
 })
 
 h5Router.get('/posts/:id', async (req, res) => {

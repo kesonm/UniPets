@@ -21,8 +21,14 @@ export interface PublicPost {
 type Product = {id:string;storeId:string|null;title:string;provider:string;description:string;priceCents:number;stock:number;hasCover:number;updatedAt:Date}
 type Job = Omit<StoreJob,'publishedAt'> & {publishedAt:Date}
 type Story = Awaited<ReturnType<typeof publicStories>>[number]
+type InstitutionCardKind = 'adoption' | 'course' | 'outing'
+interface InstitutionCard {
+  id:string; storeId:string|null; institutionId:string; title:string; provider:string; description:string; module:string;
+  priceCents:number|null; hasCover:number; city:string; petType:PostPetType|null; startsAt:Date|null; updatedAt:Date
+}
 type Candidate = { kind: 'post'; post: PublicPost } | { kind: 'service'; post: ServiceRecord }
   | { kind: 'product'; post: Product } | { kind: 'job'; post: Job } | { kind: 'story'; post: Story }
+  | { kind: InstitutionCardKind; post: InstitutionCard }
 type PetSignal = { petType: PostPetType; breed: string }
 type Text = { title: string; body: string }
 
@@ -66,7 +72,7 @@ function matchServiceCategories(help: string[]) {
     .map(category => category.id)
 }
 
-function rankFor(seed: string, pets: PetSignal[], requests: Text[]) {
+function rankFor(seed: string, pets: PetSignal[], requests: Text[], interest?: InstitutionCardKind) {
   const help = requests.map(({title, body}) => (title + ' ' + body).toLowerCase())
   const helpTokens = help.map(tokens)
   const interests = new Set(matchServiceCategories(help))
@@ -82,7 +88,7 @@ function rankFor(seed: string, pets: PetSignal[], requests: Text[]) {
     const age = Math.max(0, (Date.now() - date.getTime()) / 86_400_000)
     const fresh = 1 / (1 + age / 7)
     const match = item.kind === 'post' ? types.has(item.post.petType)
-      : [...types].some(type => petWords[type].some(term => text.includes(term)))
+      : (item.kind === 'adoption' && item.post.petType && types.has(item.post.petType)) || [...types].some(type => petWords[type].some(term => text.includes(term)))
     const breed = breeds.some(name => text.includes(name.toLowerCase())) ||
       (item.kind === 'post' && breeds.includes(item.post.breed))
     const contentTokens = tokens(text)
@@ -90,31 +96,53 @@ function rankFor(seed: string, pets: PetSignal[], requests: Text[]) {
     const helpCategory = item.kind === 'service' &&
       (interests.has(item.post.category) || help.some(request => request.includes(item.post.categoryLabel)))
     const random = createHash('sha256').update(seed + ':' + item.kind + ':' + post.id).digest().readUInt32BE(0) / 2 ** 32
-    return 4 * Number(match) + 2 * Number(breed) + 5 * Number(helpCategory) + 6 * related + fresh + 2.8 * random
+    return 4 * Number(match) + 2 * Number(breed) + 5 * Number(helpCategory) + 6 * related + 3 * Number(item.kind === interest) + fresh + 2.8 * random
   }
 }
 
-export async function additionalRecommendationPosts(district?: string): Promise<Candidate[]> {
+async function institutionRecommendations(): Promise<Candidate[]> {
+  const items = await rows<InstitutionCard & { cardKind:InstitutionCardKind; position:number }>(`WITH candidates AS (
+    SELECT i.id,i.store_id AS storeId,a.institution_id AS institutionId,i.title,${catalogProvider} AS provider,
+      LEFT(i.description,1200) AS description,i.module,i.price_cents AS priceCents,i.starts_at AS startsAt,i.updated_at AS updatedAt,
+      COALESCE(c.city,'') AS city,c.pet_type AS petType,
+      EXISTS(SELECT 1 FROM h5_institution_content_images img WHERE img.item_id=i.id AND img.position=1) AS hasCover,
+      CASE i.institution_content WHEN 'adoption' THEN 'adoption' WHEN 'outing' THEN 'outing' ELSE 'course' END AS cardKind
+    FROM h5_catalog_items i ${catalogStore}
+    JOIN h5_institution_applications a ON a.id=i.institution_application_id
+    LEFT JOIN h5_adoption_cases c ON c.item_id=i.id
+    WHERE ${catalogVisible} AND (
+      (i.institution_content='adoption' AND COALESCE(c.status,'open')='open') OR
+      (i.institution_content IN ('petClass','ownerClass','careerClass','outing') AND i.kind='enrollment'
+       AND i.starts_at > UTC_TIMESTAMP(3) AND (i.closes_at IS NULL OR i.closes_at > UTC_TIMESTAMP(3))
+       AND (i.stock IS NULL OR i.stock > (SELECT COUNT(*) FROM h5_engagements e WHERE e.item_id=i.id AND e.status<>'cancelled')))
+    ))
+    SELECT ranked.* FROM (SELECT candidates.*,ROW_NUMBER() OVER(PARTITION BY cardKind ORDER BY updatedAt DESC,id) AS position
+      FROM candidates) ranked WHERE position<=60`)
+  return items.map(({cardKind,position:_,...post}) => ({kind:cardKind,post}))
+}
+
+export async function additionalRecommendationPosts(district?: string, includeInstitutions = false): Promise<Candidate[]> {
   const city = districtById(district)?.serviceCityCode ?? null
-  const [products,jobs,stories] = await Promise.all([
+  const [products,jobs,stories,institutions] = await Promise.all([
     rows<Product>(`SELECT i.id,store.id AS storeId,i.title,${catalogProvider} AS provider,i.description,i.price_cents AS priceCents,i.stock,
       ${catalogProductHasCover} AS hasCover,i.updated_at AS updatedAt FROM h5_catalog_items i ${catalogStore}
       WHERE ${catalogVisible} AND i.kind='product' AND i.price_cents>0
       ORDER BY (i.stock>0) DESC,i.updated_at DESC,i.id DESC LIMIT 60`),
     rows<Job>(`SELECT ${storeJobFields} FROM ${storeJobsFrom} WHERE ${publicStoreJobScope}
       ORDER BY COALESCE(s.city_code=?,FALSE) DESC,j.published_at DESC,j.id DESC LIMIT 60`, [city]),
-    publicStories(),
+    publicStories(), includeInstitutions ? institutionRecommendations() : [],
   ])
   return [
+    ...institutions,
     ...products.map(post => ({kind:'product' as const,post})),
     ...jobs.map(post => ({kind:'job' as const,post})),
     ...stories.map(post => ({kind:'story' as const,post})),
   ]
 }
 
-export async function recommendedPosts(posts: PublicPost[], services: ServiceRecord[], extra: Candidate[], owner: string | undefined, seed: string) {
+export async function recommendedPosts(posts: PublicPost[], services: ServiceRecord[], extra: Candidate[], owner: string | undefined, seed: string, interest?: InstitutionCardKind) {
   const [pets, help] = await recommendationSignals(owner)
-  const score = rankFor((owner ?? seed) + ':' + new Date().toISOString().slice(0, 10), pets, help)
+  const score = rankFor((owner ?? seed) + ':' + new Date().toISOString().slice(0, 10), pets, help, interest)
   const content: Candidate[] = [
     ...posts.map(post => ({ kind: 'post' as const, post })),
     ...services.map(post => ({ kind: 'service' as const, post })),

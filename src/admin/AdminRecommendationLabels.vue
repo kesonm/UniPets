@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Briefcase, Goods, Location, VideoCamera } from '@element-plus/icons-vue'
+import { Briefcase, Goods, Location, VideoCamera, Reading, Sunny, Guide } from '@element-plus/icons-vue'
 import { defaultRecommendationLabels, recommendationLabelColor, recommendationLabelKinds, recommendationLabelTextLimit,
   type RecommendationLabelKind, type RecommendationLabels, type RecommendationLabelSettings } from '../../shared/h5-recommendation-labels.mjs'
 import { api, ApiError } from '../lib/api'
@@ -11,6 +11,9 @@ const samples = {
   product: { title:'宠物日常护理套装', provider:'宠物品牌超市', amount:'¥39.00', image:'', icon:Goods },
   service: { title:'小型犬基础洗护', provider:'宠物门店', amount:'¥69.00', image:assets+'h5-training.webp', icon:Location },
   job: { title:'宠物洗护助理', provider:'宠物门店', amount:'面议', image:'', icon:Briefcase },
+  adoption: { title:'橘猫小满寻找新家', provider:'同城救助团队', amount:'', image:'', icon:Sunny },
+  course: { title:'周末幼犬训练班', provider:'宠物学校', amount:'', image:'', icon:Reading },
+  outing: { title:'周末带宠轻徒步', provider:'带宠出行服务社', amount:'', image:'', icon:Guide },
   story: { title:'猫咪的窗边日记', provider:'宠友', amount:'', image:assets+'pet-hero.png', icon:VideoCamera },
 }
 const clone = (labels: RecommendationLabels): RecommendationLabels => structuredClone(labels)

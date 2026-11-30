@@ -23,6 +23,8 @@ import { publisherProfiles } from './publisher-profiles.js'
 import { mapPointToWgs84 } from './map-coordinates.js'
 import { postImagePosition, postImagesInput, readPostImage } from './post-images.js'
 
+import { adoptionsRouter, adoptionInfoInput } from './adoptions.js'
+
 export const institutionsRouter = Router()
 // Mounted after requireAuth and the administrator check in adminRouter.
 export const institutionReviewRouter = Router()
@@ -41,6 +43,7 @@ const appFields = `a.id, org.id AS institutionId, COALESCE(a.registered_name,org
   (SELECT COUNT(*) FROM h5_institution_proofs proof WHERE proof.application_id=a.id) AS proofCount`
 
 institutionsRouter.use('/subjects', publisherProfiles)
+institutionsRouter.use('/items/:id/adoption', adoptionsRouter)
 institutionsRouter.get(['/mine', '/workspace'], requireAuth, async (req, res) => {
   res.json({
     items: await rows(
@@ -167,6 +170,7 @@ institutionsRouter.post('/applications/:id/publications', requireAuth, async (re
   const input = z
     .object({
       type: contentInput,
+      adoption: adoptionInfoInput.optional(),
       title: z.string().trim().min(1, '请填写标题').max(120),
       requestKey: z.string().regex(/^[a-zA-Z0-9-]{16,64}$/),
       description: z.string().trim().min(1, '请填写详情').max(5000),
@@ -180,6 +184,7 @@ institutionsRouter.post('/applications/:id/publications', requireAuth, async (re
     })
     .strict()
     .parse(req.body)
+  if (input.adoption && input.type !== 'adoption') throw new HttpError(400, '仅领养帖可填写待领养宠物资料')
   const template = institutionContent[input.type]
   const enrollment = template.kind === 'enrollment'
   const product = template.kind === 'product'
@@ -247,6 +252,11 @@ institutionsRouter.post('/applications/:id/publications', requireAuth, async (re
       institution_latitude=?,institution_longitude=? WHERE id=?`,
       [applicationId, input.type, input.requestKey, point?.latitude ?? null, point?.longitude ?? null, id]
     )
+    if (input.adoption) {
+      const { petName, petType, city, requirements } = input.adoption
+      await conn.execute('INSERT INTO h5_adoption_cases (item_id,pet_name,pet_type,city,requirements) VALUES (?,?,?,?,?)',
+        [id,petName,petType,city,requirements])
+    }
     if (product)
       await conn.execute('INSERT INTO h5_product_covers (item_id,image) VALUES (?,?)', [id, images[0]])
     for (const [index, image] of images.entries()) {

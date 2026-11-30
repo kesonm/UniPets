@@ -12,19 +12,22 @@ const label = z.object({
   textColor: color,
   backgroundColor: color,
 }).strict()
-const labels = z.object({ product:label, service:label, job:label, story:label }).strict()
+const labels = z.object({ product:label, service:label, job:label, story:label, adoption:label.optional(),course:label.optional(),outing:label.optional() }).strict()
 const updateInput = z.object({ labels, revision:z.number().int().nonnegative().max(4_294_967_294) }).strict()
 
 export async function getRecommendationLabelSettings(): Promise<RecommendationLabelSettings> {
   const [saved] = await rows<{labels:RecommendationLabels;revision:number}>(
     'SELECT labels,revision FROM h5_recommendation_label_settings WHERE id=1')
-  return saved ?? { labels:defaultRecommendationLabels, revision:0 }
+  return { labels:{...defaultRecommendationLabels,...saved?.labels}, revision:saved?.revision ?? 0 }
 }
 
 export async function updateRecommendationLabelSettings(value: unknown): Promise<RecommendationLabelSettings> {
   const next = updateInput.parse(value)
-  const json = JSON.stringify(next.labels)
+  const previous = await getRecommendationLabelSettings()
+  const complete = { ...previous.labels, ...next.labels } as RecommendationLabels
+  const json = JSON.stringify(complete)
   const conflict = new HttpError(409,'有人更新了标签配置，请重新读取后再保存')
+  if (next.revision !== previous.revision) throw conflict
   if (next.revision === 0) {
     try {
       await db.execute('INSERT INTO h5_recommendation_label_settings (id,labels,revision) VALUES (1,?,1)',[json])
@@ -37,5 +40,5 @@ export async function updateRecommendationLabelSettings(value: unknown): Promise
       WHERE id=1 AND revision=?`,[json,next.revision])
     if (!result.affectedRows) throw conflict
   }
-  return { labels:next.labels, revision:next.revision+1 }
+  return { labels:complete, revision:next.revision+1 }
 }

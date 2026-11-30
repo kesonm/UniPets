@@ -24,6 +24,9 @@ const kindInfo = {
   product:{icon:'entry-shop',page:'directory'},
   job:{icon:'entry-jobs',page:'jobs'},
   story:{icon:'entry-stories',page:'stories'},
+  adoption:{icon:'entry-charity',page:'directory'},
+  course:{icon:'entry-education',page:'directory'},
+  outing:{icon:'entry-travel',page:'directory'},
 }
 
 function recommendationTile(item: OtherRecommendation) {
@@ -40,19 +43,31 @@ function recommendationTile(item: OtherRecommendation) {
     case 'job':
       return {image:item.post.imageCount ? publicImage('/h5/jobs/'+item.post.id+'/images/1') : '',
         name:item.post.storeName, amount:item.post.salary, detail:jobCategoryLabel(item.post)}
+    case 'adoption':
+    case 'course':
+    case 'outing': {
+      const post = item.post
+      return { image:post.hasCover ? publicImage('/h5/catalog/institutions/items/'+post.id+'/images/1') : '',
+        name:post.provider, amount:post.priceCents ? money(post.priceCents) : '',
+        detail:item.kind === 'adoption' ? (post.city || '待领养') : (post.startsAt ? whenStarts(post.startsAt) : '') }
+    }
     case 'story':
       return {image:item.post.hasCover ? publicImage('/h5/stories/'+item.post.id+'/cover') : '',
         name:item.post.storeName || item.post.author, amount:'', detail:item.post.sceneCount+' 幕'}
   }
 }
 
+function whenStarts(value: string) {
+  const date = new Date(new Date(value).valueOf()+8*3600000)
+  return (date.getUTCMonth()+1)+'月'+date.getUTCDate()+'日开始'
+}
 const entries = computed(() => {
   const content = props.recommendations ?? props.posts.map(post => ({kind:'post' as const, post}))
-  return content.map(item => item.kind === 'post' ? item : {...item, tile:recommendationTile(item), badge:props.labels[item.kind]})
+  return content.map(item => item.kind === 'post' ? item : {...item, tile:recommendationTile(item), badge:props.labels[item.kind] ?? defaultRecommendationLabels[item.kind]})
 })
 
 function openRecommendation(item: OtherRecommendation) {
-  const args = { id:item.post.id, ...(item.kind === 'product' ? {module:'shop'} : {}) }
+  const args = { id:item.post.id, ...(item.kind === 'product' ? {module:'shop'} : 'module' in item.post ? {module:item.post.module} : {}) }
   go(kindInfo[item.kind].page,args)
 }
 
@@ -81,6 +96,7 @@ function when(value: string) {
         </button>
         <view class="post-footer">
           <StoreLink v-if="entry.post.storeId" :store-id="entry.post.storeId" :name="entry.tile.name" />
+          <button v-else-if="'institutionId' in entry.post && entry.post.institutionId" class="text-button post-author" @tap="go('institution',{id:entry.post.institutionId})">{{ entry.tile.name }} ›</button>
           <view v-else-if="entry.tile.name" class="post-author">
             <UiIcon :name="entry.kind==='story' ? 'post-author' : 'location'" :size="11" />
             <text>{{ entry.tile.name }}</text>

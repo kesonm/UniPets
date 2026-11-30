@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import test from 'node:test'
 import sharp from 'sharp'
 import { createApp } from '../src/app.js'
+import { additionalRecommendationPosts } from '../src/h5-recommendations.js'
 import { config } from '../src/config.js'
 import { db } from '../src/db.js'
 
@@ -206,6 +207,51 @@ test(
           (i: any) => i.id === social.data.id
         )
       )
+      const adoptionUrl = (item: string) => root + '/items/' + item + '/adoption'
+      const legacy = adoptionUrl(social.data.id)
+      assert.equal((await request(legacy)).data.status,'open')
+      assert.equal((await request(legacy+'/status',owner.cookie,{status:'matching',revision:0},'PUT')).status,200)
+      assert.equal((await request(legacy)).data.status,'matching')
+      const adoption = await request(root+'/applications/'+again.data.id+'/publications',owner.cookie,{
+        type:'adoption',requestKey:randomUUID(),title:'小橘找家'+prefix,description:'一岁橘猫',images:[photo],
+        adoption:{petName:'小橘',petType:'cat',city:'南昌市',requirements:'封窗，接受回访'},
+      })
+      assert.equal(adoption.status,201,JSON.stringify(adoption.data))
+      listings.push(adoption.data.id)
+      const url = adoptionUrl(adoption.data.id)
+      const apply = {phone:'0791-12345678',note:'可以封窗和回访'}
+      assert.equal((await request(url)).data.requirements,'封窗，接受回访')
+      assert.equal((await request(url+'/apply',undefined,apply)).status,401)
+      assert.equal((await request(url+'/apply',owner.cookie,apply)).status,403)
+      const duplicates = await Promise.all([1,2].map(()=>request(url+'/apply',other.cookie,apply)))
+      assert.deepEqual(duplicates.map(x=>x.status).sort(),[200,201])
+      const inbox = (await request(url,owner.cookie)).data
+      assert.equal(inbox.requests.length,1)
+      assert.equal(inbox.requests[0].note,apply.note)
+      assert.equal((await request(url,other.cookie)).data.applied,true)
+      for (const cookie of [undefined,admin.cookie,other.cookie]) {
+        const read = (await request(url,cookie)).data
+        assert.equal(read.requests,undefined)
+        assert(!JSON.stringify(read).includes(apply.phone))
+      }
+      const match = {status:'matching',revision:0,applicantId:other.id}
+      assert.equal((await request(url+'/status',other.cookie,match,'PUT')).status,403)
+      assert.equal((await request(url+'/status',owner.cookie,{...match,applicantId:admin.id},'PUT')).status,400)
+      const competing = await Promise.all([1,2].map(()=>request(url+'/status',owner.cookie,match,'PUT')))
+      assert.deepEqual(competing.map(x=>x.status).sort(),[200,409])
+      assert.equal((await request(url+'/apply',admin.cookie,apply)).status,409)
+      assert.equal((await request(url,other.cookie)).data.chosen,true)
+      assert.equal((await request(url+'/status',owner.cookie,{status:'adopted',revision:1},'PUT')).status,200)
+      assert.equal((await request('/h5/catalog/'+adoption.data.id)).data.listing.adoptionStatus,'adopted')
+      const eligible = async () => (await additionalRecommendationPosts(undefined,true)).map(i=>i.post.id)
+      assert(!(await eligible()).includes(adoption.data.id))
+      assert.equal((await request(url+'/status',owner.cookie,{status:'open',revision:2},'PUT')).status,200)
+      assert((await eligible()).includes(adoption.data.id))
+      await db.execute('UPDATE h5_catalog_items SET stock=1 WHERE id=?',[itemId])
+      assert(!(await eligible()).includes(itemId))
+      assert.equal((await request(detail)).status,200)
+      await db.execute('UPDATE h5_catalog_items SET stock=4 WHERE id=?',[itemId])
+      assert((await eligible()).includes(itemId))
       const merchant = await request(root + '/applications', owner.cookie, { ...form, type: 'petStore' })
       const serviceApplication = await request(root + '/applications', owner.cookie, { ...form, type: 'serviceAgency' })
       assert.equal(merchant.status, 201)
@@ -229,6 +275,20 @@ test(
         (await request(review + '/' + serviceId, admin.cookie, { status: 'approved' }, 'PATCH')).status,
         200
       )
+      const outing = await request(root+'/applications/'+serviceId+'/publications',owner.cookie,
+        {...draft,type:'outing',title:'周末带宠出游',requestKey:randomUUID()})
+      assert.equal(outing.status,201)
+      listings.push(outing.data.id)
+      const feedPath = '/h5/posts/recommendations?scope=all'
+      const newFeed = await request(feedPath+'&catalog=1&interest=course')
+      assert.equal(newFeed.status,200,JSON.stringify(newFeed.data))
+      for (const kind of ['adoption','course','outing']) {
+        assert(newFeed.data.items.some((r:any)=>r.kind===kind),kind)
+        assert(newFeed.data.labels[kind].backgroundColor)
+      }
+      assert(!(await request(feedPath)).data.items.some((r:any)=>['adoption','course','outing'].includes(r.kind)))
+      await db.execute('UPDATE h5_catalog_items SET starts_at=UTC_TIMESTAMP(3)-INTERVAL 1 DAY WHERE id=?',[outing.data.id])
+      assert(!(await eligible()).includes(outing.data.id))
       const service = await request('/h5/catalog/service-posts', owner.cookie, servicePayload)
       assert.equal(service.status, 201, JSON.stringify(service.data))
       listings.push(service.data.id)
@@ -388,6 +448,7 @@ test(
       assert.equal((await request(publish, owner.cookie, draft)).status, 403)
       assert.equal((await request(detail)).status, 404)
       assert.deepEqual(await businessListings(id), [])
+      assert(!(await eligible()).includes(itemId))
       assert.equal((await request(image)).status, 404)
       assert.ok(!(await request(orgListings)).data.listings.some((i: any) => i.id === itemId))
       assert.ok(!(await request(directory)).data.listings.some((i: any) => i.id === itemId))

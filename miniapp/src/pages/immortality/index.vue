@@ -12,7 +12,7 @@ import DirectoryListing from '../../components/DirectoryListing.vue'
 import LoadState from '../../components/LoadState.vue'
 
 const layout = useMenuLayout()
-const categories = [{ id: '', label: '全部类型' }, ...businessModules.immortality.categories]
+const categories = [{ id: '', label: '全部类型' }, ...businessModules.immortality.categories.filter(item => item.id !== 'temple-blessing')]
 const input = ref('')
 const query = ref('')
 const category = ref('')

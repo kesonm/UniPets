@@ -106,3 +106,5 @@ export const institutionPermissions = {
   rescue: ['adoption', 'volunteer', 'rescueNews'],
   charity: ['project', 'volunteer', 'projectNews'],
 }
+
+export const adoptionStatuses = { open: '待领养', matching: '对接中', adopted: '已领养' }

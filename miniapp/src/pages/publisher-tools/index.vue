@@ -3,21 +3,18 @@ import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import {
   institutionTypes,
-  institutionPermissions,
-  institutionContent,
   isQualification,
   qualifications,
   type InstitutionApplication,
   type QualificationType,
-  type ContentType,
 } from '../../../../shared/institutions.mjs'
 import type { BoundStore } from '../../../../src/h5/types'
-import projectPages from '../../pages.json'
 import { api, confirm, go, toast, user } from '../../lib/client'
 import { institutionsPath, type PublisherSubject } from '../../lib/institutions'
 import { pageLoad, submitAction } from '../../lib/page'
 import InstitutionApplicationForm from '../../components/InstitutionApplicationForm.vue'
 import QualificationList from '../../components/QualificationList.vue'
+import PublicationMenu from '../../components/PublicationMenu.vue'
 import PublisherProfileEditor from '../../components/PublisherProfileEditor.vue'
 import LoadState from '../../components/LoadState.vue'
 import LoginCard from '../../components/LoginCard.vue'
@@ -78,7 +75,6 @@ const applicationType = computed(() => {
 })
 const initial = computed(() => records.value.find(record => record.type === applicationType.value))
 const editing = computed(() => independentForm.value || !!applicationType.value)
-const advancedProducts = projectPages.pages.some((p) => p.path === 'pages/store-product/index')
 onLoad((o) => {
   if (o?.storeId) linkedSubject = 'store:' + o.storeId
   else if (o?.orgId) linkedSubject = 'org:' + o.orgId
@@ -163,10 +159,6 @@ async function submitted(id: string) {
     }
   }
 }
-function publish(a: InstitutionApplication, kind: ContentType) {
-  if (kind === 'goods' && advancedProducts && a.storeId) return go('store-product', { storeId: a.storeId })
-  go('institution-publish', { id: a.id, type: kind })
-}
 function openHome(s: PublisherSubject) {
   go(s.kind === 'store' ? 'storefront' : 'institution', { id: s.id })
 }
@@ -241,47 +233,7 @@ function withdraw(a: InstitutionApplication) {
               {{ t.name }}
             </button></view
           >
-          <template v-if="tab === 'publish'">
-            <view v-if="!approved.length" class="card no-grant">
-              <text>该主体尚无可用的发布资质</text
-              ><button class="small" @tap="selectTab('apply')">查看或申请资质</button>
-            </view>
-            <view v-for="a in approved" :key="a.id" class="card grant">
-              <text class="heading">{{ institutionTypes[a.type] }}</text>
-              <view class="kind-list">
-                <button
-                  v-if="a.type === 'serviceAgency' && a.storeId"
-                  class="small"
-                  @tap="go('stores', { storeId: a.storeId })"
-                >
-                  发布周边服务
-                </button>
-                <button
-                  v-for="k in institutionPermissions[a.type]"
-                  :key="k"
-                  class="small"
-                  :id="'publish-' + k"
-                  @tap="publish(a, k)"
-                >
-                  {{ institutionContent[k].label }}
-                </button>
-              </view>
-            </view>
-            <view v-if="approved.length && subject.kind === 'store'" class="card grant"
-              ><text class="heading">门店日常</text
-              ><view class="kind-list">
-                <button class="small" @tap="go('feed', { mode: 'write', storeId: subject.id })">
-                  门店动态
-                </button>
-                <button class="small" @tap="go('store-jobs', { mode: 'write', storeId: subject.id })">
-                  提交招聘
-                </button>
-                <button class="small" @tap="go('stories', { mode: 'write', storeId: subject.id })">
-                  宠物创作
-                </button>
-              </view></view
-            >
-          </template>
+          <PublicationMenu v-if="tab === 'publish'" :subject="subject" :grants="approved" @qualify="selectTab('apply')" />
           <template v-if="tab === 'profile'"
             ><PublisherProfileEditor :subject="subject" /><button
               class="small"
@@ -325,15 +277,11 @@ function withdraw(a: InstitutionApplication) {
   background: white;
   text-align: left;
 }
-.subject-list,
-.grant,
-.no-grant {
+.subject-list {
   display: grid;
   gap: 12px;
 }
-.subject-list .small,
-.grant .small,
-.grant .text-button {
+.subject-list .small {
   justify-self: start;
 }
 .workspace-tabs {
@@ -350,14 +298,6 @@ function withdraw(a: InstitutionApplication) {
 .workspace-tabs .current {
   background: #ffe05c;
   font-weight: 700;
-}
-.kind-list {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.grant {
-  margin-top: 12px;
 }
 .workspace .heading {
   margin: 0;

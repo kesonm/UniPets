@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { adoptionStatuses } from '../../../shared/institutions.mjs'
 import { areaLabel, businessModules, isBusinessModule, type Listing } from '../../../src/h5/business'
 import { money } from '../lib/cart'
 import { go, productCover, servicePostImage } from '../lib/client'
@@ -34,7 +35,7 @@ function categoryLabel(listing: Listing) {
         {{ [listing.provider, areaLabel(listing.area, listing.district)].filter(Boolean).join(' · ') }}
       </text>
       <view class="directory-info">
-        <text v-if="categoryLabel(listing)" class="browse-card-meta">{{ categoryLabel(listing) }}</text>
+        <text v-if="categoryLabel(listing)" class="browse-card-meta">{{ listing.adoptionStatus ? adoptionStatuses[listing.adoptionStatus] : categoryLabel(listing) }}</text>
         <text v-if="listing.priceCents !== null" class="directory-price">{{ money(listing.priceCents) }}</text>
       </view>
     </view>
