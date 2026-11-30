@@ -108,7 +108,7 @@ function call() {
         <text class="storefront-name">{{ store.name }}</text>
         <text v-if="store.cityCode || store.address" class="sub">{{ [jobCityLabel(store.cityCode),store.address].filter(Boolean).join(' · ') }}</text>
       </view>
-      <button v-if="settingsOwner && settingsOwner === user?.id" id="manage-business-settings" class="small" @tap="go('institutions', { storeId: id })">门店设置</button>
+      <button v-if="settingsOwner && settingsOwner === user?.id" id="manage-business-settings" class="small" @tap="go('institutions', { storeId: id, mode: 'apply' })">资质管理</button>
       <button v-if="servicePhone(store.phone)" class="small storefront-contact" @tap="call">联系门店</button>
     </view>
     <PublisherOverview v-if="store" kind="store" :id="id"/>
