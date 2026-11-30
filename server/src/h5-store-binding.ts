@@ -66,6 +66,12 @@ function isDuplicate(error: unknown) {
   return (error as {code?:string})?.code === 'ER_DUP_ENTRY'
 }
 
+async function assertCanBindStore(conn: Pick<PoolConnection, 'execute'>, userId: string) {
+  const [owned] = await conn.execute<RowDataPacket[]>(
+    'SELECT id FROM h5_stores WHERE owner_user_id=? LIMIT 1', [userId])
+  if (owned.length) throw new HttpError(409, '每个账号只能绑定一家门店')
+}
+
 async function lockBindingSlot(conn: PoolConnection, code: string) {
   const [[active]] = await conn.execute<(RowDataPacket & {slot:number})[]>(
     'SELECT slot FROM h5_store_binding_codes WHERE code=? AND slot IS NOT NULL FOR UPDATE',[code])
@@ -122,6 +128,7 @@ h5StoreBindingRouter.get(route + '/mine', requireAuth, async (req,res) => {
 
 h5StoreBindingRouter.post(route + '/binding-code/check', requireAuth, bindingAttempts, async (req,res) => {
   const {code} = bindingCodeInput.parse(req.body)
+  await assertCanBindStore(db, req.user.id)
   const [active] = await rows<{slot:number}>('SELECT slot FROM h5_store_binding_codes WHERE code=? AND slot IS NOT NULL',[code])
   if (!active) throw new HttpError(409,invalidCode)
   res.json({ok:true})
@@ -138,6 +145,9 @@ h5StoreBindingRouter.post(route + '/bind', requireAuth, bindingAttempts, async (
   const id = randomUUID()
   try {
     await transaction(async conn => {
+      // Serialize first-time claims even when this account has no store row to lock yet.
+      await conn.execute('SELECT id FROM users WHERE id=? FOR UPDATE', [req.user.id])
+      await assertCanBindStore(conn, req.user.id)
       const slot = await lockBindingSlot(conn,code)
       if (slot === undefined) throw new HttpError(409,invalidCode)
       await conn.execute(`INSERT INTO h5_stores

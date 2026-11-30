@@ -14,6 +14,7 @@ import StoreDetailsForm from '../../components/StoreDetailsForm.vue'
 import UiIcon from '../../components/UiIcon.vue'
 
 const stores = ref<BoundStore[]>([])
+const loadedOwner = ref('')
 const endpoint = '/h5/catalog/stores'
 const storeId = ref('')
 const selected = computed(() => stores.value.find(store => store.id === storeId.value))
@@ -33,10 +34,16 @@ const {run,busy,error:actionError} = submitAction()
 let revision = 0
 const {loading,error,refresh} = pageLoad(async () => {
   const current = ++revision
-  if (!user.value) return
+  const owner = user.value?.id
+  if (!owner) return
   const {stores:owned} = await api<{stores:BoundStore[]}>(endpoint+'/mine')
-  if (current !== revision) return
+  if (current !== revision || owner !== user.value?.id) return
+  loadedOwner.value = owner
   stores.value = owned
+  if (owned.length) {
+    code.value = ''
+    verifiedCode.value = ''
+  }
   if (storeId.value && selected.value?.ready && selected.value.enabled) {
     const result = await api<{items:ServiceCategory[]}>('/h5/catalog/service-categories')
     if (current !== revision) return
@@ -45,6 +52,7 @@ const {loading,error,refresh} = pageLoad(async () => {
   }
 }, () => {
   revision++
+  loadedOwner.value = ''
   stores.value = []
   categories.value = []
   category.value = ''
@@ -56,16 +64,38 @@ const {loading,error,refresh} = pageLoad(async () => {
   closeStoreForm()
 })
 
+const canBindStore = computed(() =>
+  Boolean(user.value && loadedOwner.value === user.value.id && !storeId.value && !error.value && !stores.value.length),
+)
+
 onLoad(options => {
   storeId.value = options?.storeId ?? ''
   if (storeId.value) uni.setNavigationBarTitle({title:'发布服务帖'})
 })
 
+async function requestBinding(path: '/binding-code/check' | '/bind', data: Record<string, unknown>) {
+  const owner = user.value?.id
+  if (!owner || !canBindStore.value) return false
+  try {
+    await api(endpoint + path, 'POST', data)
+  } catch (cause) {
+    if (owner !== user.value?.id) return false
+    await refresh()
+    if (owner !== user.value?.id) return false
+    if (stores.value.length) {
+      toast('该账号已绑定门店')
+      return false
+    }
+    throw cause
+  }
+  return owner === user.value?.id
+}
+
 function verifyCode(value = code.value) {
   return run(async () => {
     const bindingCode = parseStoreBindingCode(value)
     if (!bindingCode) throw new Error('请使用后台生成的门店绑定码')
-    await api(endpoint+'/binding-code/check','POST',{code:bindingCode})
+    if (!await requestBinding('/binding-code/check', {code: bindingCode}) || !canBindStore.value) return
     code.value = bindingCode
     verifiedCode.value = bindingCode
   })
@@ -87,7 +117,7 @@ function saveStore(profile: MerchantStoreProfile) {
     const existing = editingStore.value
     if (existing) await api(endpoint+'/mine/'+existing.id,'PUT',{...profile})
     else {
-      await api(endpoint+'/bind','POST',{...profile,code:verifiedCode.value})
+      if (!await requestBinding('/bind', {...profile, code: verifiedCode.value})) return
       code.value = ''
     }
     closeStoreForm()
@@ -97,7 +127,7 @@ function saveStore(profile: MerchantStoreProfile) {
 }
 
 function scanStore() {
-  if (busy.value || scanning.value) return
+  if (!canBindStore.value || busy.value || scanning.value) return
   scanning.value = true
   actionError.value = ''
   uni.scanCode({
@@ -134,15 +164,10 @@ function publish() {
     <LoginCard v-if="!user" />
     <template v-else>
       <LoadState :loading="loading" :error="error" @retry="refresh" />
-      <StoreDetailsForm v-if="verifiedCode || editingStore" :store="editingStore" :busy="busy" :error="actionError"
+      <StoreDetailsForm v-if="(canBindStore && verifiedCode) || editingStore" :store="editingStore" :busy="busy" :error="actionError"
         @cancel="closeStoreForm" @save="saveStore" />
       <template v-else-if="!storeId">
-        <view class="card institution-entry">
-          <button class="primary" @tap="go('institutions',{mode:'publish'})">发布内容</button>
-          <button class="small" @tap="go('institutions',{mode:'apply'})">资质管理</button>
-          <button class="text-button" @tap="go('institutions',{mode:'profile'})">主页资料</button>
-        </view>
-        <view class="card store-binding-card">
+        <view v-if="!loading && canBindStore" class="card store-binding-card">
           <view class="store-binding-intro">
             <view class="store-binding-icon" aria-hidden="true">
               <view class="store-qr-mark"><view /><view /><view /><view /></view>
@@ -163,26 +188,26 @@ function publish() {
           </view>
           <text v-if="actionError" class="error">{{ actionError }}</text>
         </view>
-        <view class="spread store-list-heading">
+        <view v-if="stores.length" class="spread store-list-heading">
           <text class="heading">已绑定门店</text>
           <text class="sub">{{ stores.length }} 家</text>
         </view>
         <view v-for="store in stores" :key="store.id" class="card store-list-card">
           <view class="spread store-heading">
-            <text class="store-name">{{ store.name }}</text>
+            <button class="text-button store-name" :disabled="!store.enabled" @tap="go('storefront', { id: store.id })">{{ store.name }} ›</button>
             <text :class="['store-badge',{paused:!store.enabled}]">{{ store.enabled ? '营业中' : '已停用' }}</text>
           </view>
           <view v-if="store.address" class="store-address"><UiIcon name="location" :size="13" /><text>{{ store.address }}</text></view>
           <text v-if="store.enabled && !store.ready" class="sub">完善地区和联系电话后可以发布服务帖</text>
           <view class="store-card-actions">
             <button class="small" :disabled="busy || scanning" @tap="editStore(store)">编辑门店</button>
-            <button class="small" :disabled="!store.enabled" @tap="go('institutions',{storeId:store.id,mode:'publish'})">发布内容</button>
-            <button class="small" :disabled="!store.enabled" @tap="go('institutions',{storeId:store.id,mode:'apply'})">申请资质</button>
+            <button :id="'open-store-settings-' + store.id" class="small" @tap="go('institutions', { storeId: store.id })">门店设置</button>
           </view>
         </view>
-        <view v-if="!loading && !error && !stores.length" class="card store-empty">
+        <view v-if="!loading && canBindStore" class="card store-empty">
           <UiIcon name="entry-services" :size="28" />
           <text>还没有绑定门店</text>
+          <button class="text-button" @tap="go('institutions')">门店设置</button>
         </view>
       </template>
       <template v-else-if="selected?.enabled && selected.ready && !error">
@@ -209,8 +234,6 @@ function publish() {
 </template>
 
 <style scoped>
-.institution-entry { display:flex; align-items:center; gap:12px; width:100%; text-align:left; }
-.institution-entry view { flex:1; }
 .store-binding-card { padding: 15px; background: linear-gradient(135deg, #fff0b7, #fffcf0); border-color: #f0e0aa; }
 .store-binding-intro { display: flex; align-items: center; gap: 12px; margin-bottom: 13px; }
 .store-binding-intro .heading { margin: 0 0 4px; }

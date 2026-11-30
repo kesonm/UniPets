@@ -88,6 +88,8 @@ test('nearby merchant posts, community filters and personalized home feed', { ti
     const owner = await signup('owner')
     const dogOwner = await signup('dog')
     const manager = await signup('manager')
+    const nsOwner = await signup('ns')
+    const gzOwner = await signup('gz')
     await db.execute('UPDATE users SET is_admin=TRUE WHERE id=?',[manager.id])
     const defaultCategories = await request('/h5/catalog/service-categories')
     assert.deepEqual(defaultCategories.data.items.slice(0,6).map((item:{label:string}) => item.label),
@@ -131,7 +133,10 @@ test('nearby merchant posts, community filters and personalized home feed', { ti
     assert.equal(rotated.length,10)
     assert.notEqual(rotated[0].code,bindingCode)
     assert.deepEqual(rotated.slice(1),codes.slice(1))
-    assert.equal((await request(codeCheck,'POST',{code:bindingCode},owner.token)).status,409)
+    assert.equal((await request(codeCheck,'POST',{code:bindingCode},dogOwner.token)).status,409)
+    const occupied = await request(codeCheck,'POST',{code:codes[1].code},owner.token)
+    assert.equal(occupied.status,409)
+    assert.equal(occupied.data.error,'每个账号只能绑定一家门店')
     assert.equal((await request(bindPath,'POST',{...storeDetails('重放验证'),code:bindingCode},dogOwner.token)).status,409)
     assert.equal((await request(bindPath,'POST',{...profile,code:codes[1].code},dogOwner.token)).status,409)
     assert.deepEqual(await bindingCodes(manager.token),rotated)
@@ -147,24 +152,34 @@ test('nearby merchant posts, community filters and personalized home feed', { ti
     assert.notEqual(replacement.code,old.code)
     assert.deepEqual(Buffer.from(replacement.qrCode.split(',')[1],'base64'),await renderQrCode(storeBindingQrPrefix+replacement.code))
     assert.deepEqual(await bindingCodes(manager.token),[...rotated.slice(0,9),replacement])
-    assert.equal((await request(codeCheck,'POST',{code:old.code},owner.token)).status,409)
-    assert.equal((await request(bindPath,'POST',{...storeDetails('旧码刷新验证'),code:storeBindingQrPrefix+old.code},owner.token)).status,409)
-    assert.equal((await request(codeCheck,'POST',{code:replacement.code},owner.token)).status,200)
+    assert.equal((await request(codeCheck,'POST',{code:old.code},dogOwner.token)).status,409)
+    assert.equal((await request(bindPath,'POST',{...storeDetails('旧码刷新验证'),code:storeBindingQrPrefix+old.code},dogOwner.token)).status,409)
+    assert.equal((await request(codeCheck,'POST',{code:replacement.code},dogOwner.token)).status,200)
 
     const boundStores = await request('/admin/stores/bound?q='+suffix,'GET',undefined,manager.token)
     assert.ok(boundStores.data.items.some((store:{id:string;bound:number}) => store.id === ba && store.bound))
-    const ns = await bindStore(owner.token,storeBindingQrPrefix+codes[1].code,storeDetails('南山测试门店',22.533,113.93))
+    const nsCodes = [codes[1], codes[4]]
+    const nsClaims = await Promise.all(nsCodes.map(({code}, i) =>
+      request(bindPath,'POST',{...storeDetails('南山测试门店 '+i,22.533,113.93),code:storeBindingQrPrefix+code},nsOwner.token)))
+    for (const claim of nsClaims) if (claim.status === 201) stores.push(claim.data.id)
+    assert.deepEqual(nsClaims.map(c => c.status).sort(), [201,409])
+    const ns = nsClaims.find(c => c.status === 201)!.data.id as string
+    const rejectedIndex = nsClaims.findIndex(c => c.status === 409)
+    assert.equal(nsClaims[rejectedIndex].data.error,'每个账号只能绑定一家门店')
+    const activeCodes = await bindingCodes(manager.token)
+    assert.ok(activeCodes.some(c => c.code === nsCodes[rejectedIndex].code))
+    assert.ok(!activeCodes.some(c => c.code === nsCodes[1-rejectedIndex].code))
     await db.execute('UPDATE h5_stores SET latitude=NULL,longitude=NULL WHERE id=?',[ns])
     const guangzhouProfile = storeDetails('广州测试门店',23.14,113.32)
-    const guangzhou = await bindStore(owner.token,codes[2].code,guangzhouProfile)
+    const guangzhou = await bindStore(gzOwner.token,codes[2].code,guangzhouProfile)
     const bound = await request('/h5/catalog/stores/mine','GET',undefined,owner.token)
-    assert.deepEqual(new Set(bound.data.stores.map((item:{id:string}) => item.id)),new Set([ba,ns,guangzhou]))
+    assert.deepEqual(new Set(bound.data.stores.map((item:{id:string}) => item.id)),new Set([ba]))
     const storedPoint = bound.data.stores.find((item:{id:string}) => item.id===ba).location
     assert.ok(Math.abs(storedPoint.longitude-profile.location.longitude)<0.00001)
     assert.ok(Math.abs(storedPoint.latitude-profile.location.latitude)<0.00001)
     assert.deepEqual((await request('/h5/catalog/stores/mine','GET',undefined,dogOwner.token)).data.stores,[])
     const contestedCode = codes[3].code
-    const claims = await Promise.all([owner,dogOwner].map((account,index) =>
+    const claims = await Promise.all([manager,dogOwner].map((account,index) =>
       request(bindPath,'POST',{code:contestedCode,...storeDetails('并发门店 '+index)},account.token)))
     for (const claim of claims) if (claim.status===201) stores.push(claim.data.id)
     assert.deepEqual(claims.map(claim => claim.status).sort(),[201,409])
@@ -176,7 +191,7 @@ test('nearby merchant posts, community filters and personalized home feed', { ti
     const revisedStore = {...guangzhouProfile,address:'天河区测试地址',phone:'020-23456789'}
     const editPath = '/h5/catalog/stores/mine/'+guangzhou
     assert.equal((await request(editPath,'PUT',revisedStore,dogOwner.token)).status,404)
-    assert.equal((await request(editPath,'PUT',revisedStore,owner.token)).status,200)
+    assert.equal((await request(editPath,'PUT',revisedStore,gzOwner.token)).status,200)
     const cover = 'data:image/png;base64,'+(await sharp({create:{width:28,height:20,channels:3,background:'#aee2de'}}).png().toBuffer()).toString('base64')
     assert.equal((await request(servicePath,'POST',{...forbiddenPost,images:[cover]},dogOwner.token)).status,403)
     assert.equal((await request(servicePath,'POST',{...forbiddenPost,images:[cover,'data:image/jpeg;base64,AAAA']},owner.token)).status,400)
@@ -191,8 +206,8 @@ test('nearby merchant posts, community filters and personalized home feed', { ti
     assert.equal((await fetch(base+servicePath+'/'+board+'/images/1')).status,404)
     assert.equal((await request(servicePath+'/'+wash)).data.post.imageCount,3)
     assert.equal((await request(servicePath+'/'+board)).data.post.imageCount,0)
-    const home = await addService(owner.token,ns,'home-service','大型犬上门喂养')
-    const nails = await addService(owner.token,guangzhou,custom.data.id,'猫咪剪甲')
+    const home = await addService(nsOwner.token,ns,'home-service','大型犬上门喂养')
+    const nails = await addService(gzOwner.token,guangzhou,custom.data.id,'猫咪剪甲')
     const catalog = await request('/h5/catalog?module=services&q='+suffix+'&district='+district)
     assert.equal(catalog.status,200)
     assert.deepEqual(new Set(catalog.data.listings.slice(0,2).map((item:{id:string}) => item.id)),new Set([wash,board]))
@@ -352,15 +367,15 @@ test('nearby merchant posts, community filters and personalized home feed', { ti
     }
     assert.equal((await request(personal+'/counts')).status,401)
     assert.equal((await request(personal+'?tab=receivedLikes')).status,401)
-    assert.deepEqual(await counts(owner.token),{published:7,likes:0,favorites:0,receivedLikes:3})
-    assert.deepEqual(new Set(await mine(owner.token,'published')),new Set([cat,rabbit,wash,board,home,nails,story.data.id]))
+    assert.deepEqual(await counts(owner.token),{published:5,likes:0,favorites:0,receivedLikes:3})
+    assert.deepEqual(new Set(await mine(owner.token,'published')),new Set([cat,rabbit,wash,board,story.data.id]))
     assert.deepEqual(await counts(dogOwner.token),{published:1,likes:3,favorites:2,receivedLikes:0})
     assert.deepEqual(await mine(dogOwner.token,'receivedLikes'),[])
     assert.deepEqual(new Set(await mine(dogOwner.token,'likes')),new Set([cat,story.data.id,board]))
     assert.deepEqual(new Set(await mine(dogOwner.token,'favorites')),new Set([cat,story.data.id]))
     const catReaction = '/h5/posts/'+cat+'/reaction'
     assert.equal((await request(catReaction,'PUT',{kind:'like',active:true},owner.token)).status,200)
-    assert.deepEqual(await counts(owner.token),{published:7,likes:1,favorites:0,receivedLikes:3})
+    assert.deepEqual(await counts(owner.token),{published:5,likes:1,favorites:0,receivedLikes:3})
     for (let attempt=0;attempt<2;attempt++) {
       assert.equal((await request(catReaction,'PUT',{kind:'like',active:true},manager.token)).status,200)
     }
@@ -387,6 +402,11 @@ test('nearby merchant posts, community filters and personalized home feed', { ti
     assert.deepEqual(await counts(dogOwner.token),{published:1,likes:1,favorites:1,receivedLikes:0})
     assert.equal((await counts(owner.token)).receivedLikes,1)
     assert.deepEqual(await mine(owner.token,'receivedLikes'),[story.data.id])
+    const beforeRetry = await bindingCodes(manager.token)
+    const retry = await request(bindPath,'POST',{...storeDetails('停用后的第二家门店'),code:beforeRetry[0].code},owner.token)
+    assert.equal(retry.status,409)
+    assert.equal(retry.data.error,'每个账号只能绑定一家门店')
+    assert.deepEqual(await bindingCodes(manager.token),beforeRetry)
     assert.equal((await request(servicePath+'/'+board)).status,404)
     assert.equal((await request(servicePath+'/'+board+'/comments')).status,404)
     assert.equal((await request(servicePath+'/'+board+'/like','PUT',{active:true},dogOwner.token)).status,404)

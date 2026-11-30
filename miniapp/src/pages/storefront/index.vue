@@ -9,10 +9,11 @@ import LoadState from '../../components/LoadState.vue'
 import PublisherOverview from '../../components/PublisherOverview.vue'
 import UiIcon from '../../components/UiIcon.vue'
 import { money } from '../../lib/cart'
-import { api, go, message, productCover, publicImage, servicePostImage } from '../../lib/client'
+import { api, go, message, productCover, publicImage, servicePostImage, user } from '../../lib/client'
 import { pageLoad } from '../../lib/page'
 
 const id = ref('')
+const settingsOwner = ref('')
 const kind = ref('')
 const store = ref<PublicStore>()
 const entries = ref<StoreContent[]>([])
@@ -49,7 +50,20 @@ async function fetchPage(page: number) {
   nextPage.value = page + 1
   hasMore.value = result.hasMore
 }
-const { loading, error, refresh } = pageLoad(() => fetchPage(1))
+async function loadSettingsAccess() {
+  const owner = user.value?.id
+  if (!owner) return
+  const target = id.value
+  try {
+    const {stores} = await api<{stores: {id:string}[]}>('/h5/catalog/stores/mine')
+    if (user.value?.id === owner && id.value === target) settingsOwner.value = stores.some(s => s.id === target) ? owner : ''
+  } catch {
+    if (user.value?.id === owner) settingsOwner.value = ''
+  }
+}
+const { loading, error, refresh } = pageLoad(async () => {
+  await Promise.all([fetchPage(1), loadSettingsAccess()])
+}, () => { settingsOwner.value = '' })
 watch(kind, () => { entries.value = []; pagingError.value = ''; void refresh() })
 onReachBottom(more)
 
@@ -94,6 +108,7 @@ function call() {
         <text class="storefront-name">{{ store.name }}</text>
         <text v-if="store.cityCode || store.address" class="sub">{{ [jobCityLabel(store.cityCode),store.address].filter(Boolean).join(' · ') }}</text>
       </view>
+      <button v-if="settingsOwner && settingsOwner === user?.id" id="manage-business-settings" class="small" @tap="go('institutions', { storeId: id })">门店设置</button>
       <button v-if="servicePhone(store.phone)" class="small storefront-contact" @tap="call">联系门店</button>
     </view>
     <PublisherOverview v-if="store" kind="store" :id="id"/>
