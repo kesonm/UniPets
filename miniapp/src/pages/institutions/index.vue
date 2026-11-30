@@ -2,11 +2,13 @@
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import {
-  applicationStatuses,
   institutionTypes,
   institutionPermissions,
   institutionContent,
+  isQualification,
+  qualifications,
   type InstitutionApplication,
+  type QualificationType,
   type ContentType,
 } from '../../../../shared/institutions.mjs'
 import type { BoundStore } from '../../../../src/h5/types'
@@ -15,6 +17,7 @@ import { api, confirm, go, toast, user } from '../../lib/client'
 import { institutionsPath, type PublisherSubject } from '../../lib/institutions'
 import { pageLoad, submitAction } from '../../lib/page'
 import InstitutionApplicationForm from '../../components/InstitutionApplicationForm.vue'
+import QualificationList from '../../components/QualificationList.vue'
 import PublisherProfileEditor from '../../components/PublisherProfileEditor.vue'
 import LoadState from '../../components/LoadState.vue'
 import LoginCard from '../../components/LoginCard.vue'
@@ -25,13 +28,15 @@ const tabs = [
   { id: 'apply', name: '资质管理' },
   { id: 'profile', name: '主页资料' },
 ] as const
-const tab = ref<(typeof tabs)[number]['id']>('publish')
+type WorkspaceTab = (typeof tabs)[number]['id']
+const tab = ref<WorkspaceTab>('publish')
+const loadedOwner = ref('')
 const items = ref<InstitutionApplication[]>([]),
   stores = ref<BoundStore[]>([])
-const selected = ref(''),
-  editing = ref(false),
-  independent = ref(false),
-  initial = ref<InstitutionApplication>()
+const selected = ref('')
+let linkedSubject = ''
+const requestedType = ref<QualificationType>()
+const independentForm = ref(false)
 const subjects = computed(() => {
   const result: PublisherSubject[] = stores.value.map((store) => ({
     kind: 'store',
@@ -64,11 +69,24 @@ const occupied = computed(() =>
     .filter((a) => a.status === 'approved' || a.status === 'pending')
     .map((a) => a.type)
 )
+const applicationType = computed(() => {
+  const type = requestedType.value
+  const current = subject.value
+  if (!type || !current || current.store?.enabled === false || occupied.value.includes(type)) return
+  if (current.kind === 'store' || !qualifications[type].site) return type
+})
+const initial = computed(() => records.value.find(record => record.type === applicationType.value))
+const editing = computed(() => independentForm.value || !!applicationType.value)
 const advancedProducts = projectPages.pages.some((p) => p.path === 'pages/store-product/index')
 onLoad((o) => {
-  if (o?.storeId) selected.value = 'store:' + o.storeId
-  else if (o?.orgId) selected.value = 'org:' + o.orgId
+  if (o?.storeId) linkedSubject = 'store:' + o.storeId
+  else if (o?.orgId) linkedSubject = 'org:' + o.orgId
+  selected.value = linkedSubject
   if (o?.mode === 'apply' || o?.mode === 'profile') tab.value = o.mode
+  if (tab.value === 'apply') {
+    if (linkedSubject && typeof o?.type === 'string' && isQualification(o.type)) requestedType.value = o.type
+    uni.setNavigationBarTitle({ title: '资质管理' })
+  }
 })
 const { busy, run, error: actionError } = submitAction()
 let generation = 0
@@ -84,14 +102,17 @@ const { loading, error, refresh } = pageLoad(
     if (n !== generation || owner !== user.value?.id) return
     items.value = a.items
     stores.value = s.stores
-    if (!selected.value && subjects.value.length === 1) select(subjects.value[0])
+    loadedOwner.value = owner
+    if (!editing.value && !selected.value && subjects.value.length === 1) select(subjects.value[0])
+    if (requestedType.value && !applicationType.value) requestedType.value = undefined
   },
   () => {
     generation++
+    loadedOwner.value = ''
     items.value = []
     stores.value = []
-    selected.value = ''
-    closeForm()
+    selected.value = linkedSubject
+    independentForm.value = false
   }
 )
 function chooseSubject() {
@@ -101,25 +122,43 @@ function select(s: PublisherSubject) {
   selected.value = s.kind + ':' + s.id
   actionError.value = ''
 }
-function start(item?: InstitutionApplication, standalone = false) {
-  initial.value = item
-  independent.value = standalone
-  editing.value = true
-  actionError.value = ''
-  uni.pageScrollTo({ scrollTop: 0, duration: 0 })
+function openQualifications(kind: PublisherSubject['kind'], id: string, type?: QualificationType) {
+  go('institutions', { mode: 'apply', [kind === 'store' ? 'storeId' : 'orgId']: id, ...(type ? { type } : {}) })
+}
+function selectTab(next: WorkspaceTab) {
+  if (next === 'apply' && subject.value) openQualifications(subject.value.kind, subject.value.id)
+  else tab.value = next
+}
+function openStoreQualifications(type: QualificationType) {
+  const store = stores.value[0]
+  if (store) openQualifications('store', store.id, type)
+  else go('stores')
+}
+function startApplication(type: QualificationType) {
+  if (subject.value) openQualifications(subject.value.kind, subject.value.id, type)
 }
 function closeForm() {
-  editing.value = false
-  initial.value = undefined
-  independent.value = false
+  if (requestedType.value && getCurrentPages().length > 1) {
+    uni.navigateBack()
+    return true
+  }
+  requestedType.value = undefined
+  independentForm.value = false
+  return false
 }
 async function submitted(id: string) {
-  closeForm()
-  tab.value = 'apply'
+  toast('已提交资质审核')
+  if (closeForm()) return
   await refresh()
   const record = items.value.find((item) => item.id === id)
-  if (record) selected.value = record.storeId ? 'store:' + record.storeId : 'org:' + record.institutionId
-  toast('已提交资质审核')
+  if (record) {
+    const kind = record.storeId ? 'store' : 'org'
+    const subjectId = record.storeId ?? record.institutionId
+    if (tab.value !== 'apply' || selected.value !== kind + ':' + subjectId) {
+      if (tab.value !== 'apply') selected.value = kind + ':' + subjectId
+      openQualifications(kind, subjectId)
+    }
+  }
 }
 function publish(a: InstitutionApplication, kind: ContentType) {
   if (kind === 'goods' && advancedProducts && a.storeId) return go('store-product', { storeId: a.storeId })
@@ -149,37 +188,48 @@ function withdraw(a: InstitutionApplication) {
     <LoginCard v-if="!user" />
     <InstitutionApplicationForm
       v-else-if="editing"
-      :key="selected + String(independent)"
+      :key="applicationType ? selected + applicationType : 'independent'"
       :initial="initial"
-      :store="independent ? undefined : subject?.store"
-      :subject="!independent && subject?.kind === 'org' ? subject : undefined"
-      :occupied="independent ? [] : occupied"
+      :selected-type="applicationType"
+      :store="applicationType ? subject?.store : undefined"
+      :subject="applicationType && subject?.kind === 'org' ? subject : undefined"
+      :occupied="applicationType ? occupied : []"
       @cancel="closeForm"
       @submitted="submitted"
     />
     <template v-else>
       <LoadState :loading="loading" :error="error" @retry="refresh" />
-      <template v-if="!loading && !error">
-        <view v-if="!subject" class="card subject-list">
+      <template v-if="!loading && !error && loadedOwner === user?.id">
+        <view v-if="!subject && selected && tab === 'apply'" class="card empty-card">当前账号无法管理此主体</view>
+        <view v-else-if="!subject" class="card subject-list">
           <text class="heading">选择发布主体</text>
           <button v-for="s in subjects" :key="s.kind + s.id" class="subject-row" @tap="select(s)">
             <text>{{ s.name }}</text
             ><text class="sub">{{ s.kind === 'store' ? '门店' : '独立机构' }} ›</text>
           </button>
-          <button class="small" @tap="start(undefined, true)">申请独立机构资质</button>
+          <button class="small" @tap="independentForm = true">申请独立机构资质</button>
           <button v-if="!stores.length" class="text-button" @tap="go('stores')">绑定实体门店</button>
         </view>
+        <QualificationList
+          v-else-if="tab === 'apply'"
+          :records="records"
+          :store="subject.store"
+          :has-bound-store="stores.length > 0"
+          :busy="busy"
+          @apply="startApplication"
+          @withdraw="withdraw"
+          @open-store="openStoreQualifications"
+        />
         <template v-else>
           <view class="subject-head">
             <view
               ><text class="sub">当前发布主体</text><text class="heading">{{ subject.name }}</text></view
             >
             <button
-              v-if="subjects.length > 1"
               class="small"
               @tap="chooseSubject"
             >
-              切换主体
+              {{ subjects.length > 1 ? '切换主体' : '管理主体' }}
             </button>
           </view>
           <view class="workspace-tabs"
@@ -188,7 +238,7 @@ function withdraw(a: InstitutionApplication) {
               :key="t.id"
               :id="'tab-' + t.id"
               :class="{ current: tab === t.id }"
-              @tap="tab = t.id"
+              @tap="selectTab(t.id)"
             >
               {{ t.name }}
             </button></view
@@ -196,7 +246,7 @@ function withdraw(a: InstitutionApplication) {
           <template v-if="tab === 'publish'">
             <view v-if="!approved.length" class="card no-grant">
               <text>该主体尚无可用的发布资质</text
-              ><button class="small" @tap="tab = 'apply'">查看或申请资质</button>
+              ><button class="small" @tap="selectTab('apply')">查看或申请资质</button>
             </view>
             <view v-for="a in approved" :key="a.id" class="card grant">
               <text class="heading">{{ institutionTypes[a.type] }}</text>
@@ -233,40 +283,6 @@ function withdraw(a: InstitutionApplication) {
                 </button>
               </view></view
             >
-          </template>
-          <template v-if="tab === 'apply'">
-            <button
-              id="apply-qualification"
-              class="primary"
-              :disabled="subject.store && !subject.store.enabled"
-              @tap="start()"
-            >
-              申请新资质
-            </button>
-            <view v-for="a in records" :key="a.id" class="card grant org-record">
-              <view class="spread"
-                ><text class="heading">{{ institutionTypes[a.type] }}</text
-                ><text class="sub">{{ applicationStatuses[a.status] }}</text></view
-              >
-              <text v-if="!a.available" class="sub">经营地点已变更或暂停</text>
-              <text v-if="a.reason" class="sub">{{ a.reason }}</text>
-              <button
-                v-if="a.status === 'pending' || a.status === 'approved'"
-                class="text-button"
-                :disabled="busy"
-                @tap="withdraw(a)"
-              >
-                撤回{{ a.status === 'approved' ? '认证' : '申请' }}
-              </button>
-              <button
-                v-else-if="!occupied.includes(a.type)"
-                class="small"
-                @tap="start(a)"
-              >
-                重新申请
-              </button>
-            </view>
-            <button class="text-button" @tap="start(undefined, true)">为独立机构申请资质</button>
           </template>
           <template v-if="tab === 'profile'"
             ><PublisherProfileEditor :subject="subject" /><button

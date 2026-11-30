@@ -21,6 +21,7 @@ import UiIcon from './UiIcon.vue'
 
 const props = defineProps<{
   initial?: InstitutionApplication
+  selectedType?: QualificationType
   store?: BoundStore
   subject?: { id: string; name: string; phone?: string }
   occupied: QualificationType[]
@@ -34,11 +35,11 @@ const steps = [
   { label: '确认', title: '核对入驻申请' },
 ]
 const types = qualificationIds.filter((id) => props.store || !qualifications[id].site)
-const step = ref(0)
+const firstStep = props.selectedType ? 1 : 0
+const visibleSteps = steps.slice(firstStep)
+const step = ref(firstStep)
 const attempted = ref(false)
-const type = ref<QualificationType | undefined>(
-  props.initial?.type
-)
+const type = ref<QualificationType | undefined>(props.selectedType ?? props.initial?.type)
 const name = ref(props.initial?.name || props.store?.name || props.subject?.name || '')
 const phone = ref(props.initial?.phone || props.store?.phone || props.subject?.phone || '')
 const reference = ref(props.initial?.reference || '')
@@ -80,13 +81,17 @@ function moveTo(index: number) {
   uni.pageScrollTo({ scrollTop: 0, duration: 0 })
 }
 function previous() {
-  if (step.value > 0) moveTo(step.value - 1)
+  if (step.value > firstStep) moveTo(step.value - 1)
   else emit('cancel')
 }
 function next() {
   if (busy.value || choosingPhoto.value) return
   const invalid = stepErrors.value.findIndex((message, index) => index <= step.value && !!message)
   if (invalid >= 0) {
+    if (invalid < firstStep) {
+      error.value = '该资质当前无法申请，请返回资质列表刷新'
+      return
+    }
     if (invalid !== step.value) moveTo(invalid)
     attempted.value = true
     return
@@ -125,12 +130,12 @@ function preview(path: string) {
 
 <template>
   <view class="application-form">
-    <view class="progress" :aria-label="'第 ' + (step + 1) + ' 步，共 ' + steps.length + ' 步'">
+    <view class="progress" :aria-label="'第 ' + (step - firstStep + 1) + ' 步，共 ' + visibleSteps.length + ' 步'">
       <view
-        v-for="(part, index) in steps"
+        v-for="(part, index) in visibleSteps"
         :key="part.label"
         class="progress-step"
-        :class="{ complete: index < step, current: index === step }"
+        :class="{ complete: index + firstStep < step, current: index + firstStep === step }"
       >
         <view class="progress-line" />
         <text>{{ part.label }}</text>
@@ -139,6 +144,9 @@ function preview(path: string) {
 
     <view class="step-body">
       <text class="step-title">{{ steps[step].title }}</text>
+      <text v-if="selectedType && step === firstStep" class="step-hint">
+        {{ institutionTypes[selectedType] }} · {{ store?.name || subject?.name || '独立机构' }}
+      </text>
 
       <template v-if="step === 0">
         <text class="step-hint">{{ store?.name || subject?.name || '独立机构' }} · 每项资质单独审核</text>
@@ -301,7 +309,7 @@ function preview(path: string) {
 
     <view class="step-footer">
       <button id="form-back" class="back-button" :disabled="busy || choosingPhoto" @tap="previous">
-        {{ step === 0 ? '取消' : '上一步' }}
+        {{ step === firstStep ? '取消' : '上一步' }}
       </button>
       <button
         id="form-next"
