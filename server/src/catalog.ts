@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { h5Areas } from '../../shared/h5-areas.mjs'
 import { db } from './db.js'
+import { institutionItemVisible } from './institution-access.js'
 
 export const catalogModules = z.enum(['immortality','services','friends','charity','shop','medical','travel','education'])
 export const catalogKinds = z.enum(['article','appointment','enrollment','product','group','link'])
@@ -69,10 +70,10 @@ export async function createCatalogItem(
 }
 
 export const catalogStore = 'LEFT JOIN h5_stores store ON store.id=i.store_id'
-export const catalogProvider = 'COALESCE(store.name,i.provider)'
+export const catalogProvider = "IF(i.institution_application_id IS NULL OR i.kind='product',COALESCE(store.name,i.provider),i.provider)"
 export const catalogArea = 'COALESCE(i.area,store.area)'
 export const catalogVenue = 'COALESCE(i.venue,store.address)'
-export const catalogVisible = 'i.published=TRUE AND (store.id IS NULL OR store.enabled=TRUE)'
+export const catalogVisible = `i.published=TRUE AND (store.id IS NULL OR store.enabled=TRUE) AND ${institutionItemVisible}`
 export const catalogProductHasCover = `EXISTS(SELECT 1 FROM h5_product_covers cover WHERE cover.item_id=i.id)`
 export const servicePostScope = "i.module='services' AND i.kind NOT IN ('product','group')"
 export const servicePostVisible = `${servicePostScope} AND i.published=TRUE AND store.enabled=TRUE`

@@ -18,7 +18,7 @@ export const businessModules = {
     {id:'places',label:'宠物友好点位'}, {id:'packages',label:'出行套餐'}, {id:'guides',label:'带宠攻略'}, {id:'ecology',label:'户外纪念'},
   ]},
   education: {title:'宠物升学教育', categories:[
-    {id:'online',label:'线上课程'}, {id:'training',label:'线下训练'}, {id:'creators',label:'达人教学'},
+    {id:'online',label:'线上课程'}, {id:'training',label:'线下训练'}, {id:'creators',label:'达人教学'}, {id:'vocational',label:'职业培训'},
   ]},
 } as const
 
@@ -34,6 +34,11 @@ export const listingKindNames: Record<ListingKind,string> = {
 }
 
 export interface Listing {
+  institutionId?: string|null
+  institutionContent?: import('../../shared/institutions.mjs').ContentType|null
+  institutionPhone?: string|null
+  institutionImageCount?: number
+  hasServiceCover?: boolean|number
   id: string
   storeId?: string|null
   module: ListingModule

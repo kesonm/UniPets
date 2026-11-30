@@ -35,6 +35,7 @@ export interface H5Post {
 }
 
 export interface ServicePost {
+  institutionId?: string|null
   id: string
   storeId?: string|null
   title: string

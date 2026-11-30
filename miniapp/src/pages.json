@@ -58,6 +58,18 @@
       }
     },
     {
+      "path": "pages/institutions/index",
+      "style": { "navigationBarTitleText": "机构入驻", "navigationBarBackgroundColor": "#f5f4f1" }
+    },
+    {
+      "path": "pages/institution-publish/index",
+      "style": { "navigationBarTitleText": "机构发布", "navigationBarBackgroundColor": "#f5f4f1" }
+    },
+    {
+      "path": "pages/institution/index",
+      "style": { "navigationBarTitleText": "机构主页", "navigationBarBackgroundColor": "#f5f4f1" }
+    },
+    {
       "path": "pages/storefront/index",
       "style": {
         "navigationBarTitleText": "门店主页",

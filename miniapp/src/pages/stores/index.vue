@@ -137,6 +137,11 @@ function publish() {
       <StoreDetailsForm v-if="verifiedCode || editingStore" :store="editingStore" :busy="busy" :error="actionError"
         @cancel="closeStoreForm" @save="saveStore" />
       <template v-else-if="!storeId">
+        <button class="card institution-entry" @tap="go('institutions')">
+          <UiIcon name="entry-education" :size="22" />
+          <view><text class="heading">机构入驻</text><text class="sub">申请认证、查看审核进度与发布内容</text></view>
+          <UiIcon name="right" :size="14" />
+        </button>
         <view class="card store-binding-card">
           <view class="store-binding-intro">
             <view class="store-binding-icon" aria-hidden="true">
@@ -204,6 +209,8 @@ function publish() {
 </template>
 
 <style scoped>
+.institution-entry { display:flex; align-items:center; gap:12px; width:100%; text-align:left; }
+.institution-entry view { flex:1; }
 .store-binding-card { padding: 15px; background: linear-gradient(135deg, #fff0b7, #fffcf0); border-color: #f0e0aa; }
 .store-binding-intro { display: flex; align-items: center; gap: 12px; margin-bottom: 13px; }
 .store-binding-intro .heading { margin: 0 0 4px; }

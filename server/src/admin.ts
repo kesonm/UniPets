@@ -9,6 +9,7 @@ import { db, rows, transaction } from './db.js'
 import { HttpError } from './errors.js'
 import { getStoreJobImage, reviewStoreJob, storeJobFields, storeJobsFrom } from './h5-jobs.js'
 import { hasStoreContact, listStoreBindingCodes, refreshStoreBindingCode, storeBindingQr, type StoreContact } from './h5-store-binding.js'
+import { institutionReviewRouter } from './h5-institutions.js'
 import { getRecommendationLabelSettings, updateRecommendationLabelSettings } from './recommendation-labels.js'
 import { petSchema, updatePetRecord } from './routes.js'
 import { checkServiceCategory, getServiceCategories, serviceCategoryId, serviceCategoryJoin, serviceCategoryLabel, serviceCategoryName } from './service-categories.js'
@@ -60,6 +61,7 @@ adminRouter.use(requireAuth,(req,_res,next) => {
   next()
 })
 adminRouter.get('/me',(req,res) => res.json({user:req.user}))
+adminRouter.use('/stores/institutions',institutionReviewRouter)
 adminRouter.get('/recommendation-labels',async (_req,res) => res.json(await getRecommendationLabelSettings()))
 adminRouter.put('/recommendation-labels',async (req,res) => res.json(await updateRecommendationLabelSettings(req.body)))
 
@@ -198,9 +200,12 @@ for (const section of catalogSections) {
     const keepStore = isProduct ? '' : "AND IF(i.module='services', ?='services' AND i.store_id<=>?, ?<>'services')"
     await update(`UPDATE h5_catalog_items i SET module=?,category=?,kind=?,title=?,provider=?,description=?,area=?,
       venue=?,starts_at=?,closes_at=?,price_cents=?,stock=?,external_url=?,published=?,store_id=?
-      WHERE id=? AND updated_at=? AND stock<=>? AND ${section.scope} ${keepStore}`,
+      WHERE id=? AND updated_at=? AND stock<=>? AND ${section.scope} ${keepStore}
+        AND (i.institution_application_id IS NULL OR
+          (i.module=? AND i.kind=? AND i.category=? AND i.store_id<=>? AND i.provider=? AND i.venue<=>?))`,
     [...catalogValues(item),id,new Date(item.updatedAt),item.expectedStock,
-      ...(isProduct ? [] : [item.module,item.storeId,item.module])],'记录已变化，请重新打开后编辑',409)
+      ...(isProduct ? [] : [item.module,item.storeId,item.module]),
+      item.module,item.kind,item.category,item.storeId,item.provider,item.venue],'记录已变化，或修改了机构认证限定的类型、署名或地点',409)
     res.json({ok:true})
   })
   adminRouter.patch(detail,async (req,res) => {

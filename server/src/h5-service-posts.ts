@@ -9,6 +9,7 @@ import { catalogVenue, createCatalogItem, servicePostVisible as visible } from '
 import { db, rows, transaction } from './db.js'
 import { coordinatesInput, districtInput, districtsInServiceRegion, serviceRegionInput } from './districts.js'
 import { HttpError } from './errors.js'
+import { catalogInstitutionId } from './institution-access.js'
 import { serviceRecommendation } from './h5-recommendations.js'
 import { hasStoreContact, type StoreContact } from './h5-store-binding.js'
 import { postImagePosition, postImagesInput, readPostImage } from './post-images.js'
@@ -22,7 +23,7 @@ const from = 'FROM h5_catalog_items i JOIN h5_stores store ON store.id=i.store_i
 const district = `COALESCE(store.district_code, CASE store.area
   ${Object.entries(legacyDistricts).map(([area, id]) => `WHEN '${area}' THEN '${id}'`).join(' ')}
   ELSE NULL END)`
-const fields = `i.id,store.id AS storeId,i.title,i.description,${serviceCategoryColumn} AS category,${serviceCategoryLabel} AS categoryLabel,
+const fields = `i.id,store.id AS storeId,(${catalogInstitutionId}) AS institutionId,i.title,i.description,${serviceCategoryColumn} AS category,${serviceCategoryLabel} AS categoryLabel,
   store.name AS provider,${catalogVenue} AS venue,store.phone,${district} AS district,
   i.price_cents AS priceCents,i.updated_at AS updatedAt,
   (SELECT COUNT(*) FROM h5_service_post_images image WHERE image.item_id=i.id) AS imageCount,

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { areaLabel, businessModules, isBusinessModule, type Listing } from '../../../src/h5/business'
 import { money } from '../lib/cart'
-import { go, productCover } from '../lib/client'
+import { go, productCover, servicePostImage } from '../lib/client'
+import { institutionImage } from '../lib/institutions'
 import UiIcon from './UiIcon.vue'
 
 defineProps<{ listing: Listing }>()
@@ -14,7 +15,8 @@ function categoryLabel(listing: Listing) {
 
 <template>
   <button class="browse-card directory-listing" @tap="go('directory', { module: listing.kind === 'product' ? 'shop' : listing.module, id: listing.id })">
-    <image v-if="listing.hasCover" class="browse-card-cover" :src="productCover(listing.id)" mode="aspectFill" lazy-load />
+    <image v-if="listing.institutionImageCount || listing.hasServiceCover || listing.hasCover" class="browse-card-cover"
+      :src="listing.institutionImageCount ? institutionImage(listing.id,1) : listing.hasServiceCover ? servicePostImage(listing.id) : productCover(listing.id)" mode="aspectFill" lazy-load />
     <view v-else class="browse-card-cover directory-cover" :class="'directory-cover-' + listing.module">
       <UiIcon :name="'entry-' + listing.module" :size="32" />
     </view>

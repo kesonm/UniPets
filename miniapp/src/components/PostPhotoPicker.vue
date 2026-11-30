@@ -3,7 +3,7 @@ import { onUnmounted } from 'vue'
 import { message, toast, user } from '../lib/client'
 import { choosePhotoPath, postPhotoLimitMb } from '../lib/photo'
 
-const props = defineProps<{ label: string; disabled?: boolean; appearance?: 'plain' }>()
+const props = defineProps<{ label: string; disabled?: boolean; appearance?: 'plain'; required?: boolean }>()
 const photos = defineModel<string[]>({ required: true })
 const choosing = defineModel<boolean>('choosing', { required: true })
 let mounted = true
@@ -34,7 +34,7 @@ function remove(index: number) {
 
 <template>
   <view>
-    <text class="label">{{ label }}（选填，最多 3 张）</text>
+    <text class="label">{{ label }}（{{ required ? '必填' : '选填' }}，最多 3 张）</text>
     <view class="post-photos">
       <view v-for="(path,index) in photos" :key="index" class="post-photo">
         <image :src="path" mode="aspectFill" @tap="preview(path)" />

@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import type { ServicePost } from '../../../src/h5/types'
 import { serviceCategories } from '../../../shared/h5-discovery.mjs'
 import { money } from '../lib/cart'
-import { servicePostImage } from '../lib/client'
+import { go, servicePostImage } from '../lib/client'
 import StoreLink from './StoreLink.vue'
 import UiIcon from './UiIcon.vue'
 
@@ -58,6 +58,7 @@ function preview(current: string) {
     <text v-else class="sub">{{ post.provider }}</text>
     </view>
     <text class="heading service-title">{{ post.title }}</text>
+    <button v-if="post.institutionId" class="text-button" @tap="go('institution',{id:post.institutionId})">查看认证机构主页 ›</button>
     <view v-if="images.length" class="service-gallery" :class="{ single:images.length===1 }">
       <image v-for="(url,index) in images" :key="url" :src="url" mode="aspectFill" :aria-label="'查看第 '+(index+1)+' 张服务配图'" @tap="preview(url)" />
     </view>

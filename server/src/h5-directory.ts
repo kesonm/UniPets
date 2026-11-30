@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { Router, type Request, type Response } from 'express'
 import type { RowDataPacket } from 'mysql2/promise'
 import { z } from 'zod'
+import { institutionContent, type ContentType } from '../../shared/institutions.mjs'
+import { catalogInstitutionId } from './institution-access.js'
 import { requireAuth } from './auth.js'
 import { catalogArea, catalogKinds, catalogModules, catalogProductHasCover, catalogProvider, catalogStore, catalogVenue, catalogVisible, h5Area } from './catalog.js'
 import { rows, transaction } from './db.js'
@@ -13,6 +15,8 @@ export { h5Area } from './catalog.js'
 const uuid = z.string().uuid()
 
 interface CatalogItem {
+  institutionContent: ContentType|null
+  institutionImageCount: number
   id: string
   storeId: string|null
   module: z.infer<typeof catalogModules>
@@ -35,10 +39,15 @@ interface CatalogItem {
   salesCount?: number
   externalUrl: string|null
 }
+const listingDistrict = 'COALESCE(IF(i.institution_application_id IS NULL,NULL,i.area),store.district_code)'
 const fields = `i.id,store.id AS storeId,i.module,i.category,i.kind,i.title,${catalogProvider} AS provider,i.description,
+  (${catalogInstitutionId}) AS institutionId,i.institution_content AS institutionContent,
+  (SELECT a.phone FROM h5_institution_applications a WHERE a.id=i.institution_application_id) AS institutionPhone,
+  IF(i.institution_application_id IS NULL,0,(SELECT COUNT(*) FROM h5_institution_content_images photo WHERE photo.item_id=i.id)) AS institutionImageCount,
+  IF(i.module='services' AND i.kind<>'product',EXISTS(SELECT 1 FROM h5_service_post_images photo WHERE photo.item_id=i.id),FALSE) AS hasServiceCover,
   ${catalogArea} AS area,${catalogVenue} AS venue,i.starts_at AS startsAt,i.closes_at AS closesAt,
-  store.district_code AS storeDistrictCode,store.city_code AS cityCode,
-  CAST(store.latitude AS DOUBLE) AS latitude,CAST(store.longitude AS DOUBLE) AS longitude,
+  ${listingDistrict} AS storeDistrictCode,store.city_code AS cityCode,
+  CAST(COALESCE(i.institution_latitude,store.latitude) AS DOUBLE) AS latitude,CAST(COALESCE(i.institution_longitude,store.longitude) AS DOUBLE) AS longitude,
   i.price_cents AS priceCents,i.stock,i.external_url AS externalUrl,
   IF(i.kind='product',${catalogProductHasCover},FALSE) AS hasCover`
 const from = `FROM h5_catalog_items i ${catalogStore}`
@@ -61,10 +70,11 @@ function publicListing({storeDistrictCode, latitude, longitude, ...item}: Catalo
 h5DirectoryRouter.get('/catalog', async (req, res) => {
   const filter = z.object({module:catalogModules.optional(), area:h5Area.optional(), district:knownDistrictInput.optional(),
     kind:catalogKinds.optional(), local:z.literal('1').optional(),
+    institutionId:uuid.optional(),page:z.coerce.number().int().min(1).max(10000).optional(),
     category:z.string().trim().max(48).default(''),
     q:z.string().trim().max(60).default('')}).parse(req.query)
   const preferredAreas = filter.district ? districtAreaIds([filter.district]) : [filter.area ?? null]
-  const preferredField = filter.district ? `COALESCE(store.district_code,${catalogArea})` : catalogArea
+  const preferredField = filter.district ? `COALESCE(${listingDistrict},${catalogArea})` : catalogArea
   const preferred = `COALESCE(${preferredField} IN (${preferredAreas.map(() => '?').join(',')}), FALSE)`
   const localAreas = filter.local && filter.district ? preferredAreas : []
   const listings = await rows<CatalogItem>(`SELECT ${fields}${filter.kind === 'product' ? ', '+salesCount : ''} ${from} WHERE ${catalogVisible}
@@ -72,13 +82,15 @@ h5DirectoryRouter.get('/catalog', async (req, res) => {
     AND (? IS NULL OR i.kind=?)
     AND (?='' OR i.category=?)
     AND (?='' OR LOCATE(?, CONCAT_WS(' ',i.title,${catalogProvider},i.description,${catalogVenue}))>0)
+    ${filter.institutionId ? 'AND ('+catalogInstitutionId+')=?' : ''}
     ${localAreas.length ? 'AND '+preferred : ''}
-    ORDER BY ${preferred} DESC,
+    ORDER BY ${filter.institutionId ? 'i.updated_at DESC,' : ''}${preferred} DESC,
       (i.starts_at IS NOT NULL AND i.starts_at < UTC_TIMESTAMP(3)),
-      i.starts_at,i.title,i.id LIMIT 200`,
+      i.starts_at,i.title,i.id LIMIT ? OFFSET ?`,
   [filter.module ?? null, filter.module ?? null, filter.kind ?? null, filter.kind ?? null,
-    filter.category, filter.category, filter.q, filter.q, ...localAreas, ...preferredAreas])
-  res.json({listings:listings.map(publicListing)})
+    filter.category, filter.category, filter.q, filter.q, ...(filter.institutionId ? [filter.institutionId] : []),
+    ...localAreas, ...preferredAreas, filter.page ? 21 : 200, filter.page ? (filter.page-1)*20 : 0])
+  res.json({listings:(filter.page ? listings.slice(0,20) : listings).map(publicListing),hasMore:!!filter.page && listings.length>20})
 })
 
 h5DirectoryRouter.get('/catalog/:id', async (req, res) => {
@@ -117,7 +129,7 @@ h5DirectoryRouter.post('/catalog/:id/participation', requireAuth, async (req, re
       throw new HttpError(409, '请联系门店电话预约')
     }
     if (!['appointment','enrollment','group'].includes(item.kind)) throw new HttpError(400, '这个项目暂不接受报名')
-    const petRequired = item.kind !== 'group' && item.module !== 'charity'
+    const petRequired = item.institutionContent ? Boolean(institutionContent[item.institutionContent].pet) : item.kind !== 'group' && item.module !== 'charity'
     if (petRequired && !petId) throw new HttpError(400, '请为本次预约选择一只宠物')
     if (!petRequired && petId) throw new HttpError(400, '这个项目以账号参加')
     if (petId) {

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { institutionContent } from '../../../../shared/institutions.mjs'
+import { institutionImage } from '../../lib/institutions'
 import { onLoad } from '@dcloudio/uni-app'
 import { businessModules, isBusinessModule, type Listing } from '../../../../src/h5/business'
 import type { H5Event, H5EventRegistration, H5TrainingCourse } from '../../../../src/h5/types'
@@ -49,7 +51,7 @@ const categories = computed(() => isBusinessModule(section.value)
   ? [{id:'',label:'全部类型'}, ...businessModules[section.value].categories] : [])
 let listRequest = 0
 const needsPet = computed(
-  () => !!event.value || (item.value?.kind !== 'group' && item.value?.module !== 'charity'),
+  () => !!event.value || (item.value?.institutionContent ? Boolean(institutionContent[item.value.institutionContent].pet) : item.value?.kind !== 'group' && item.value?.module !== 'charity'),
 )
 const participate = computed(
   () => !!item.value && ['appointment', 'enrollment', 'group'].includes(item.value.kind),
@@ -151,6 +153,16 @@ function add() {
 function copyLink() {
   if (item.value?.externalUrl) uni.setClipboardData({ data: item.value.externalUrl })
 }
+function callInstitution() {
+  if (item.value?.institutionPhone) uni.makePhoneCall({phoneNumber:item.value.institutionPhone})
+}
+const institutionPhotos = computed(() => Array.from({length:item.value?.institutionImageCount || 0},(_,i) => institutionImage(item.value!.id,i+1)))
+const institutionStart = computed(() => {
+  if (!item.value?.institutionContent || !item.value.startsAt) return ''
+  const beijing = new Date(Date.parse(item.value.startsAt) + 8 * 3600_000)
+  return beijing.toISOString().slice(0,16).replace('T',' ')
+})
+function previewPhoto(current:string) { uni.previewImage({current,urls:institutionPhotos.value}) }
 </script>
 <template>
   <view v-if="!forwarding" class="screen menu-screen" :style="layout">
@@ -193,16 +205,20 @@ function copyLink() {
     <template v-if="event || item">
       <view class="card">
         <text class="title">{{ event?.title || item?.title }}</text>
-        <StoreLink v-if="item?.storeId" :store-id="item.storeId" :name="item.provider" />
-        <text v-else class="sub">{{ event?.organizer || item?.provider }}</text>
-        <image v-if="item?.kind==='product' && item.hasCover" class="product-detail-cover" :src="productCover(item.id)" mode="aspectFill" />
+        <button v-if="item?.institutionId" class="text-button" @tap="go('institution',{id:item.institutionId})">查看认证机构主页 ›</button>
+        <StoreLink v-if="item?.storeId && (!item.institutionId || item.kind === 'product')" :store-id="item.storeId" :name="item.provider" />
+        <text v-else-if="!item?.institutionId" class="sub">{{ event?.organizer || item?.provider }}</text>
+        <image v-if="item?.kind==='product' && item.hasCover && !item.institutionImageCount" class="product-detail-cover" :src="productCover(item.id)" mode="aspectFill" />
         <text v-if="event" class="line">
           {{ event.city }} · {{ event.venue }} · {{ date(event.startsAt) }}
         </text>
         <text v-if="item?.venue" class="line">{{ item.venue }}</text>
+        <text v-if="institutionStart" class="sub">开始时间 {{ institutionStart }}（北京时间）</text>
+        <image v-for="url in institutionPhotos" :key="url" class="institution-photo" :src="url" mode="widthFix" @tap="previewPhoto(url)" />
         <text class="body">{{ event?.rules || item?.description }}</text>
         <text v-if="item?.priceCents" class="heading">{{ money(item.priceCents) }}</text>
         <text v-if="item?.kind==='product' && item.stock===0" class="sub">暂无库存</text>
+        <button v-if="item?.institutionPhone" class="small" @tap="callInstitution">电话咨询</button>
         <button v-if="item?.externalUrl" class="small" @tap="copyLink">复制官方链接</button>
       </view>
       <LoginCard v-if="!user && (event || participate || (item?.kind === 'product' && item.stock))" />
@@ -223,7 +239,7 @@ function copyLink() {
                 ? eventStatus[event.registrationStatus]
                 : item?.kind === 'group'
                   ? '加入社群'
-                  : '提交预约或报名'
+                  : item?.institutionContent ? (item.module==='education' ? '报名课程' : '报名活动') : '提交预约或报名'
             }}
           </button>
           <button v-if="!event" class="small" @tap="go('activity')">我的参与</button>
@@ -238,5 +254,6 @@ function copyLink() {
   </view>
 </template>
 <style scoped>
+.institution-photo { display:block; width:100%; height:auto; margin:8px 0; border-radius:10px; }
 .product-detail-cover { display: block; width: 100%; height: min(83vw,360px); margin: 10px 0; border-radius: 12px; background: var(--canvas); }
 </style>
