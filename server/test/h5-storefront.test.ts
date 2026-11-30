@@ -1,3 +1,4 @@
+import { approveStoreFixture, clearStoreFixtureQualifications } from './store-qualification.js'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -37,6 +38,7 @@ test('storefronts and cart metadata use explicit store ownership and public cont
     await db.execute('INSERT INTO h5_stores (id,name,owner_user_id,city_code,address,phone) VALUES (?,?,?,?,?,?)',
       [id,name,owner,'360100','测试地址','0791-00000000'])
     stores.push(id)
+    await approveStoreFixture(id,'petStore')
     return id
   }
   async function listing(storeId: string|null, kind: string, module: string, published = true) {
@@ -108,6 +110,7 @@ test('storefronts and cart metadata use explicit store ownership and public cont
     assert.equal((await request('/h5/stories/'+storyId)).data.story.storeId,null)
   } finally {
     for (const id of products) await db.execute('DELETE FROM h5_catalog_items WHERE id=?',[id])
+    await clearStoreFixtureQualifications(stores)
     for (const id of stores) await db.execute('DELETE FROM h5_stores WHERE id=?',[id])
     for (const id of users) await db.execute('DELETE FROM users WHERE id=?',[id])
     await new Promise<void>(resolve=>server.close(()=>resolve()))

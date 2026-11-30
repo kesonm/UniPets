@@ -1,3 +1,4 @@
+import { approveStoreFixture, clearStoreFixtureQualifications } from './store-qualification.js'
 import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -170,6 +171,8 @@ test('nearby merchant posts, community filters and personalized home feed', { ti
     assert.equal((await bindingCodes(manager.token)).length,10)
     const forbiddenPost = {storeId:ba,category:'grooming',title:'越权测试',description:'不应显示'}
     assert.equal((await request(servicePath,'POST',forbiddenPost,dogOwner.token)).status,403)
+    assert.equal((await request(servicePath,'POST',forbiddenPost,owner.token)).status,403)
+    for (const site of [ba,ns,guangzhou]) await approveStoreFixture(site,'serviceAgency')
     const revisedStore = {...guangzhouProfile,address:'天河区测试地址',phone:'020-23456789'}
     const editPath = '/h5/catalog/stores/mine/'+guangzhou
     assert.equal((await request(editPath,'PUT',revisedStore,dogOwner.token)).status,404)
@@ -391,6 +394,7 @@ test('nearby merchant posts, community filters and personalized home feed', { ti
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()))
     for (const id of services) await db.execute('DELETE FROM h5_catalog_items WHERE id=?',[id])
+    await clearStoreFixtureQualifications(stores)
     for (const id of stores) await db.execute('DELETE FROM h5_stores WHERE id=?',[id])
     for (const id of customCategories) await db.execute('DELETE FROM h5_service_categories WHERE id=?',[id])
     for (const id of accounts) await db.execute('DELETE FROM users WHERE id=?',[id])

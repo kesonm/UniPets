@@ -1,3 +1,4 @@
+import { approveStoreFixture, clearStoreFixtureQualifications } from './store-qualification.js'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -40,6 +41,7 @@ test('only approved openings at active stores appear in the job directory', {tim
     await db.execute('INSERT INTO h5_stores (id,name,city_code,address,phone,owner_user_id) VALUES (?,?,?,?,?,?)',
       [id,'测试招聘门店 '+suffix,city,'测试门店地址','0791-00000000',ownerId])
     stores.push(id)
+    await approveStoreFixture(id,'petStore')
     return id
   }
 
@@ -162,6 +164,7 @@ test('only approved openings at active stores appear in the job directory', {tim
     assert.ok((await request(mine,'GET',undefined,owner.cookie)).data.items.some((job: {id:string;status:string}) =>
       job.id === rejected.data.id && job.status === 'rejected'))
   } finally {
+    await clearStoreFixtureQualifications(stores)
     for (const id of stores) await db.execute('DELETE FROM h5_stores WHERE id=?',[id])
     for (const id of users) await db.execute('DELETE FROM users WHERE id=?',[id])
     await new Promise<void>(resolve => server.close(() => resolve()))
