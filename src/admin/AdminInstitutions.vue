@@ -5,7 +5,6 @@ import {
   institutionTypes,
   qualificationIds,
   qualifications,
-  isQualification,
   type QualificationType,
   applicationStatuses,
   institutionPermissions,
@@ -146,15 +145,11 @@ onBeforeUnmount(() => {
               }}
             </td>
             <td>
-              {{
-                item.status === 'pending' && !isQualification(item.type)
-                  ? '待申请人选择新资质'
-                  : applicationStatuses[item.status]
-              }}
+              {{ applicationStatuses[item.status] }}
             </td>
             <td>
               <button class="admin-text-button" @click="open(item)">
-                {{ item.status === 'pending' && isQualification(item.type) ? '查看并审核' : '查看详情' }}
+                {{ item.status === 'pending' ? '查看并审核' : '查看详情' }}
               </button>
             </td>
           </tr>
@@ -201,7 +196,7 @@ onBeforeUnmount(() => {
           <dd>
             {{
               [
-                ...(['merchant', 'serviceAgency'].includes(selected.type) ? ['周边服务'] : []),
+                ...(selected.type === 'serviceAgency' ? ['周边服务'] : []),
                 ...institutionPermissions[selected.type].map((id) => institutionContent[id].label),
               ].join('、')
             }}
@@ -225,7 +220,7 @@ onBeforeUnmount(() => {
         <p v-if="!selected.available" class="admin-error">该地点已停用或地址已变更，请重新核对。</p>
         <template
           v-if="
-            (selected.status === 'pending' && isQualification(selected.type)) ||
+            selected.status === 'pending' ||
             selected.status === 'approved'
           "
         >
@@ -236,7 +231,7 @@ onBeforeUnmount(() => {
       </template>
       <template #footer>
         <button class="admin-button" :disabled="working" @click="selected = undefined">关闭</button>
-        <template v-if="selected?.status === 'pending' && isQualification(selected.type)">
+        <template v-if="selected?.status === 'pending'">
           <button class="admin-button" :disabled="working" @click="review('rejected')">驳回申请</button>
           <button
             class="admin-button admin-primary"

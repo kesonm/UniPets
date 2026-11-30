@@ -6,10 +6,7 @@ import {
   institutionTypes,
   institutionPermissions,
   institutionContent,
-  isQualification,
-  legacySplits,
   type InstitutionApplication,
-  type QualificationType,
   type ContentType,
 } from '../../../../shared/institutions.mjs'
 import type { BoundStore } from '../../../../src/h5/types'
@@ -35,8 +32,6 @@ const selected = ref(''),
   editing = ref(false),
   independent = ref(false),
   initial = ref<InstitutionApplication>()
-const splitting = ref(''),
-  splitTypes = ref<QualificationType[]>([])
 const subjects = computed(() => {
   const result: PublisherSubject[] = stores.value.map((store) => ({
     kind: 'store',
@@ -62,13 +57,12 @@ const records = computed(() =>
   )
 )
 const approved = computed(() =>
-  records.value.filter((a) => isQualification(a.type) && a.status === 'approved' && a.available)
+  records.value.filter((a) => a.status === 'approved' && a.available)
 )
 const occupied = computed(() =>
   records.value
     .filter((a) => a.status === 'approved' || a.status === 'pending')
     .map((a) => a.type)
-    .filter(isQualification)
 )
 const advancedProducts = projectPages.pages.some((p) => p.path === 'pages/store-product/index')
 onLoad((o) => {
@@ -98,20 +92,13 @@ const { loading, error, refresh } = pageLoad(
     stores.value = []
     selected.value = ''
     closeForm()
-    splitting.value = ''
   }
 )
 function chooseSubject() {
   selected.value = ''
-  splitting.value = ''
-}
-function chooseSplit(id: string) {
-  splitting.value = id
-  splitTypes.value = []
 }
 function select(s: PublisherSubject) {
   selected.value = s.kind + ':' + s.id
-  splitting.value = ''
   actionError.value = ''
 }
 function start(item?: InstitutionApplication, standalone = false) {
@@ -154,19 +141,6 @@ function withdraw(a: InstitutionApplication) {
       return
     await api(institutionsPath + '/applications/' + a.id + '/withdraw', 'POST', {})
     await refresh()
-  })
-}
-function toggle(type: QualificationType) {
-  splitTypes.value = splitTypes.value.includes(type)
-    ? splitTypes.value.filter((i) => i !== type)
-    : [...splitTypes.value, type]
-}
-function split(a: InstitutionApplication) {
-  return run(async () => {
-    await api(institutionsPath + '/applications/' + a.id + '/split', 'POST', { types: splitTypes.value })
-    splitting.value = ''
-    await refresh()
-    toast('已分别提交审核')
   })
 }
 </script>
@@ -272,44 +246,10 @@ function split(a: InstitutionApplication) {
             <view v-for="a in records" :key="a.id" class="card grant org-record">
               <view class="spread"
                 ><text class="heading">{{ institutionTypes[a.type] }}</text
-                ><text class="sub">{{
-                  !isQualification(a.type) && a.status === 'pending'
-                    ? '待选择拆分资质'
-                    : applicationStatuses[a.status]
-                }}</text></view
+                ><text class="sub">{{ applicationStatuses[a.status] }}</text></view
               >
               <text v-if="!a.available" class="sub">经营地点已变更或暂停</text>
               <text v-if="a.reason" class="sub">{{ a.reason }}</text>
-              <template
-                v-if="
-                  !isQualification(a.type) &&
-                  (a.status === 'pending' ||
-                    a.status === 'approved' ||
-                    (a.status === 'withdrawn' && records.some((row) => row.sourceId === a.id)))
-                "
-              >
-                <button
-                  v-if="splitting !== a.id"
-                  class="small"
-                  @tap="chooseSplit(a.id)"
-                >
-                  复用材料申请独立资质
-                </button>
-                <view v-else class="kind-list">
-                  <button
-                    v-for="t in legacySplits[a.type]"
-                    :key="t"
-                    :disabled="occupied.includes(t)"
-                    :class="splitTypes.includes(t) ? 'primary' : 'small'"
-                    @tap="toggle(t)"
-                  >
-                    {{ institutionTypes[t] }}
-                  </button>
-                  <button class="small" :disabled="busy || !splitTypes.length" @tap="split(a)">
-                    提交所选资质
-                  </button>
-                </view>
-              </template>
               <button
                 v-if="a.status === 'pending' || a.status === 'approved'"
                 class="text-button"
@@ -319,7 +259,7 @@ function split(a: InstitutionApplication) {
                 撤回{{ a.status === 'approved' ? '认证' : '申请' }}
               </button>
               <button
-                v-else-if="isQualification(a.type) && !occupied.includes(a.type)"
+                v-else-if="!occupied.includes(a.type)"
                 class="small"
                 @tap="start(a)"
               >

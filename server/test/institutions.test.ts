@@ -206,37 +206,15 @@ test(
           (i: any) => i.id === social.data.id
         )
       )
-      const legacyId = randomUUID()
-      await db.execute(
-        `INSERT INTO h5_institution_applications
-        (id,institution_id,type,store_id,phone,reference_no,notes)
-        VALUES (?,?,'merchant',?,'0791-00000000','','')`,
-        [legacyId, org, site]
-      )
-      await db.execute(
-        'INSERT INTO h5_institution_proofs(application_id,position,image) SELECT ?,position,image FROM h5_institution_proofs WHERE application_id=?',
-        [legacyId, id]
-      )
-      const splitPath = root + '/applications/' + legacyId + '/split'
-      assert.equal((await request(splitPath, other.cookie, { types: ['petStore'] })).status, 404)
-      assert.equal((await request(splitPath, owner.cookie, { types: ['petHospital'] })).status, 400)
-      assert.equal(
-        (await request(review + '/' + legacyId, admin.cookie, { status: 'approved' }, 'PATCH')).status,
-        409
-      )
-      const split = await request(splitPath, owner.cookie, { types: ['petStore', 'serviceAgency'] })
-      assert.equal(split.status, 200, JSON.stringify(split.data))
-      assert.deepEqual(
-        (await request(splitPath, owner.cookie, { types: ['petStore', 'serviceAgency'] })).data.ids,
-        split.data.ids
-      )
-      const splitRows = (await request(root + '/workspace', owner.cookie)).data.items.filter(
-        (a: any) => a.sourceId === legacyId
-      )
-      assert.equal(splitRows.length, 2)
-      assert.ok(splitRows.every((a: any) => Number(a.proofCount) === 1 && a.status === 'pending'))
-      const merchant = { status: 201, data: { id: split.data.ids[0] } }
-      const serviceId = split.data.ids[1]
+      const merchant = await request(root + '/applications', owner.cookie, { ...form, type: 'petStore' })
+      const serviceApplication = await request(root + '/applications', owner.cookie, { ...form, type: 'serviceAgency' })
+      assert.equal(merchant.status, 201)
+      assert.equal(serviceApplication.status, 201)
+      const serviceId = serviceApplication.data.id
+      const applications = (await request(root + '/workspace', owner.cookie)).data.items
+      assert.deepEqual((await request(root + '/mine', owner.cookie)).data.items, applications)
+      for (const type of ['merchant', 'hospital', 'school'])
+        assert.equal((await request(root + '/applications', owner.cookie, { ...form, type })).status, 400)
       const servicePayload = {
         storeId: site,
         category: 'grooming',

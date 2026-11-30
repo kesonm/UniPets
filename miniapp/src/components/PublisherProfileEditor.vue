@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { isQualification, qualifications } from '../../../shared/institutions.mjs'
+import { qualifications } from '../../../shared/institutions.mjs'
 import { api, message, toast, user } from '../lib/client'
 import { profilePath, profileAvatar, type PublisherProfile, type PublisherSubject } from '../lib/institutions'
 import { readPhoto, postPhotoLimitMb } from '../lib/photo'
@@ -52,9 +52,7 @@ function save() {
       ...(props.subject.kind === 'org' ? { name: value.name, phone: value.phone } : {}),
       bio: value.bio || '',
       avatar,
-      sections: value.qualifications
-        .filter((q) => isQualification(q.type))
-        .map((q) => ({ id: q.id, text: q.publicDetails })),
+      sections: value.qualifications.map((q) => ({ id: q.id, text: q.publicDetails })),
     })
     if (n === sequence) {
       toast('主页资料已保存')
@@ -82,12 +80,10 @@ function save() {
     <text v-else class="sub">{{ subject.name }} · {{ profile.phone }}</text>
     <text class="label">主体简介</text
     ><textarea v-model="profile.bio" maxlength="500" placeholder="介绍门店或机构" />
-    <template v-for="q in profile.qualifications" :key="q.id">
-      <view v-if="isQualification(q.type)">
+    <view v-for="q in profile.qualifications" :key="q.id">
         <text class="label">{{ qualifications[q.type].label }} · {{ qualifications[q.type].section }}</text>
         <textarea v-model="q.publicDetails" maxlength="800" :placeholder="qualifications[q.type].section" />
-      </view>
-    </template>
+    </view>
     <text v-if="error" class="error">{{ error }}</text>
     <button class="primary" :disabled="busy" @tap="save">保存主页资料</button>
   </view>

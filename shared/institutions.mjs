@@ -57,23 +57,13 @@ export const qualifications = {
   },
 }
 export const qualificationIds = Object.keys(qualifications)
-export const legacySplits = {
-  merchant: ['petStore', 'serviceAgency'],
-  hospital: ['petHospital', 'petClinic'],
-  school: ['petSchool', 'training'],
-}
 export function isQualification(type) {
   return Object.prototype.hasOwnProperty.call(qualifications, type)
 }
 export function isClinical(type) {
-  return ['hospital', 'petHospital', 'petClinic'].includes(type)
+  return type === 'petHospital' || type === 'petClinic'
 }
-export const institutionTypes = {
-  ...Object.fromEntries(Object.entries(qualifications).map(([key, value]) => [key, value.label])),
-  merchant: '门店与服务机构（旧类）',
-  hospital: '医院与诊所（旧类）',
-  school: '学校与培训机构（旧类）',
-}
+export const institutionTypes = Object.fromEntries(qualificationIds.map((id) => [id, qualifications[id].label]))
 export const applicationStatuses = {
   pending: '待审核',
   approved: '已认证',
@@ -113,9 +103,6 @@ export const institutionPermissions = {
   petClinic: ['clinic', 'sessions', 'senior'],
   petSchool: ['petClass', 'admission'],
   training: ['ownerClass', 'careerClass', 'classNotice'],
-  merchant: ['place', 'outing', 'guide', 'farewell', 'storage', 'goods'],
-  hospital: ['clinic', 'senior', 'hospice'],
   rescue: ['adoption', 'volunteer', 'rescueNews'],
   charity: ['project', 'volunteer', 'projectNews'],
-  school: ['petClass', 'ownerClass', 'careerClass'],
 }

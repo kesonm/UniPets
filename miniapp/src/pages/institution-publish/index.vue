@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import {
-  institutionContent, isQualification, isClinical,
+  institutionContent, isClinical,
   institutionPermissions,
   institutionTypes,
   type ContentType,
@@ -64,7 +64,7 @@ const { error, loading, refresh } = pageLoad(
   async () => {
     if (!user.value) return
     const { items } = await api<{ items: InstitutionApplication[] }>(institutionsPath + '/workspace')
-    application.value = items.find((a) => a.id === id.value && isQualification(a.type) && a.status === 'approved' && a.available)
+    application.value = items.find((a) => a.id === id.value && a.status === 'approved' && a.available)
     if (!application.value) throw new Error('此项认证暂不可用于发布，请查看机构入驻记录')
     if (!options.value.some((o) => o.id === type.value)) type.value = options.value[0]?.id
   },

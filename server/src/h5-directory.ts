@@ -80,8 +80,8 @@ h5DirectoryRouter.get('/catalog', async (req, res) => {
   const qualificationFilter = filter.qualificationId ? `AND EXISTS (SELECT 1 ${applicationFrom}
     WHERE a.id=? AND ${approvedApplication} AND (i.institution_application_id=a.id OR
       (i.institution_application_id IS NULL AND i.store_id=a.store_id AND
-       ((a.type IN ('petStore','merchant') AND i.kind='product') OR
-        (a.type IN ('serviceAgency','merchant') AND i.module='services')))))` : ''
+       ((a.type='petStore' AND i.kind='product') OR
+        (a.type='serviceAgency' AND i.module='services')))))` : ''
   const listings = await rows<CatalogItem>(`SELECT ${fields}${filter.kind === 'product' ? ', '+salesCount : ''} ${from} WHERE ${catalogVisible}
     AND (? IS NULL OR i.module=?)
     AND (? IS NULL OR i.kind=?)

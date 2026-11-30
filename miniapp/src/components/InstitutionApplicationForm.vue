@@ -5,7 +5,6 @@ import {
   institutionTypes,
   qualifications,
   qualificationIds,
-  isQualification,
   isClinical,
   institutionContent,
   institutionPermissions,
@@ -38,7 +37,7 @@ const types = qualificationIds.filter((id) => props.store || !qualifications[id]
 const step = ref(0)
 const attempted = ref(false)
 const type = ref<QualificationType | undefined>(
-  props.initial && isQualification(props.initial.type) ? props.initial.type : undefined
+  props.initial?.type
 )
 const name = ref(props.initial?.name || props.store?.name || props.subject?.name || '')
 const phone = ref(props.initial?.phone || props.store?.phone || props.subject?.phone || '')

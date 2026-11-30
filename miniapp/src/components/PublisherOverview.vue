@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { institutionTypes, isQualification, qualifications } from '../../../shared/institutions.mjs'
+import { institutionTypes, qualifications } from '../../../shared/institutions.mjs'
 import { api, message } from '../lib/client'
 import { profilePath, profileAvatar, type PublisherProfile } from '../lib/institutions'
 import type { Listing } from '../../../src/h5/business'
@@ -89,7 +89,7 @@ watch(
           >{{ section === q.id ? '收起' : '查看业务' }} {{ section === q.id ? '⌃' : '›' }}</text
         >
       </button>
-      <template v-if="q.publicDetails && isQualification(q.type)"
+      <template v-if="q.publicDetails"
         ><text class="sub">{{ qualifications[q.type].section }}</text
         ><text>{{ q.publicDetails }}</text></template
       >
