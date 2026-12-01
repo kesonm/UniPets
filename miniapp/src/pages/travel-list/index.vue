@@ -1,0 +1,536 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
+import { areaLabel, type Listing } from '../../../../src/h5/business'
+import { matchingTransportRoutes } from '../../../../src/h5/transport-routes'
+import { go, productCover, servicePostImage } from '../../lib/client'
+import { institutionImage } from '../../lib/institutions'
+import { openMapPicker, selectedLocation, type MapLocation } from '../../lib/location'
+import { pageLoad } from '../../lib/page'
+import { useMenuLayout } from '../../lib/tab-page'
+import { travelListings, type TravelCategory } from '../../lib/travel'
+
+const metaMap: Record<TravelCategory, { title: string; note: string; badge: string }> = {
+  places: { title: '宠物专线', note: '输入出发城市、到达城市，或只填其中一项', badge: '托运专线' },
+  packages: { title: '出游组队', note: '周末轻露营、森林徒步与宠友主题派对', badge: '组队活动' },
+}
+
+const layout = useMenuLayout()
+const category = ref<TravelCategory>('places')
+const keyword = ref('')
+const location = ref<MapLocation | null>(null)
+const fromInput = ref('')
+const toInput = ref('')
+const fromFilter = ref('')
+const toFilter = ref('')
+const items = ref<Listing[]>([])
+let request = 0
+
+function queryText(value = '') {
+  try { return decodeURIComponent(value) } catch { return value }
+}
+
+onLoad(o => {
+  if (o?.category === 'packages') category.value = 'packages'
+  keyword.value = queryText(o?.q)
+  fromInput.value = fromFilter.value = queryText(o?.from)
+  toInput.value = toFilter.value = queryText(o?.to)
+})
+
+const isRouteList = computed(() => category.value === 'places')
+const currentMeta = computed(() => metaMap[category.value])
+
+const visibleItems = computed(() => isRouteList.value
+  ? matchingTransportRoutes(items.value, fromFilter.value, toFilter.value)
+  : items.value.map(item => ({ item, route: null })))
+
+const { error, loading, refresh } = pageLoad(async () => {
+  const current = ++request
+  const district = !isRouteList.value ? location.value?.district.id : undefined
+  const all = await travelListings(category.value, keyword.value, district)
+  if (current === request) items.value = all
+})
+
+function back() {
+  uni.navigateBack({ fail: () => go('travel') })
+}
+
+function applyRouteSearch() {
+  fromFilter.value = fromInput.value.trim()
+  toFilter.value = toInput.value.trim()
+}
+
+function swapCities() {
+  const prev = fromInput.value
+  fromInput.value = toInput.value
+  toInput.value = prev
+  applyRouteSearch()
+}
+
+function clearRouteFilter() {
+  fromInput.value = ''
+  toInput.value = ''
+  fromFilter.value = ''
+  toFilter.value = ''
+  if (keyword.value) {
+    keyword.value = ''
+    void refresh()
+  }
+}
+
+function chooseLocation() {
+  void openMapPicker(next => {
+    location.value = next
+    void refresh()
+  }, location.value ?? selectedLocation.value, !!location.value)
+}
+
+function coverUrl(item: Listing) {
+  if (item.institutionImageCount) return institutionImage(item.id, 1)
+  if (item.hasServiceCover) return servicePostImage(item.id)
+  if (item.hasCover) return productCover(item.id)
+  return ''
+}
+
+function departTag(iso?: string | null) {
+  if (!iso) return ''
+  const d = new Date(Date.parse(iso) + 8 * 3600_000)
+  return `${d.getUTCMonth() + 1}月${d.getUTCDate()}日`
+}
+
+function priceText(cents: number | null) {
+  if (cents === null) return ''
+  const yuan = cents / 100
+  return `¥${Number.isInteger(yuan) ? yuan : yuan.toFixed(2)}`
+}
+
+function openItem(item: Listing) {
+  go('directory', { module: 'travel', id: item.id })
+}
+</script>
+
+<template>
+  <view class="tlist-page" :style="layout">
+    <view class="tlist-topbar">
+      <button class="tlist-back" aria-label="返回" @tap="back">
+        <view class="tlist-chevron" />
+      </button>
+      <text class="tlist-topbar-title">{{ currentMeta.title }}</text>
+    </view>
+
+    <view class="tlist-head">
+      <text class="tlist-note">{{ currentMeta.note }}</text>
+
+      <!-- 宠物专线：起点 → 终点搜索条 -->
+      <view v-if="isRouteList" class="route-finder">
+        <view class="route-inputs">
+          <view class="route-field">
+            <text class="route-field-label">出发城市</text>
+            <input
+              id="route-origin" aria-label="出发城市" v-model="fromInput"
+              :always-embed="true"
+              class="route-input"
+              maxlength="32"
+              confirm-type="search"
+              placeholder="如：南昌"
+              placeholder-style="color: #9baaa2;"
+              @confirm="applyRouteSearch"
+            />
+          </view>
+          <button class="route-swap" aria-label="交换起点和终点" @tap="swapCities">
+            <text class="route-swap-icon">⇄</text>
+          </button>
+          <view class="route-field">
+            <text class="route-field-label">到达城市</text>
+            <input
+              id="route-destination" aria-label="到达城市" v-model="toInput"
+              :always-embed="true"
+              class="route-input"
+              maxlength="32"
+              confirm-type="search"
+              placeholder="如：上海"
+              placeholder-style="color: #9baaa2;"
+              @confirm="applyRouteSearch"
+            />
+          </view>
+          <button class="route-query-btn" @tap="applyRouteSearch">查询</button>
+        </view>
+      </view>
+
+      <view class="tlist-meta">
+        <text class="tlist-count">共 {{ visibleItems.length }} {{ isRouteList ? '条专线' : '项活动' }}</text>
+        <button v-if="isRouteList && (fromFilter || toFilter || keyword)" class="tlist-reset" @tap="clearRouteFilter">查看全部专线</button>
+        <button v-else-if="!isRouteList" class="tlist-loc" aria-label="地图选位置" @tap="chooseLocation">
+          <text class="tlist-loc-text">{{ location?.district.name || '全国' }}</text>
+          <text class="tlist-loc-caret">▾</text>
+        </button>
+      </view>
+    </view>
+
+    <view v-if="loading" class="tlist-state">
+      <text class="tlist-state-text">正在加载…</text>
+    </view>
+    <view v-else-if="error" class="tlist-state">
+      <text class="tlist-state-error">{{ error }}</text>
+      <button class="tlist-retry" @tap="refresh">重试</button>
+    </view>
+
+    <view v-else-if="visibleItems.length" class="tlist-grid">
+      <button v-for="entry in visibleItems" :key="entry.item.id" class="tgrid-card" @tap="openItem(entry.item)">
+        <view class="tgrid-media">
+          <image v-if="coverUrl(entry.item)" class="tgrid-img" :src="coverUrl(entry.item)" mode="aspectFill" lazy-load />
+          <view v-else class="tgrid-img tgrid-empty">✦</view>
+          <text v-if="entry.route" class="tgrid-pill outing">{{ entry.route.mode }}</text>
+          <text v-else-if="entry.item.startsAt" class="tgrid-pill outing">{{ departTag(entry.item.startsAt) }}</text>
+          <text v-else class="tgrid-pill">{{ currentMeta.badge }}</text>
+        </view>
+        <view class="tgrid-body">
+          <view v-if="entry.route" class="tgrid-route-row">
+            <text class="tgrid-city">{{ entry.route.from }}</text>
+            <text class="tgrid-arrow">→</text>
+            <text class="tgrid-city">{{ entry.route.to }}</text>
+          </view>
+          <text class="tgrid-title">{{ entry.item.title }}</text>
+          <text class="tgrid-org">{{ isRouteList ? entry.item.provider : (entry.item.venue || [entry.item.provider, areaLabel(entry.item.area, entry.item.district)].filter(Boolean).join(' · ')) }}</text>
+          <view class="tgrid-foot">
+            <text v-if="entry.item.priceCents !== null" class="tgrid-price">{{ priceText(entry.item.priceCents) }}<text v-if="isRouteList" class="tgrid-unit"> 起</text></text>
+            <text v-else class="tgrid-free">{{ isRouteList ? '运费面议' : '免费参加' }}</text>
+            <text v-if="!isRouteList && entry.item.stock !== null" class="tgrid-seats">余 {{ entry.item.stock }} 位</text>
+          </view>
+        </view>
+      </button>
+    </view>
+
+    <view v-else class="tlist-state">
+      <text class="tlist-state-text">
+        {{ isRouteList && (fromFilter || toFilter) ? `暂未找到「${fromFilter || '不限'} → ${toFilter || '不限'}」专线` : `暂无${currentMeta.title}` }}
+      </text>
+      <button v-if="isRouteList && (fromFilter || toFilter || keyword)" class="tlist-retry" @tap="clearRouteFilter">查看全部专线</button>
+      <button v-else-if="!isRouteList && location" class="tlist-retry" @tap="location = null; refresh()">查看全国</button>
+    </view>
+  </view>
+</template>
+
+<style scoped>
+.tlist-page {
+  min-height: 100vh;
+  padding-bottom: calc(32px + env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, #ebf4ee 0%, #f5f6f2 190px, #f5f4ef 100%);
+  color: #1f2e27;
+}
+.tlist-topbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: var(--tab-row-height, 40px);
+  padding: var(--tab-start, 44px) 16px 8px;
+}
+.tlist-back {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #d4e3da;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
+}
+.tlist-chevron {
+  width: 9px;
+  height: 9px;
+  margin-left: 3px;
+  border-bottom: 1.8px solid #1f3d30;
+  border-left: 1.8px solid #1f3d30;
+  transform: rotate(45deg);
+}
+.tlist-topbar-title {
+  position: absolute;
+  right: 72px;
+  left: 72px;
+  text-align: center;
+  color: #193026;
+  font-size: 17px;
+  font-weight: 750;
+  letter-spacing: 0.8px;
+}
+
+.tlist-head {
+  padding: 6px 16px 14px;
+}
+.tlist-note {
+  display: block;
+  color: #5e7268;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.route-finder {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border: 1px solid #d8e7de;
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.94);
+}
+.route-inputs {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.route-field {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  background: #f4f8f5;
+}
+.route-field-label {
+  color: #6d8177;
+  font-size: 10px;
+  font-weight: 600;
+}
+.route-input {
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #193026;
+  font-size: 14px;
+  font-weight: 700;
+}
+.route-swap {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #d4e4da;
+  border-radius: 50%;
+  background: #eef6f1;
+  color: #207050;
+}
+.route-swap-icon {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+.route-query-btn {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 42px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #27805d 0%, #1d6549 100%);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.tlist-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+}
+.tlist-count {
+  color: #216b4f;
+  font-size: 12px;
+  font-weight: 650;
+}
+.tlist-reset {
+  min-height: 24px;
+  margin: 0;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: #e1efe7;
+  color: #1f684b;
+  font-size: 11px;
+  font-weight: 700;
+}
+.tlist-loc {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  margin: 0;
+  padding: 3px 10px;
+  border: 1px solid #d4e3da;
+  border-radius: 999px;
+  background: #fff;
+  color: #264839;
+  font-size: 11px;
+  font-weight: 600;
+}
+.tlist-loc-text {
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tlist-loc-caret {
+  font-size: 10px;
+  opacity: 0.7;
+}
+
+.tlist-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 11px;
+  padding: 0 14px;
+}
+.tgrid-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: #fff;
+  text-align: left;
+  box-shadow: 0 6px 18px -8px rgba(24, 54, 42, 0.14);
+}
+.tgrid-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3.2;
+  background: #e1ece5;
+}
+.tgrid-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.tgrid-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #6b887c;
+  font-size: 24px;
+}
+.tgrid-pill {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.88);
+  color: #215e47;
+  font-size: 10px;
+  font-weight: 700;
+}
+.tgrid-pill.outing {
+  background: rgba(22, 92, 66, 0.88);
+  color: #fff;
+}
+.tgrid-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 10px 11px;
+}
+.tgrid-route-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.tgrid-city {
+  color: #163326;
+  font-size: 15px;
+  font-weight: 800;
+}
+.tgrid-arrow {
+  color: #237a57;
+  font-size: 13px;
+  font-weight: 700;
+}
+.tgrid-title {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #36473f;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.38;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.tgrid-org {
+  overflow: hidden;
+  color: #77877f;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tgrid-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  margin-top: auto;
+  padding-top: 3px;
+}
+.tgrid-price {
+  color: #1f6f50;
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.tgrid-unit {
+  color: #77877f;
+  font-size: 10px;
+  font-weight: 500;
+}
+.tgrid-free {
+  color: #216b4f;
+  font-size: 11px;
+  font-weight: 700;
+}
+.tgrid-seats {
+  color: #7d8d84;
+  font-size: 10px;
+}
+
+.tlist-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 52px 20px;
+  text-align: center;
+}
+.tlist-state-text {
+  color: #6a7c73;
+  font-size: 13px;
+}
+.tlist-state-error {
+  color: #b54236;
+  font-size: 13px;
+}
+.tlist-retry {
+  min-height: 34px;
+  padding: 6px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: #207454;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 650;
+}
+</style>

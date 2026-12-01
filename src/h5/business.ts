@@ -15,7 +15,7 @@ export const businessModules = {
     {id:'hospital',label:'附近医院'}, {id:'consultation',label:'问诊与转诊'}, {id:'medicine',label:'医药与护理'}, {id:'senior',label:'老年照护'},
   ]},
   travel: {title:'宠物旅游出行', categories:[
-    {id:'places',label:'宠物友好点位'}, {id:'packages',label:'出行套餐'}, {id:'guides',label:'带宠攻略'}, {id:'ecology',label:'户外纪念'},
+    {id:'places',label:'宠物专线'}, {id:'packages',label:'出行套餐'}, {id:'guides',label:'带宠攻略'}, {id:'ecology',label:'户外纪念'},
   ]},
   education: {title:'宠物升学教育', categories:[
     {id:'online',label:'线上课程'}, {id:'training',label:'线下训练'}, {id:'creators',label:'达人教学'}, {id:'vocational',label:'职业培训'},

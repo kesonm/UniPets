@@ -46,7 +46,7 @@ onShow(() => {
 onHide(() => { active.value = false })
 
 function openEntry(id: Destination) {
-  if (id === 'stories' || id === 'jobs' || id === 'immortality' || id === 'services') go(id)
+  if (id === 'stories' || id === 'jobs' || id === 'immortality' || id === 'services' || id === 'travel') go(id)
   else go('directory', { module: id })
 }
 

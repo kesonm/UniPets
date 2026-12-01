@@ -143,6 +143,23 @@
       }
     },
     {
+      "path": "pages/travel/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTextStyle": "white",
+        "navigationBarBackgroundColor": "#2c73b8",
+        "backgroundColor": "#f3f7f2"
+      }
+    },
+    {
+      "path": "pages/travel-list/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarBackgroundColor": "#ebf4ee",
+        "backgroundColor": "#f5f4ef"
+      }
+    },
+    {
       "path": "pages/social/index",
       "style": {
         "navigationBarTitleText": "宠友圈"

@@ -4,6 +4,7 @@ import { institutionContent } from '../../../../shared/institutions.mjs'
 import { institutionImage } from '../../lib/institutions'
 import { onLoad } from '@dcloudio/uni-app'
 import { businessModules, isBusinessModule, type Listing } from '../../../../src/h5/business'
+import { transportRouteFor } from '../../../../src/h5/transport-routes'
 import type { H5Event, H5EventRegistration, H5TrainingCourse } from '../../../../src/h5/types'
 import type { Pet } from '../../../../src/lib/types'
 import { api, user, go, productCover, toast } from '../../lib/client'
@@ -24,6 +25,7 @@ import StoreLink from '../../components/StoreLink.vue'
 import LoadState from '../../components/LoadState.vue'
 import PetPicker from '../../components/PetPicker.vue'
 import ShopShelf from '../../components/ShopShelf.vue'
+import TravelChannel from '../../components/TravelChannel.vue'
 const layout = useMenuLayout()
 const names: Record<string, string> = {
   events: '宠物赛事',
@@ -50,6 +52,13 @@ const pets = ref<Pet[]>([]),
 const category = ref('')
 const forwarding = ref(false)
 const browse = computed(() => !id.value && !['events','training'].includes(section.value))
+const customChannel = computed(() => browse.value && section.value === 'travel')
+const searchPlaceholder = computed(() => {
+  if (section.value === 'shop') return '搜索商品或商家'
+  if (section.value === 'travel') return '搜索宠物专线、出游活动或攻略'
+  return '搜索名称、机构或地点'
+})
+const freightRoute = computed(() => item.value ? transportRouteFor(item.value) : null)
 const categories = computed(() => isBusinessModule(section.value)
   ? [{id:'',label:'全部类型'}, ...businessModules[section.value].categories] : [])
 let listRequest = 0
@@ -68,10 +77,10 @@ onLoad((o) => {
     uni.redirectTo({ url: '/pages/services/index' + (id.value ? '?id=' + encodeURIComponent(id.value) : '') })
     return
   }
-  if (section.value === 'immortality' && !id.value) {
+  if ((section.value === 'immortality' || section.value === 'travel') && !id.value) {
     forwarding.value = true
     uni.redirectTo({
-      url: '/pages/immortality/index',
+      url: '/pages/' + section.value + '/index',
       fail() {
         forwarding.value = false
         void refresh()
@@ -170,11 +179,11 @@ const institutionStart = computed(() => {
 function previewPhoto(current:string) { uni.previewImage({current,urls:institutionPhotos.value}) }
 </script>
 <template>
-  <view v-if="!forwarding" class="screen menu-screen" :style="layout">
+  <view v-if="!forwarding" class="screen menu-screen" :class="browse ? 'channel-bg-' + section : ''" :style="layout">
     <BrowseToolbar v-if="browse" v-model="q"
-      :placeholder="section === 'shop' ? '搜索商品或商家' : '搜索名称、机构或地点'" @search="search" />
+      :placeholder="searchPlaceholder" @search="search" />
     <BrowseToolbar v-else :title="names[section]" />
-    <view v-if="browse && categories.length" class="browse-filters">
+    <view v-if="browse && categories.length && !customChannel" class="browse-filters">
       <ChoiceField :model-value="category" :options="categories" appearance="filter" @update:model-value="chooseCategory" />
       <BrowseLocation @change="refresh" />
     </view>
@@ -200,10 +209,19 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
       </template>
       <ShopShelf v-else-if="section === 'shop'" :listings="items" :query="query" filter
         :loading="loading" :error="error" @location-change="refresh" @retry="refresh" />
+      <TravelChannel
+        v-else-if="section === 'travel'"
+        :items="items"
+        :category="category"
+        :loading="loading"
+        :error="error"
+        @update:category="chooseCategory"
+        @location-change="refresh"
+      />
       <view v-else-if="!loading && !error && items.length" class="browse-grid">
         <DirectoryListing v-for="entry in items" :key="entry.id" :listing="entry" />
       </view>
-      <view v-if="section !== 'shop' && !loading && !error && !items.length && !events.length && !courses.length" class="card empty-card">
+      <view v-if="section !== 'shop' && !customChannel && !loading && !error && !items.length && !events.length && !courses.length" class="card empty-card">
         当前分类暂无已发布的项目
       </view>
     </template>
@@ -218,7 +236,12 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
         <text v-if="event" class="line">
           {{ event.city }} · {{ event.venue }} · {{ date(event.startsAt) }}
         </text>
-        <text v-if="item?.venue" class="line">{{ item.venue }}</text>
+        <template v-if="freightRoute">
+          <text class="line">出发城市　{{ freightRoute.from }}</text>
+          <text class="line">到达城市　{{ freightRoute.to }}</text>
+          <text class="sub">{{ freightRoute.mode }}</text>
+        </template>
+        <text v-else-if="item?.venue" class="line">{{ item.venue }}</text>
         <text v-if="institutionStart" class="sub">开始时间 {{ institutionStart }}（北京时间）</text>
         <image v-for="url in institutionPhotos" :key="url" class="institution-photo" :src="url" mode="widthFix" @tap="previewPhoto(url)" />
         <text class="body">{{ event?.rules || item?.description }}</text>
@@ -261,6 +284,7 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
   </view>
 </template>
 <style scoped>
+.channel-bg-travel { background: linear-gradient(180deg, #ebf4fc 0%, var(--canvas) 220px); }
 .institution-photo { display:block; width:100%; height:auto; margin:8px 0; border-radius:10px; }
 .product-detail-cover { display: block; width: 100%; height: min(83vw,360px); margin: 10px 0; border-radius: 12px; background: var(--canvas); }
 </style>

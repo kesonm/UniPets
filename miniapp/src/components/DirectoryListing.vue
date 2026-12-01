@@ -1,12 +1,15 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { adoptionStatuses } from '../../../shared/institutions.mjs'
 import { areaLabel, businessModules, isBusinessModule, type Listing } from '../../../src/h5/business'
+import { transportRouteFor } from '../../../src/h5/transport-routes'
 import { money } from '../lib/cart'
 import { go, productCover, servicePostImage } from '../lib/client'
 import { institutionImage } from '../lib/institutions'
 import UiIcon from './UiIcon.vue'
 
-defineProps<{ listing: Listing }>()
+const props = defineProps<{ listing: Listing }>()
+const route = computed(() => transportRouteFor(props.listing))
 
 function open(listing: Listing) {
   if (listing.module === 'services' && listing.kind !== 'product' && listing.kind !== 'group') {
@@ -31,6 +34,7 @@ function categoryLabel(listing: Listing) {
     </view>
     <view class="browse-card-copy">
       <text class="browse-card-title">{{ listing.title }}</text>
+      <text v-if="route" class="browse-card-meta">{{ route.from }} → {{ route.to }}</text>
       <text v-if="listing.provider || listing.area || listing.district" class="browse-card-meta">
         {{ [listing.provider, areaLabel(listing.area, listing.district)].filter(Boolean).join(' · ') }}
       </text>

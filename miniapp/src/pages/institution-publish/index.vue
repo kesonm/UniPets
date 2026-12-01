@@ -9,6 +9,7 @@ import {
   type InstitutionApplication,
 } from '../../../../shared/institutions.mjs'
 import { businessModules } from '../../../../src/h5/business'
+import { transportVenue } from '../../../../src/h5/transport-routes'
 import { categories } from '../../../../src/h5/catalog'
 import { api, message, toast, user } from '../../lib/client'
 import { chooseNativeLocation } from '../../lib/district'
@@ -30,6 +31,9 @@ const fixedType = ref<ContentType>()
 const petType = ref('')
 const petName = ref('')
 const city = ref('')
+const originCity = ref('')
+const destinationCity = ref('')
+const routeVenue = computed(() => transportVenue(originCity.value, destinationCity.value))
 const requirements = ref('')
 const petOptions = [{id:'cat',label:'猫'},{id:'dog',label:'狗'},{id:'rabbit',label:'兔'},{id:'other',label:'其他'}]
 const date = ref(''),
@@ -54,7 +58,7 @@ const productCategory = ref('food'),
   stock = ref('')
 let requestKey = ''
 watch(
-  [type, title, description, venue, date, time, price, seats, productCategory, stock, images, point, petType, petName, city, requirements],
+  [type, title, description, venue, originCity, destinationCity, date, time, price, seats, productCategory, stock, images, point, petType, petName, city, requirements],
   () => {
     requestKey = ''
   },
@@ -82,6 +86,7 @@ const { error, loading, refresh } = pageLoad(
     images.value = []
     petName.value = petType.value = city.value = requirements.value = ''
     venue.value = ''
+    originCity.value = destinationCity.value = ''
     point.value = undefined
     price.value = ''
     date.value = ''
@@ -108,6 +113,7 @@ function publish() {
   return run(async () => {
     const amount = price.value.trim(),
       count = seats.value.trim()
+    if (type.value === 'place' && !routeVenue.value) throw new Error('请填写两个不同的城市作为起点和终点')
     if (amount && (!/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) > 100000))
       throw new Error('请输入有效的价格，最多两位小数')
     if (
@@ -140,8 +146,8 @@ function publish() {
         ...(type.value === 'adoption' ? {adoption:{ petName:petName.value, petType:petType.value, city:city.value, requirements:requirements.value }} : {}),
         title: title.value,
         description: description.value,
-        venue: venue.value,
-        location: point.value,
+        venue: type.value === 'place' ? routeVenue.value : venue.value,
+        location: type.value === 'place' ? undefined : point.value,
         startsAt,
         stock: product.value ? Number(stock.value) : enrollment.value && count ? Number(count) : null,
         ...(product.value ? { productCategory: productCategory.value } : {}),
@@ -205,11 +211,20 @@ function publish() {
           <input v-model="title" :always-embed="true" maxlength="120" placeholder="填写内容名称" />
           <text class="label">详情</text>
           <textarea v-model="description" maxlength="5000" placeholder="说明具体内容、适用对象和参与方式" />
-          <text class="label">地点</text>
-          <text v-if="isClinical(application.type)" class="line">{{ application.siteAddress }}</text>
-          <button v-else class="small" @tap="chooseVenue">
-            {{ venue || application.siteAddress || '地图选择地点（选填）' }}
-          </button>
+          <template v-if="type === 'place'">
+            <text class="label">出发城市</text>
+            <input id="route-origin" aria-label="出发城市" v-model="originCity" :always-embed="true" maxlength="32" placeholder="如 南昌市" />
+            <text class="label">到达城市</text>
+            <input id="route-destination" aria-label="到达城市" v-model="destinationCity" :always-embed="true" maxlength="32" placeholder="如 上海市" />
+            <text v-if="originCity.trim() && destinationCity.trim() && !routeVenue" class="error">请分别填写两个不同的城市</text>
+          </template>
+          <template v-else>
+            <text class="label">地点</text>
+            <text v-if="isClinical(application.type)" class="line">{{ application.siteAddress }}</text>
+            <button v-else class="small" @tap="chooseVenue">
+              {{ venue || application.siteAddress || '地图选择地点（选填）' }}
+            </button>
+          </template>
           <template v-if="enrollment">
             <text class="label">开始时间（北京时间）</text>
             <view class="actions">
@@ -250,6 +265,7 @@ function publish() {
               choosing ||
               !title.trim() ||
               !description.trim() ||
+              (type === 'place' && !routeVenue) ||
               (type === 'adoption' && (!petType || !city.trim() || !requirements.trim())) ||
               (enrollment && (!date || !time))
             "

@@ -81,7 +81,7 @@ export const institutionContent = {
   admission: { label: '招生信息', module: 'education', category: 'training', kind: 'article' },
   classNotice: { label: '开班信息', module: 'education', category: 'vocational', kind: 'article' },
   goods: { label: '门店商品', module: 'shop', category: 'food', kind: 'product' },
-  place: { label: '宠物友好地点', module: 'travel', category: 'places', kind: 'article' },
+  place: { label: '宠物专线', module: 'travel', category: 'places', kind: 'article' },
   outing: { label: '带宠出游活动', module: 'travel', category: 'packages', kind: 'enrollment', pet: true },
   guide: { label: '带宠攻略', module: 'travel', category: 'guides', kind: 'article' },
   farewell: { label: '告别仪式', module: 'immortality', category: 'farewell', kind: 'article' },
