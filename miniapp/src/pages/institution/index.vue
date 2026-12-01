@@ -12,6 +12,7 @@ import PublisherOverview from '../../components/PublisherOverview.vue'
 import UiIcon from '../../components/UiIcon.vue'
 
 type Qualification = {
+  id?: string
   type: InstitutionType
   storeId: string | null
   storeName: string | null
@@ -58,6 +59,11 @@ const { loading, error, refresh } = pageLoad(async () => {
     publications(1),
   ])
   if (request !== version) return
+  const grants = result.institution.qualifications
+  if (grants.length === 1 && grants[0].id) {
+    uni.redirectTo({url:'/pages/qualification/index?id='+encodeURIComponent(grants[0].id)})
+    return
+  }
   if (result.institution.homeStoreId) {
     uni.redirectTo({url:'/pages/storefront/index?id='+encodeURIComponent(result.institution.homeStoreId)})
     return

@@ -70,8 +70,8 @@ const { error, loading, refresh } = pageLoad(
   async () => {
     if (!user.value) return
     const { items } = await api<{ items: InstitutionApplication[] }>(institutionsPath + '/workspace')
-    application.value = items.find((a) => a.id === id.value && a.storeId && a.status === 'approved' && a.available)
-    if (!application.value) throw new Error('此项资质暂不可用于发布，请到门店设置查看资质管理')
+    application.value = items.find((a) => a.id === id.value && a.status === 'approved' && a.available)
+    if (!application.value) throw new Error('此项资质暂不可用于发布，请在「我的」查看对应资质')
     if (fixedType.value && !options.value.some(o => o.id === fixedType.value)) throw new Error('当前资质没有这项发布权限')
     if (!options.value.some((o) => o.id === type.value)) type.value = options.value[0]?.id
   },

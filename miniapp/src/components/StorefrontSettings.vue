@@ -6,11 +6,6 @@ import UiIcon from './UiIcon.vue'
 defineProps<{ store: BoundStore; draftCount?: number; jobSummary?: string; editLabel?: string }>()
 defineEmits<{ edit: [] }>()
 
-const tools = [
-  { id: 'business-settings', label: '资质管理', mode: 'apply', icon: 'entry-shop', color: 'gold' },
-  { id: 'publish', label: '发布内容', mode: 'publish', icon: 'plus', color: 'violet' },
-  { id: 'home-profile', label: '主页资料', mode: 'profile', icon: 'account-settings', color: 'mint' },
-]
 </script>
 
 <template>
@@ -21,10 +16,9 @@ const tools = [
         草稿箱<text v-if="draftCount" class="badge">{{ draftCount }}</text><UiIcon name="right" :size="10" />
       </button>
     </view>
-    <button v-for="tool in tools" :key="tool.id" :id="'manage-' + tool.id" class="settings-row"
-      :disabled="tool.mode === 'publish' && !store.enabled" @tap="go('publisher-tools', { storeId: store.id, mode: tool.mode })">
-      <view class="row-icon" :class="tool.color"><UiIcon :name="tool.icon" :size="17" /></view>
-      <text class="row-copy">{{ tool.label }}</text><UiIcon name="right" :size="12" />
+    <button id="manage-home-profile" class="settings-row" @tap="go('publisher-tools', { storeId:store.id, mode:'profile' })">
+      <view class="row-icon mint"><UiIcon name="account-settings" :size="17" /></view>
+      <text class="row-copy">门店主页资料</text><UiIcon name="right" :size="12" />
     </button>
     <button id="manage-edit-store" class="settings-row" @tap="$emit('edit')">
       <view class="row-icon gold"><UiIcon name="account-settings" :size="17" /></view>

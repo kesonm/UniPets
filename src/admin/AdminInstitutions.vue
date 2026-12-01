@@ -135,7 +135,7 @@ onBeforeUnmount(() => {
               <small>{{ item.applicant }}</small>
             </td>
             <td>{{ institutionTypes[item.type] }}</td>
-            <td>{{ item.storeName || '独立入驻' }}</td>
+            <td>{{ item.siteAddress || item.storeName || '未填写' }}</td>
             <td>
               {{
                 new Date(item.submittedAt).toLocaleString('zh-CN', {
@@ -185,7 +185,7 @@ onBeforeUnmount(() => {
           <dt>经办账号</dt>
           <dd>{{ selected.applicant }}</dd>
           <dt>经营地点</dt>
-          <dd>{{ [selected.storeName, selected.siteAddress].filter(Boolean).join(' · ') || '独立入驻' }}</dd>
+          <dd>{{ [selected.storeName, selected.siteAddress].filter(Boolean).join(' · ') || '未填写' }}</dd>
           <dt>对外联系电话</dt>
           <dd>{{ selected.phone }}</dd>
           <dt>证照编号</dt>
@@ -196,6 +196,7 @@ onBeforeUnmount(() => {
           <dd>
             {{
               [
+                ...(selected.type === 'petStore' ? ['门店动态','招聘','宠物创作'] : []),
                 ...(selected.type === 'serviceAgency' ? ['周边服务'] : []),
                 ...institutionPermissions[selected.type].map((id) => institutionContent[id].label),
               ].join('、')

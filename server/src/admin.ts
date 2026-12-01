@@ -8,7 +8,7 @@ import { catalogStore, catalogValues, catalogVisible, createCatalogItem, managed
 import { db, rows, transaction } from './db.js'
 import { HttpError } from './errors.js'
 import { getStoreJobImage, reviewStoreJob, storeJobFields, storeJobsFrom } from './h5-jobs.js'
-import { hasStoreContact, listStoreBindingCodes, refreshStoreBindingCode, storeBindingQr, type StoreContact } from './h5-store-binding.js'
+import { hasStoreContact, type StoreContact } from './h5-store-binding.js'
 import { institutionReviewRouter } from './h5-institutions.js'
 import { getRecommendationLabelSettings, updateRecommendationLabelSettings } from './recommendation-labels.js'
 import { petSchema, updatePetRecord } from './routes.js'
@@ -97,7 +97,6 @@ const storeList: ListQuery = {
   from:'h5_stores', search:'name,address,phone,id', order:'created_at DESC,id DESC',
   states:{enabled:'enabled=TRUE',disabled:'enabled=FALSE',bound:'owner_user_id IS NOT NULL',unbound:'owner_user_id IS NULL'},
 }
-const bindingCodeSlot = z.coerce.number().int().min(1).max(10)
 adminRouter.get('/stores',list(storeList))
 adminRouter.get('/stores/bound',list({...storeList,scope:'owner_user_id IS NOT NULL'}))
 adminRouter.get('/stores/jobs',list({
@@ -111,15 +110,6 @@ adminRouter.patch('/stores/jobs/:id',async (req,res) => {
   const {status} = z.object({status:z.enum(['published','rejected','closed'])}).strict().parse(req.body)
   await reviewStoreJob(uuid.parse(req.params.id),status)
   res.json({ok:true})
-})
-adminRouter.get('/stores/binding-codes', async (_req,res) => {
-  res.json({codes:await listStoreBindingCodes()})
-})
-adminRouter.get('/stores/binding-codes/:slot/qr', async (req,res) => {
-  res.json(await storeBindingQr(bindingCodeSlot.parse(req.params.slot)))
-})
-adminRouter.post('/stores/binding-codes/:slot/refresh', async (req,res) => {
-  res.json(await refreshStoreBindingCode(bindingCodeSlot.parse(req.params.slot),req.body))
 })
 adminRouter.patch('/stores/:id',async (req,res) => {
   const {enabled} = enabledInput.parse(req.body)

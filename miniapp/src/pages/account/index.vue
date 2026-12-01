@@ -3,6 +3,9 @@ import { computed, ref } from 'vue'
 import { onHide, onShareAppMessage } from '@dcloudio/uni-app'
 import type { H5Order, WalletSummary } from '../../../../src/h5/business'
 import type { PersonalContentCounts, PersonalContentTab } from '../../../../src/h5/types'
+import { applicationStatuses, qualifications, qualificationIds, type InstitutionApplication, type QualificationType } from '../../../../shared/institutions.mjs'
+import { currentQualification, qualificationColors } from '../../lib/qualifications'
+import { institutionsPath } from '../../lib/institutions'
 import { api, go, user } from '../../lib/client'
 import { pageLoad } from '../../lib/page'
 import { useTabPage } from '../../lib/tab-page'
@@ -45,7 +48,6 @@ const orderItems = computed(() => {
 })
 
 const functionItems: FunctionItem[] = [
-  { id: 'stores', title: '我的门店', icon: 'entry-services' },
   { id: 'appointments', title: '预约记录', icon: 'account-appointments' },
   { id: 'learning', title: '我的课程', icon: 'account-learning' },
   { id: 'likes', title: '我的点赞' },
@@ -96,8 +98,32 @@ function openOrders() {
   go('orders')
 }
 
-function openStores() {
-  if (requireLogin()) go('stores')
+const applications = ref<InstitutionApplication[]>([])
+const qualificationsLoaded = ref(false)
+const nextQualification = ref<QualificationType>()
+const { error: qualificationError, refresh: refreshQualifications } = pageLoad(async () => {
+  const owner = user.value?.id
+  if (!owner) return
+  const result = await api<{items: InstitutionApplication[]}>(institutionsPath + '/workspace')
+  if (owner === user.value?.id) {
+    applications.value = result.items
+    qualificationsLoaded.value = true
+  }
+}, () => { applications.value = []; qualificationsLoaded.value = false })
+const entries = computed(() => qualificationIds.map(type => {
+  const record = currentQualification(applications.value, type)
+  return { type, ...qualifications[type], ...qualificationColors[type], approved: record?.status === 'approved' && !!record.available,
+    status: !user.value ? '去申请' : !qualificationsLoaded.value ? '' : record ? (record.status === 'approved' && !record.available ? '已暂停' : applicationStatuses[record.status]) : '去申请' }
+}))
+function openQualification(type: QualificationType) {
+  if (!user.value) { nextQualification.value = type; loginDialog.value = true; return }
+  go('qualification', {type})
+}
+function closeLogin() {
+  loginDialog.value = false
+  const type = nextQualification.value
+  nextQualification.value = undefined
+  if (user.value && type) openQualification(type)
 }
 
 function openActivity(panel: 'appointments' | 'learning' | 'assets') {
@@ -105,7 +131,6 @@ function openActivity(panel: 'appointments' | 'learning' | 'assets') {
 }
 
 function openFunction(item: FunctionItem) {
-  if (item.id === 'stores') return openStores()
   if (item.id === 'appointments') return openActivity('appointments')
   if (item.id === 'learning') return openActivity('learning')
   if (item.id === 'likes' || item.id === 'favorites') return openContent(item.id)
@@ -177,6 +202,21 @@ onShareAppMessage(() => ({
         </view>
       </view>
 
+      <view class="account-card qualification-panel">
+        <view class="account-section-head">
+          <text class="account-section-title">我的机构</text>
+          <button v-if="qualificationError" class="text-button" @tap="refreshQualifications">重新加载资质</button>
+        </view>
+        <view class="qualification-grid">
+          <button v-for="entry in entries" :key="entry.type" :id="'account-qualification-' + entry.type"
+            class="qualification-entry" :aria-label="entry.label + '，' + entry.status" @tap="openQualification(entry.type)">
+            <view class="qualification-mark" :style="{backgroundColor:entry.tint}"><UiIcon :name="entry.icon" :size="21" /></view>
+            <text class="qualification-label">{{ entry.label }}</text>
+            <text class="qualification-status" :class="{ certified:entry.approved }">{{ entry.status }}</text>
+          </button>
+        </view>
+      </view>
+
       <view class="account-card account-functions">
         <view class="account-section-head">
           <text class="account-section-title">常用工具</text>
@@ -199,7 +239,7 @@ onShareAppMessage(() => ({
       </view>
     </view>
 
-    <LoginDialog v-if="loginDialog" @close="loginDialog = false" />
+    <LoginDialog v-if="loginDialog" @close="closeLogin" />
     <view v-if="help" class="modal-scrim" @tap="help = false">
       <view class="modal-panel" role="dialog" aria-label="帮助与客服" @tap.stop>
         <view class="spread"><text class="heading">帮助与客服</text><button class="text-button" @tap="help = false">关闭</button></view>
@@ -359,10 +399,15 @@ onShareAppMessage(() => ({
   border-radius: 12px;
   background: #f8efda;
 }
-.tool-stores { background: #e4f1ec; }
 .tool-learning { background: #e9edf6; }
 .tool-favorites { background: #f8ebd9; }
 .tool-likes { background: #fae9ef; }
 .account-tool-heart { color: #a34663; font-size: 23px; line-height: 1; }
 .tool-help { background: #eeedf4; }
+.qualification-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14px 4px; padding: 7px 0 3px; }
+.qualification-entry { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 2px 0; border: 0; border-radius: 9px; background: transparent; line-height: 1.35; }
+.qualification-mark { display: flex; width: 36px; height: 36px; align-items: center; justify-content: center; margin-bottom: 2px; border-radius: 12px; }
+.qualification-label { color: var(--ink); font-size: 13px; font-weight: 650; }
+.qualification-status { min-height: 15px; color: var(--muted); font-size: 11px; font-weight: 400; }
+.qualification-status.certified { color: #37705b; }
 </style>

@@ -35,6 +35,7 @@ export const listingKindNames: Record<ListingKind,string> = {
 
 export interface Listing {
   adoptionStatus?: import('../../shared/institutions.mjs').AdoptionStatus|null
+  qualificationId?: string|null
   institutionId?: string|null
   institutionContent?: import('../../shared/institutions.mjs').ContentType|null
   institutionPhone?: string|null

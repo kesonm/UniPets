@@ -48,7 +48,7 @@ async function loadJobs(next: number) {
 
 const {loading,error,refresh} = pageLoad(async () => {
   if (!user.value) return
-  if (!storeId.value) throw new Error('请从我的门店打开招聘管理')
+  if (!storeId.value) throw new Error('请从「我的 → 宠物门店」打开招聘管理')
   await loadJobs(1)
 }, () => {
   revision++

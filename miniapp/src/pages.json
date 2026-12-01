@@ -53,9 +53,13 @@
     {
       "path": "pages/stores/index",
       "style": {
-        "navigationBarTitleText": "我的门店",
+        "navigationBarTitleText": "发布服务帖",
         "navigationBarBackgroundColor": "#f5f4f1"
       }
+    },
+    {
+      "path": "pages/qualification/index",
+      "style": { "navigationBarTitleText": "机构资质", "navigationBarBackgroundColor": "#f5f4f1" }
     },
     {
       "path": "pages/publisher-tools/index",

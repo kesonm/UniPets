@@ -341,9 +341,11 @@ test(
         storeId: otherSite,
         type: 'petStore',
       })
-      assert.equal(another.status, 201)
-      const anotherOrg = (await request(root + '/workspace', owner.cookie)).data.items.find(
-        (a: any) => a.id === another.data.id
+      assert.equal(another.status, 409)
+      const foreignApplication = await request(root + '/applications', other.cookie, {...form,storeId:foreign,type:'petStore'})
+      assert.equal(foreignApplication.status,201)
+      const anotherOrg = (await request(root + '/workspace', other.cookie)).data.items.find(
+        (a: any) => a.id === foreignApplication.data.id
       ).institutionId
       assert.notEqual(anotherOrg, org)
       assert.equal(
@@ -351,7 +353,7 @@ test(
           await request(
             profilePath,
             owner.cookie,
-            { bio: '跨主体', sections: [{ id: another.data.id, text: '不能修改' }] },
+            { bio: '跨主体', sections: [{ id: foreignApplication.data.id, text: '不能修改' }] },
             'PUT'
           )
         ).status,

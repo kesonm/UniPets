@@ -3,7 +3,7 @@ import { Router, type Request, type Response } from 'express'
 import type { RowDataPacket } from 'mysql2/promise'
 import { z } from 'zod'
 import { institutionContent, type ContentType } from '../../shared/institutions.mjs'
-import { applicationFrom, approvedApplication, catalogInstitutionId } from './institution-access.js'
+import { applicationFrom, approvedApplication, catalogInstitutionId, catalogQualificationId } from './institution-access.js'
 import { requireAuth } from './auth.js'
 import { catalogArea, catalogKinds, catalogModules, catalogProductHasCover, catalogProvider, catalogStore, catalogVenue, catalogVisible, h5Area } from './catalog.js'
 import { rows, transaction } from './db.js'
@@ -41,7 +41,7 @@ interface CatalogItem {
 }
 const listingDistrict = 'COALESCE(IF(i.institution_application_id IS NULL,NULL,i.area),store.district_code)'
 const fields = `i.id,store.id AS storeId,i.module,i.category,i.kind,i.title,${catalogProvider} AS provider,i.description,
-  (${catalogInstitutionId}) AS institutionId,i.institution_content AS institutionContent,
+  (${catalogInstitutionId}) AS institutionId,(${catalogQualificationId}) AS qualificationId,i.institution_content AS institutionContent,
   CASE WHEN i.institution_content='adoption' THEN COALESCE((SELECT ac.status FROM h5_adoption_cases ac WHERE ac.item_id=i.id),'open') END AS adoptionStatus,
   (SELECT a.phone FROM h5_institution_applications a WHERE a.id=i.institution_application_id) AS institutionPhone,
   IF(i.institution_application_id IS NULL,0,(SELECT COUNT(*) FROM h5_institution_content_images photo WHERE photo.item_id=i.id)) AS institutionImageCount,

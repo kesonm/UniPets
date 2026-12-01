@@ -5,19 +5,22 @@ import { HttpError } from './errors.js'
 export const applicationFrom = `FROM h5_institution_applications a
   JOIN h5_institutions org ON org.id=a.institution_id LEFT JOIN h5_stores site ON site.id=a.store_id`
 
-export const usableSite = `(a.store_id IS NOT NULL AND site.enabled=TRUE AND site.owner_user_id=org.owner_user_id
-  AND (a.type NOT IN ('petHospital','petClinic') OR (site.address=a.site_address AND site.latitude<=>a.site_latitude AND site.longitude<=>a.site_longitude)))`
+export const usableSite = `((a.store_id IS NULL AND org.site_key IS NULL AND org.account_type=a.type)
+  OR (a.store_id IS NOT NULL AND site.enabled=TRUE AND site.owner_user_id=org.owner_user_id
+  AND (a.type NOT IN ('petHospital','petClinic') OR (site.address=a.site_address AND site.latitude<=>a.site_latitude AND site.longitude<=>a.site_longitude))))`
 export const approvedApplication = `a.status='approved' AND ${usableSite}`
 export const institutionItemVisible = `(i.institution_application_id IS NULL OR EXISTS
   (SELECT 1 ${applicationFrom} WHERE a.id=i.institution_application_id AND ${approvedApplication}))`
-export const catalogInstitutionId = `CASE
-  WHEN i.institution_application_id IS NOT NULL THEN
-    (SELECT a.institution_id FROM h5_institution_applications a WHERE a.id=i.institution_application_id)
-  WHEN i.store_id IS NOT NULL AND (i.kind='product' OR i.module='services') THEN
-    (SELECT a.institution_id ${applicationFrom} WHERE a.store_id=i.store_id
-      AND a.type=IF(i.kind='product','petStore','serviceAgency') AND ${approvedApplication}
-      ORDER BY a.id LIMIT 1)
-  END`
+function catalogGrantField(field: 'id' | 'institution_id') {
+  return `CASE WHEN i.institution_application_id IS NOT NULL THEN
+    ${field === 'id' ? 'i.institution_application_id' : '(SELECT a.institution_id FROM h5_institution_applications a WHERE a.id=i.institution_application_id)'}
+    WHEN i.store_id IS NOT NULL AND (i.kind='product' OR i.module='services') THEN
+      (SELECT a.${field} ${applicationFrom} WHERE a.store_id=i.store_id
+        AND a.type=IF(i.kind='product','petStore','serviceAgency') AND ${approvedApplication}
+        ORDER BY a.id LIMIT 1) END`
+}
+export const catalogInstitutionId = catalogGrantField('institution_id')
+export const catalogQualificationId = catalogGrantField('id')
 
 // Lock the grant until the publication commits, including when another request withdraws it.
 export async function storeGrant(

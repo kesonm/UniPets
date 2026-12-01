@@ -7,7 +7,6 @@ import type { User } from '../lib/types'
 import AdminEditor from './AdminEditor.vue'
 import AdminRecommendationLabels from './AdminRecommendationLabels.vue'
 import AdminServiceCategories from './AdminServiceCategories.vue'
-import AdminStoreCodes from './AdminStoreCodes.vue'
 import AdminStoreJobs from './AdminStoreJobs.vue'
 import AdminInstitutions from './AdminInstitutions.vue'
 import { canReview, detailTitle, recordAction, sections, tableCells, type AdminRecord } from './admin'
@@ -36,14 +35,14 @@ const working = ref('')
 const drawer = ref<{record?:AdminRecord}|null>(null)
 const categoryManager = ref(false)
 const isStores = computed(() => active.value.id === 'stores')
-const storeTab = ref<'stores'|'jobs'|'institutions'>('stores')
+const storeTab = ref<'stores'|'jobs'|'institutions'>('institutions')
 const isStoreJobs = computed(() => isStores.value && storeTab.value === 'jobs')
 const postTab = ref<'posts'|'labels'>('posts')
 const isRecommendationLabels = computed(() => active.value.id === 'posts' && postTab.value === 'labels')
-const listTitle = computed(() => isStores.value ? '已绑定门店' : active.value.title+'列表')
+const listTitle = computed(() => isStores.value ? '经营网点' : active.value.title+'列表')
 const emptyText = computed(() => {
-  if (keyword.value || state.value) return isStores.value ? '没有符合条件的已绑定门店' : '没有符合条件的记录'
-  return isStores.value ? '暂无已绑定门店' : '暂无记录'
+  if (keyword.value || state.value) return isStores.value ? '没有符合条件的经营网点' : '没有符合条件的记录'
+  return isStores.value ? '暂无经营网点' : '暂无记录'
 })
 const rows = computed(() => records.value.map(record => ({record,cells:tableCells(record),action:recordAction(record)})))
 const createLabel = computed(() => 'create' in active.value ? active.value.create : '')
@@ -105,7 +104,7 @@ function navigate() {
 watch(active,() => {
   drawer.value = null
   categoryManager.value = false
-  storeTab.value = 'stores'
+  storeTab.value = 'institutions'
   postTab.value = 'posts'
   records.value = []
   search.value = ''
@@ -256,9 +255,9 @@ onBeforeUnmount(() => {
         </header>
         <div v-if="isStores" class="admin-section-tabs" role="group" aria-label="门店管理栏目">
           <button class="admin-button" :class="{'admin-primary':storeTab==='stores'}" type="button" :aria-pressed="storeTab==='stores'"
-            @click="storeTab='stores'; load()">已绑定门店</button>
+            @click="storeTab='stores'; load()">经营网点</button>
           <button class="admin-button" :class="{'admin-primary':storeTab==='institutions'}" type="button" :aria-pressed="storeTab==='institutions'"
-            @click="storeTab='institutions'">入驻审核</button>
+            @click="storeTab='institutions'">资质审核</button>
           <button class="admin-button" :class="{'admin-primary':isStoreJobs}" type="button" :aria-pressed="isStoreJobs"
             @click="storeTab='jobs'">招聘岗位</button>
         </div>
@@ -321,7 +320,7 @@ onBeforeUnmount(() => {
             <div v-else-if="!rows.length" class="admin-empty">
               <span class="admin-empty-icon"><el-icon><component :is="isStores ? Shop : Document" /></el-icon></span>
               <p>{{ emptyText }}</p>
-              <small v-if="isStores && !keyword && !state">商户绑定后，门店资料会出现在这里。</small>
+              <small v-if="isStores && !keyword && !state">宠物门店和服务机构通过审核后，经营网点会显示在这里。</small>
             </div>
             <footer v-if="!isStores || rows.length" class="admin-pagination">
               <span>本页 {{ rows.length }} {{ isStores ? '家' : '条' }}</span>
@@ -332,7 +331,6 @@ onBeforeUnmount(() => {
               </div>
             </footer>
           </section>
-          <AdminStoreCodes v-if="isStores" @updated="load" />
         </div>
       </main>
     </div>

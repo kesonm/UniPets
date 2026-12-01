@@ -129,7 +129,7 @@ h5JobsRouter.post(merchant, requireAuth, async (req,res) => {
   const id = randomUUID()
   const images = await Promise.all(job.images.map(readPostImage))
   await transaction(async conn => {
-    await storeGrant(conn, storeId, req.user.id)
+    await storeGrant(conn, storeId, req.user.id, 'petStore')
     const [created] = await conn.execute<ResultSetHeader>(`INSERT INTO h5_store_jobs
       (id,store_id,title,category,custom_category,employment_type,salary,description,internal_demo)
       SELECT ?,id,?,?,?,?,?,?,? FROM h5_stores WHERE id=? AND owner_user_id=? AND enabled=TRUE`,

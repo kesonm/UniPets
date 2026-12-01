@@ -8,7 +8,10 @@ import {
   type InstitutionApplication,
   type QualificationType,
 } from '../../../shared/institutions.mjs'
-import type { BoundStore } from '../../../src/h5/types'
+import { serviceRegions } from '../../../shared/h5-service-regions.mjs'
+import { chooseNativeLocation } from '../lib/district'
+import ChoiceField from './ChoiceField.vue'
+import type { BoundStore, District } from '../../../src/h5/types'
 import { api, user } from '../lib/client'
 import { institutionsPath } from '../lib/institutions'
 import { submitAction } from '../lib/page'
@@ -18,7 +21,7 @@ import PostPhotoPicker from './PostPhotoPicker.vue'
 const props = defineProps<{
   initial?: InstitutionApplication
   selectedType: QualificationType
-  store: BoundStore
+  store?: Pick<BoundStore,'name'|'phone'|'address'>
 }>()
 const emit = defineEmits<{ cancel: []; submitted: [id: string] }>()
 
@@ -29,10 +32,41 @@ const steps = [
 ]
 const step = ref(0)
 const attempted = ref(false)
-const name = ref(props.initial?.name || props.store.name)
-const phone = ref(props.initial?.phone || props.store.phone || '')
+const name = ref(props.initial?.name || props.store?.name || '')
+const phone = ref(props.initial?.phone || props.store?.phone || '')
 const reference = ref(props.initial?.reference || '')
 const notes = ref(props.initial?.notes || '')
+const address = ref(props.store?.address || props.initial?.siteAddress || '')
+const point = ref<{latitude: number; longitude: number}>()
+const city = ref(''), province = ref(''), manualCity = ref(false)
+const provinces = [...serviceRegions]
+const cities = computed(() => provinces.find(p => p.id === province.value)?.cities || [])
+const commercial = computed(() => props.selectedType === 'petStore' || props.selectedType === 'serviceAgency')
+const locationRequired = computed(() => qualifications[props.selectedType].site && !props.store)
+const locationError = computed(() => locationRequired.value && (!point.value || !address.value.trim()) ? '请选择地图位置并填写详细地址'
+  : commercial.value && !props.store && !city.value ? '请选择经营城市' : '')
+const {run: runMap, busy: locating, error: mapError} = submitAction()
+function selectProvince(value: string) {
+  province.value = value
+  city.value = cities.value.length > 1 ? '' : cities.value[0]?.id || value
+}
+function chooseAddress() {
+  return runMap(async () => {
+    const chosen = await chooseNativeLocation(point.value, () => mounted)
+    if (!mounted || !chosen) return
+    const position = {latitude:chosen.latitude,longitude:chosen.longitude}
+    point.value = position
+    address.value = (chosen.address || chosen.name || '').slice(0,160)
+    city.value = province.value = ''
+    if (!commercial.value) return
+    manualCity.value = true
+    const region = await api<{district:District|null}>('/h5/catalog/stores/location','POST',position)
+    if (mounted && region.district?.serviceCityCode) {
+      city.value = region.district.serviceCityCode
+      manualCity.value = false
+    }
+  })
+}
 const proofs = ref<string[]>([])
 const choosingPhoto = ref(false)
 const { busy, error, run } = submitAction()
@@ -50,13 +84,13 @@ const referenceError = computed(() =>
 )
 const proofError = computed(() => (proofs.value.length ? '' : '请至少添加 1 张证明图片'))
 const stepErrors = computed(() => [
-  nameError.value || phoneError.value,
+  nameError.value || phoneError.value || locationError.value,
   referenceError.value || proofError.value,
 ])
 const isReview = computed(() => step.value === steps.length - 1)
-const nextDisabled = computed(() => busy.value || choosingPhoto.value)
+const nextDisabled = computed(() => busy.value || choosingPhoto.value || locating.value)
 function moveTo(index: number) {
-  if (busy.value || choosingPhoto.value) return
+  if (busy.value || choosingPhoto.value || locating.value) return
   step.value = index
   attempted.value = false
   error.value = ''
@@ -68,7 +102,7 @@ function previous() {
   else emit('cancel')
 }
 function next() {
-  if (busy.value || choosingPhoto.value) return
+  if (busy.value || choosingPhoto.value || locating.value) return
   const invalid = stepErrors.value.findIndex((message, index) => index <= step.value && !!message)
   if (invalid >= 0) {
     if (invalid !== step.value) moveTo(invalid)
@@ -85,11 +119,12 @@ function next() {
     const images = await Promise.all(proofs.value.map((path) => readPhoto(path, postPhotoLimitMb)))
     if (!mounted || user.value?.id !== owner) return
     const result = await api<{ id: string }>(
-      institutionsPath + '/applications',
+      institutionsPath + '/qualifications/' + props.selectedType + '/applications',
       'POST',
       {
-        type: props.selectedType,
-        storeId: props.store.id,
+        address: address.value.trim(),
+        ...(point.value ? {location:point.value} : {}),
+        ...(city.value ? {cityCode:city.value} : {}),
         name: name.value.trim(),
         phone: phone.value.trim(),
         reference: reference.value.trim(),
@@ -122,7 +157,7 @@ function preview(path: string) {
 
     <view class="step-body">
       <text class="step-title">{{ steps[step].title }}</text>
-      <text v-if="step === 0" class="step-hint">{{ institutionTypes[selectedType] }} · {{ store.name }}</text>
+      <text v-if="step === 0" class="step-hint">{{ institutionTypes[selectedType] }}</text>
 
       <template v-if="step === 0">
         <view class="form-field">
@@ -154,6 +189,21 @@ function preview(path: string) {
           <text v-if="attempted && phoneError" class="field-error">{{ phoneError }}</text>
           <text class="field-help">用于这项资质的公开业务咨询。</text>
         </view>
+        <view class="form-field">
+          <text class="field-label">经营或服务地点<text v-if="!qualifications[selectedType].site" class="optional">选填</text></text>
+          <text v-if="store" class="field-help">{{ store.address }}</text>
+          <template v-else>
+            <button id="qualification-location" class="inline-action" :disabled="locating" @tap="chooseAddress">
+              {{ locating ? '正在定位…' : point ? '重新定位' : '从微信地图选择位置' }}
+            </button>
+            <input v-if="point" v-model="address" class="line-input" :always-embed="true" maxlength="160" aria-label="详细地址" placeholder="街道、楼栋、门牌号" />
+            <view v-if="manualCity" class="city-options">
+              <ChoiceField :model-value="province" :options="provinces" placeholder="选择省份" @update:model-value="selectProvince" />
+              <ChoiceField v-if="cities.length > 1" v-model="city" :options="[...cities]" placeholder="选择城市" />
+            </view>
+          </template>
+          <text v-if="mapError || (attempted && locationError)" class="field-error">{{ mapError || locationError }}</text>
+        </view>
       </template>
 
       <template v-else-if="step === 1">
@@ -180,7 +230,7 @@ function preview(path: string) {
           <text class="field-help">
             {{
               isClinical(selectedType)
-                ? '请上传与所选门店地址一致的动物诊疗许可证。'
+                ? '请上传与申报地址一致的动物诊疗许可证。'
                 : selectedType === 'charity'
                   ? '请上传慈善组织登记材料。'
                   : '可上传登记证照、团队合作证明或经办授权。'
@@ -215,11 +265,9 @@ function preview(path: string) {
             <text>资质类型</text>
             <text class="review-value">{{ institutionTypes[selectedType] }}</text>
           </view>
-          <view class="review-row">
-            <text>所属门店</text>
-            <text class="review-value">{{ store.name }}</text>
+          <view v-if="address" class="review-row">
+            <text>经营或服务地点</text><text class="review-value">{{ address }}</text>
           </view>
-          <text v-if="store.address" class="review-address">{{ store.address }}</text>
           <view class="review-row">
             <text>联系电话</text>
             <text class="review-value">{{ phone }}</text>
@@ -371,6 +419,7 @@ function preview(path: string) {
   border-radius: 8px;
   background: #fff;
 }
+.city-options { display: flex; gap: 8px; margin-top: 10px; }
 .name-options {
   display: flex;
   align-items: center;

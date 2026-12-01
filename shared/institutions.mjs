@@ -32,28 +32,28 @@ export const qualifications = {
     icon: 'entry-friends',
     section: '领养条件与救助地区',
     reference: '登记或合作机构编号',
-    site: true,
+    site: false,
   },
   charity: {
     label: '慈善组织',
     icon: 'entry-charity',
     section: '公益项目与参与方式',
     reference: '慈善组织登记编号',
-    site: true,
+    site: false,
   },
   petSchool: {
     label: '宠物学校',
     icon: 'entry-education',
     section: '招生对象、训练课程与校区',
     reference: '登记或办学证照编号',
-    site: true,
+    site: false,
   },
   training: {
     label: '培训机构',
     icon: 'entry-education',
     section: '讲师、班期与报名方式',
     reference: '登记或培训证明编号',
-    site: true,
+    site: false,
   },
 }
 export const qualificationIds = Object.keys(qualifications)

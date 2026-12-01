@@ -18,6 +18,7 @@ import { coordinatesInput, districtForPoint } from './districts.js'
 import { HttpError } from './errors.js'
 import { applicationFrom, approvedApplication, usableSite } from './institution-access.js'
 import { ownedSite, resolveSubject } from './publisher-subject.js'
+import { accountQualifications, lockQualificationOwner, prepareCommercialSite } from './account-qualifications.js'
 import { publisherProfiles } from './publisher-profiles.js'
 import { mapPointToWgs84 } from './map-coordinates.js'
 import { postImagePosition, postImagesInput, readPostImage } from './post-images.js'
@@ -42,6 +43,7 @@ const appFields = `a.id, org.id AS institutionId, COALESCE(a.registered_name,org
   (SELECT COUNT(*) FROM h5_institution_proofs proof WHERE proof.application_id=a.id) AS proofCount`
 
 institutionsRouter.use('/subjects', publisherProfiles)
+institutionsRouter.use('/qualifications', accountQualifications)
 institutionsRouter.use('/items/:id/adoption', adoptionsRouter)
 institutionsRouter.get(['/mine', '/workspace'], requireAuth, async (req, res) => {
   res.json({
@@ -59,8 +61,8 @@ institutionsRouter.post('/applications', requireAuth, async (req, res) => {
       type: typeInput,
       institutionId: uuid.optional(),
       storeId: z.string({
-        required_error: '请先绑定门店，再申请资质',
-        invalid_type_error: '请先绑定门店，再申请资质',
+        required_error: '请在「我的」选择资质类型',
+        invalid_type_error: '请在「我的」选择资质类型',
       }).uuid('请选择已绑定的门店'),
       phone: z.string().trim().max(40).refine(servicePhone, '请填写机构联系电话'),
       reference: z.string().trim().max(120),
@@ -76,7 +78,14 @@ institutionsRouter.post('/applications', requireAuth, async (req, res) => {
   const id = randomUUID()
   try {
     await transaction(async (conn) => {
+      await lockQualificationOwner(conn, req.user.id)
+      const [[direct]] = await conn.execute<RowDataPacket[]>(
+        `SELECT a.id ${applicationFrom} WHERE org.owner_user_id=? AND a.type=?
+         AND a.status IN ('pending','approved') LIMIT 1 FOR UPDATE`, [req.user.id,input.type])
+      if (direct) throw new HttpError(409,'这项资质已申请，请在「我的」查看')
       const site = await ownedSite(conn, req.user.id, input.storeId)
+      const [[assigned]] = await conn.execute<RowDataPacket[]>('SELECT account_type FROM h5_institutions WHERE site_key=? AND owner_user_id=?', [site.id,req.user.id])
+      if (assigned?.account_type && assigned.account_type !== input.type) throw new HttpError(400,'请从「我的」选择对应资质')
       const org = await resolveSubject(conn, req.user.id, site, input.name, input.institutionId)
       await conn.execute(
         `INSERT INTO h5_institution_applications
@@ -156,13 +165,16 @@ institutionReviewRouter.patch('/:id', async (req, res) => {
     .strict()
     .parse(req.body)
   if (status !== 'approved' && !reason) throw new HttpError(400, '请填写原因，便于申请人查看')
-  const [result] = await db.execute<ResultSetHeader>(
-    `UPDATE h5_institution_applications a JOIN h5_institutions org ON org.id=a.institution_id
-    LEFT JOIN h5_stores site ON site.id=a.store_id SET a.status=?,a.reason=?,a.reviewed_by=?,a.reviewed_at=UTC_TIMESTAMP(3)
-    WHERE a.id=? AND a.status=? ${status === 'approved' ? 'AND ' + usableSite : ''}`,
-    [status, reason, req.user.id, uuid.parse(req.params.id), status === 'revoked' ? 'approved' : 'pending']
-  )
-  if (!result.affectedRows) throw new HttpError(409, '申请状态或经营地点已变化，请刷新后核对')
+  const id = uuid.parse(req.params.id)
+  await transaction(async conn => {
+    if (status === 'approved') await prepareCommercialSite(conn, id)
+    const [result] = await conn.execute<ResultSetHeader>(
+      `UPDATE h5_institution_applications a JOIN h5_institutions org ON org.id=a.institution_id
+      LEFT JOIN h5_stores site ON site.id=a.store_id SET a.status=?,a.reason=?,a.reviewed_by=?,a.reviewed_at=UTC_TIMESTAMP(3)
+      WHERE a.id=? AND a.status=? ${status === 'approved' ? 'AND ' + usableSite : ''}`,
+      [status, reason, req.user.id, id, status === 'revoked' ? 'approved' : 'pending'])
+    if (!result.affectedRows) throw new HttpError(409, '申请状态或经营地点已变化，请刷新后核对')
+  })
   res.json({ ok: true })
 })
 
@@ -204,7 +216,8 @@ institutionsRouter.post('/applications/:id/publications', requireAuth, async (re
   const images = await Promise.all(input.images.map(readPostImage))
   const itemId = await transaction(async (conn) => {
     const [[application]] = await conn.execute<RowDataPacket[]>(
-      `SELECT a.type,a.store_id AS storeId,COALESCE(site.name,org.display_name,org.name) AS name ${applicationFrom}
+      `SELECT a.type,a.store_id AS storeId,COALESCE(a.registered_name,site.name,org.name) AS name,
+        a.site_address AS address,a.site_latitude AS latitude,a.site_longitude AS longitude ${applicationFrom}
       WHERE a.id=? AND org.owner_user_id=? AND ${approvedApplication} FOR UPDATE`,
       [applicationId, req.user.id]
     )
@@ -224,8 +237,10 @@ institutionsRouter.post('/applications/:id/publications', requireAuth, async (re
       return previous.id as string
     }
     if (isClinical(application.type) && (input.venue || input.location))
-      throw new HttpError(400, '诊疗项目使用已认证门店的地址')
-    const point = input.location && mapPointToWgs84(input.location)
+      throw new HttpError(400, '诊疗项目使用资质审核通过的地址')
+    const point = input.location ? mapPointToWgs84(input.location)
+      : !application.storeId && application.latitude != null && application.longitude != null
+        ? {latitude:Number(application.latitude),longitude:Number(application.longitude)} : undefined
     const district = point && districtForPoint(point.latitude, point.longitude)
     const id = await createCatalogItem(
       {
@@ -238,7 +253,7 @@ institutionsRouter.post('/applications/:id/publications', requireAuth, async (re
         storeId: application.storeId,
         publisherId: req.user.id,
         area: district?.id ?? null,
-        venue: input.venue || null,
+        venue: input.venue || (!application.storeId ? application.address : null),
         startsAt: input.startsAt,
         closesAt: null,
         stock: input.stock,
@@ -284,7 +299,7 @@ institutionsRouter.get('/items/:id/images/:position', async (req, res) => {
 institutionsRouter.get('/:id', async (req, res) => {
   const id = uuid.parse(req.params.id)
   const qualifications = await rows(
-    `SELECT COALESCE(site.name,org.display_name,org.name) AS name, a.type,a.store_id AS storeId,site.name AS storeName,site.address,a.phone,
+    `SELECT a.id,COALESCE(a.registered_name,site.name,org.display_name,org.name) AS name, a.type,a.store_id AS storeId,site.name AS storeName,COALESCE(a.site_address,site.address) AS address,a.phone,
       a.public_details AS publicDetails,org.bio,org.contact_phone AS contactPhone,org.avatar_version AS avatarVersion
     ${applicationFrom} WHERE org.id=? AND ${approvedApplication} ORDER BY a.submitted_at,a.id`,
     [id]

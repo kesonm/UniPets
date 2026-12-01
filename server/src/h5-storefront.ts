@@ -19,7 +19,7 @@ export async function requirePublishingStore(connection: PoolConnection, storeId
     [storeId,owner],
   )
   if (!store) throw new HttpError(404,'门店不存在或暂不可发布')
-  await storeGrant(connection, storeId, owner)
+  await storeGrant(connection, storeId, owner, 'petStore')
 }
 
 // Older multi-SKU drafts predate qualifications. Attach the current grant before they can go on sale.
