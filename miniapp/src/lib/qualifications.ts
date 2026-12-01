@@ -1,6 +1,5 @@
-import { institutionContent, institutionPermissions, type InstitutionApplication, type QualificationType } from '../../../shared/institutions.mjs'
-import { businessModules } from '../../../src/h5/business'
-import { go, publicImage } from './client'
+import type { InstitutionApplication, QualificationType } from '../../../shared/institutions.mjs'
+import { publicImage } from './client'
 import { institutionsPath } from './institutions'
 import type { ServiceCoordinates } from '../../../shared/h5-discovery.mjs'
 
@@ -39,17 +38,4 @@ export const qualificationColors: Record<QualificationType, { tint: string; ink:
 // The API returns newest first. Prefer a current grant or submission over historical decisions.
 export function currentQualification(items: InstitutionApplication[], type: QualificationType) {
   return items.find(a => a.type === type && (a.status === 'approved' || a.status === 'pending')) ?? items.find(a => a.type === type)
-}
-export function qualificationBoards(type: QualificationType) {
-  const modules = institutionPermissions[type].map(key => institutionContent[key].module)
-  const boards = [...new Set([...(type === 'serviceAgency' ? ['services' as const] : []), ...modules])].map(id => ({
-    id, label: id === 'shop' ? '宠物品牌超市' : businessModules[id].title,
-  }))
-  return type === 'petStore' ? [...boards,
-    {id:'jobs' as const,label:'宠物人才就业'}, {id:'friends' as const,label:'交友'}, {id:'stories' as const,label:'宠物创作'},
-  ] : boards
-}
-export function openQualificationBoard(id: ReturnType<typeof qualificationBoards>[number]['id']) {
-  if (id === 'services' || id === 'immortality' || id === 'jobs' || id === 'friends' || id === 'stories') go(id)
-  else go('directory', {module:id})
 }

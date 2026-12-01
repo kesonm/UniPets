@@ -6,7 +6,7 @@ import { applicationStatuses, institutionContent, institutionPermissions, isQual
 import type { Listing } from '../../../../src/h5/business'
 import { api, confirm, go, message, toast, user } from '../../lib/client'
 import { institutionsPath, type PublisherSubject } from '../../lib/institutions'
-import { currentQualification, qualificationBoards, openQualificationBoard, qualificationColors, qualificationLogo, type QualificationProfile } from '../../lib/qualifications'
+import { currentQualification, qualificationColors, qualificationLogo, type QualificationProfile } from '../../lib/qualifications'
 import { pageLoad, submitAction } from '../../lib/page'
 import UiIcon from '../../components/UiIcon.vue'
 import LoginCard from '../../components/LoginCard.vue'
@@ -27,7 +27,6 @@ const items = ref<Listing[]>([]), more = ref(false), next = ref(2), paging = ref
 const path = institutionsPath + '/qualifications'
 const definition = computed(() => type.value && qualifications[type.value])
 const color = computed(() => type.value && qualificationColors[type.value])
-const boards = computed(() => type.value ? qualificationBoards(type.value) : [])
 const allowed = computed(() => type.value ? [
   ...(type.value === 'serviceAgency' ? ['周边服务'] : []),
   ...institutionPermissions[type.value].map(t => institutionContent[t].label),
@@ -155,12 +154,6 @@ function call(phone:string) { uni.makePhoneCall({phoneNumber:phone}) }
         <view v-else-if="profile.address" class="address"><UiIcon name="location" :size="15" /><text>{{ profile.address }}</text></view>
         <button class="text-button" @tap="call(profile.phone)"><UiIcon name="account-help" :size="15" /> {{ profile.phone }}</button>
       </view>
-      <view class="card">
-        <text class="section-title">对应板块</text>
-        <view class="board-list"><button v-for="board in boards" :key="board.id" class="board" @tap="openQualificationBoard(board.id)">
-          <UiIcon :name="'entry-'+board.id" :size="16" />{{ board.label }}<UiIcon name="right" :size="10" />
-        </button></view>
-      </view>
       <template v-if="!active">
         <view class="card"><text class="section-title">认证后可发布</text><text class="copy">{{ allowed.join('、') }}</text></view>
         <view class="card decision">
@@ -213,12 +206,10 @@ function call(phone:string) { uni.makePhoneCall({phoneNumber:phone}) }
 .map-link { min-height:38px; padding:0; border:0; background:transparent; text-align:left; }
 .identity-name { display:block; font-weight:750; font-size:20px; line-height:1.4; overflow-wrap:anywhere; }
 .status { display:block; font-size:12px; margin-top:4px; }
-.contact,.address,.board,.detail-head,.edit-actions,.manage-link { display:flex; align-items:center; gap:7px; }
+.contact,.address,.detail-head,.edit-actions,.manage-link { display:flex; align-items:center; gap:7px; }
 .contact { flex-wrap:wrap; justify-content:space-between; }
 .address { color:var(--muted); font-size:13px; flex:1 1 140px; }
 .section-title { font-size:15px; font-weight:700; line-height:1.4; }
-.board-list { display:flex; flex-wrap:wrap; gap:7px; margin-top:10px; }
-.board { border:0; border-radius:9px; padding:7px 9px; min-height:36px; background:#f6f5f0; font-size:13px; }
 .copy { display:block; color:var(--muted); line-height:1.65; font-size:14px; margin-top:6px; white-space:pre-wrap; overflow-wrap:anywhere; }
 .detail-head,.manage-link { justify-content:space-between; }
 .tabs { display:flex; align-items:center; gap:12px; margin:12px 2px; }
