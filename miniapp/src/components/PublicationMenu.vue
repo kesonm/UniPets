@@ -2,14 +2,12 @@
 import { computed } from 'vue'
 import { institutionContent, institutionPermissions, type InstitutionApplication } from '../../../shared/institutions.mjs'
 import { go, user } from '../lib/client'
-import type { HomeSection, PublicationAction } from '../lib/qualification-home'
-import pages from '../pages.json'
+import { hasStoreProductEditor, type HomeSection, type PublicationAction } from '../lib/qualification-home'
 import UiIcon from './UiIcon.vue'
 
 const props = defineProps<{ section: HomeSection; grant: InstitutionApplication }>()
 const retailPages = { post: 'feed', job: 'store-jobs', story: 'stories' } as const
 const specialLabels = { goods: '商品', nearby: '周边服务', post: '门店动态', job: '招聘岗位', story: '宠物创作' } as const
-const hasProductEditor = pages.pages.some(p => p.path === 'pages/store-product/index')
 
 function permitted(action: PublicationAction) {
   const grant = props.grant
@@ -26,7 +24,7 @@ function publish(action: PublicationAction) {
   if (!user.value || !permitted(action)) return
   const { storeId, id } = props.grant
   if (storeId && action === 'nearby') go('stores', {storeId})
-  else if (storeId && action === 'goods' && hasProductEditor) go('store-product', {storeId})
+  else if (storeId && action === 'goods' && hasStoreProductEditor) go('store-product', {storeId})
   else if (storeId && (action === 'post' || action === 'job' || action === 'story')) go(retailPages[action], {storeId, mode: 'write'})
   else go('institution-publish', {id, type: action})
 }

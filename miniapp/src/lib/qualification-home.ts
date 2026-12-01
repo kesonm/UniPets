@@ -1,4 +1,8 @@
 import { institutionContent, type ContentType, type QualificationType } from '../../../shared/institutions.mjs'
+import pages from '../pages.json'
+
+export const hasStoreDrafts = pages.pages.some(page => page.path === 'pages/store-drafts/index')
+export const hasStoreProductEditor = pages.pages.some(page => page.path === 'pages/store-product/index')
 
 export type RetailFormat = 'product' | 'post' | 'job' | 'story'
 export type PublicationAction = ContentType | 'nearby' | 'post' | 'job' | 'story'

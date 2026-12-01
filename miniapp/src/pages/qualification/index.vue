@@ -5,7 +5,7 @@ import { applicationStatuses, institutionContent, institutionPermissions, isQual
   type InstitutionApplication, type QualificationType } from '../../../../shared/institutions.mjs'
 import { api, confirm, go, message, toast, user } from '../../lib/client'
 import { institutionsPath } from '../../lib/institutions'
-import { qualificationSections } from '../../lib/qualification-home'
+import { hasStoreDrafts, qualificationSections } from '../../lib/qualification-home'
 import { currentQualification, qualificationColors, qualificationLogo, type QualificationProfile } from '../../lib/qualifications'
 import { pageLoad, submitAction } from '../../lib/page'
 import InstitutionApplicationForm from '../../components/InstitutionApplicationForm.vue'
@@ -29,6 +29,7 @@ const ownerGrant = computed(() => {
   const a = record.value
   return user.value?.id === recordOwner.value && a?.status === 'approved' && a.available && a.id === profile.value?.id ? a : undefined
 })
+const retailStoreId = computed(() => ownerGrant.value?.type === 'petStore' ? ownerGrant.value.storeId : null)
 const sections = computed(() => profile.value ? qualificationSections[profile.value.type].filter(s =>
   !s.retail || s.retail === 'product' || !!profile.value?.storeId) : [])
 const navigation = computed(() => {
@@ -185,8 +186,14 @@ function saveDetails() {
             </button>
             <text v-if="showIntro" class="copy">{{ profile.publicDetails }}</text>
           </view>
-          <view class="module-heading"><text class="section-title">{{ section.label }}</text>
-            <PublicationMenu v-if="ownerGrant" :grant="ownerGrant" :section="section" /></view>
+          <view class="module-heading">
+            <text class="section-title">{{ section.label }}</text>
+            <view v-if="ownerGrant" class="module-actions">
+              <button v-if="section.id === 'job' && retailStoreId" id="qualification-manage-jobs" class="text-button"
+                @tap="go('store-jobs', {storeId: retailStoreId})">岗位管理</button>
+              <PublicationMenu :grant="ownerGrant" :section="section" />
+            </view>
+          </view>
           <QualificationPublications ref="feed" :id="profile.id" :store-id="profile.storeId" :section="section" :revision="feedRevision" />
         </view>
         <view v-if="ownerGrant && (activeTab === 'settings' || editingProfile || editingDetails)" v-show="activeTab === 'settings'" class="settings">
@@ -204,8 +211,9 @@ function saveDetails() {
                 <textarea id="qualification-details" v-model="details" :maxlength="800" :placeholder="definition.section" />
                 <view class="edit-actions"><button class="small" :disabled="busy" @tap="editingDetails=false">取消</button><button class="primary" :disabled="busy" @tap="saveDetails">保存</button></view>
               </view>
-              <button v-if="type==='petStore' && ownerGrant.storeId" class="settings-row" @tap="go('storefront',{id:ownerGrant.storeId,tab:'manage'})">
-                <UiIcon name="entry-shop" :size="18" /><view class="row-copy"><text>门店经营管理</text></view><UiIcon name="right" :size="12" />
+              <button v-if="hasStoreDrafts && retailStoreId" id="qualification-open-drafts" class="settings-row"
+                @tap="go('store-drafts', {storeId: retailStoreId})">
+                <UiIcon name="account-published" :size="18" /><text class="row-copy">草稿箱</text><UiIcon name="right" :size="12" />
               </button>
             </view>
             <button class="withdraw" :disabled="busy" @tap="withdraw">撤回此项认证</button>
@@ -255,6 +263,7 @@ function saveDetails() {
 .copy,.row-hint { display:block; color:var(--muted); }
 .copy { margin-top:6px; font-size:14px; line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; }
 .module-heading { justify-content:space-between; min-height:44px; margin:9px 2px 8px; }
+.module-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:8px; }
 .section-title { font-size:17px; font-weight:700; line-height:1.4; }
 .settings { margin-top:12px; }
 .settings-list { padding:0 14px; border:1px solid var(--border); border-radius:16px; background:var(--paper); }
