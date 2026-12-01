@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { matchingTransportRoutes, transportRouteFor, transportVenue } from '../../src/h5/transport-routes.ts'
+import {
+  findTransportCity, matchingTransportRoutes, searchTransportCities, transportCityGroups, transportRouteFor, transportVenue,
+} from '../../src/h5/transport-routes.ts'
 
 const base = { module: 'travel' as const, category: 'places', title: '宠物托运', venue: '南昌 → 上海 · 空调专车直达' }
 
@@ -33,4 +35,26 @@ test('new freight posts round-trip through the catalog and require two distinct 
   assert.equal(transportVenue('', '成都'), null)
   assert.equal(transportVenue('成都', '成都市'), null)
   assert.equal(transportVenue('广州 → 深圳', '成都'), null)
+})
+
+test('the city picker searches across provinces and returns city-level choices only', () => {
+  assert.deepEqual(searchTransportCities(' 南昌 ').map(city => [city.label, city.province]), [['南昌市', '江西省']])
+  const coastal = searchTransportCities('海').map(city => city.label)
+  assert.ok(coastal.includes('上海市') && coastal.includes('海口市'))
+  assert.equal(searchTransportCities('吉林')[0].label, '吉林市')
+  assert.deepEqual(searchTransportCities('红谷滩区'), [])
+  assert.equal(findTransportCity('江西省'), undefined)
+  assert.equal(findTransportCity('台湾省'), undefined)
+  assert.equal(findTransportCity('臺北')?.provinceId, '710000')
+  assert.equal(findTransportCity('香港')?.id, '810000')
+  assert.ok(transportCityGroups.every(group => group.cities.length > 0))
+})
+
+test('selecting a city matches stored city names without confusing a province with that city', () => {
+  const items = [
+    { ...base, id: 'changchun', venue: '吉林省长春市 → 北京市 · 城际专车' },
+    { ...base, id: 'jilin', venue: '吉林 → 北京 · 城际专车' },
+  ]
+  assert.deepEqual(matchingTransportRoutes(items, '吉林市', '北京市').map(entry => entry.item.id), ['jilin'])
+  assert.deepEqual(matchingTransportRoutes(items, '长春市').map(entry => entry.item.id), ['changchun'])
 })

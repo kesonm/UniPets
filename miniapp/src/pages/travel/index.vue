@@ -2,22 +2,20 @@
 import { computed, ref } from 'vue'
 import { onHide, onShow } from '@dcloudio/uni-app'
 import type { Listing } from '../../../../src/h5/business'
-import { matchingTransportRoutes } from '../../../../src/h5/transport-routes'
+import { matchingTransportRoutes, type RouteEndpoints } from '../../../../src/h5/transport-routes'
 import { go, productCover, servicePostImage } from '../../lib/client'
 import { institutionImage } from '../../lib/institutions'
 import { pageLoad } from '../../lib/page'
 import { useMenuLayout } from '../../lib/tab-page'
 import { travelListings, type TravelCategory } from '../../lib/travel'
+import RouteCityFilter from '../../components/RouteCityFilter.vue'
 
 const layout = useMenuLayout()
 const pageVisible = ref(true)
 const searchOpen = ref(false)
 const input = ref('')
 const query = ref('')
-const fromInput = ref('')
-const toInput = ref('')
-const fromFilter = ref('')
-const toFilter = ref('')
+const routeFilter = ref<RouteEndpoints>({ from: '', to: '' })
 const routeIndex = ref(0)
 const grouped = ref<Record<TravelCategory, Listing[]>>({
   places: [],
@@ -28,10 +26,10 @@ let request = 0
 onShow(() => { pageVisible.value = true })
 onHide(() => { pageVisible.value = false })
 
-const routes = computed(() => matchingTransportRoutes(grouped.value.places, fromFilter.value, toFilter.value))
+const routes = computed(() => matchingTransportRoutes(grouped.value.places, routeFilter.value.from, routeFilter.value.to))
 
 const outings = computed(() => grouped.value.packages)
-const hasRouteFilter = computed(() => Boolean(fromFilter.value.trim() || toFilter.value.trim()))
+const hasRouteFilter = computed(() => Boolean(routeFilter.value.from.trim() || routeFilter.value.to.trim()))
 
 const { error, loading, refresh } = pageLoad(async () => {
   const current = ++request
@@ -68,24 +66,13 @@ function submitSearch() {
   void refresh()
 }
 
-function applyRouteSearch() {
-  fromFilter.value = fromInput.value.trim()
-  toFilter.value = toInput.value.trim()
+function applyRouteSearch(value: RouteEndpoints) {
+  routeFilter.value = value
   routeIndex.value = 0
 }
 
-function swapCities() {
-  const prevFrom = fromInput.value
-  fromInput.value = toInput.value
-  toInput.value = prevFrom
-  if (hasRouteFilter.value || fromInput.value || toInput.value) applyRouteSearch()
-}
-
 function clearRouteFilter() {
-  fromInput.value = ''
-  toInput.value = ''
-  fromFilter.value = ''
-  toFilter.value = ''
+  routeFilter.value = { from: '', to: '' }
   routeIndex.value = 0
 }
 
@@ -97,8 +84,8 @@ function openMore(category: TravelCategory) {
   const args: Record<string, string> = { category }
   if (query.value) args.q = query.value
   if (category === 'places') {
-    if (fromFilter.value) args.from = fromFilter.value
-    if (toFilter.value) args.to = toFilter.value
+    if (routeFilter.value.from) args.from = routeFilter.value.from
+    if (routeFilter.value.to) args.to = routeFilter.value.to
   }
   go('travel-list', args)
 }
@@ -195,45 +182,11 @@ function priceText(cents: number | null) {
 
         <!-- 起点 → 终点 专线查询条 -->
         <view class="route-finder">
-          <view class="route-inputs">
-            <view class="route-field">
-              <text class="route-field-label">出发城市</text>
-              <input
-                id="route-origin" aria-label="出发城市" v-model="fromInput"
-                :always-embed="true"
-                class="route-input"
-                maxlength="32"
-                confirm-type="search"
-                placeholder="如：南昌"
-                placeholder-style="color: #9baaa2;"
-                @confirm="applyRouteSearch"
-              />
-            </view>
-
-            <button class="route-swap" aria-label="交换起点和终点" @tap="swapCities">
-              <text class="route-swap-icon">⇄</text>
-            </button>
-
-            <view class="route-field">
-              <text class="route-field-label">到达城市</text>
-              <input
-                id="route-destination" aria-label="到达城市" v-model="toInput"
-                :always-embed="true"
-                class="route-input"
-                maxlength="32"
-                confirm-type="search"
-                placeholder="如：上海"
-                placeholder-style="color: #9baaa2;"
-                @confirm="applyRouteSearch"
-              />
-            </view>
-
-            <button class="route-query-btn" @tap="applyRouteSearch">查专线</button>
-          </view>
+          <RouteCityFilter :filter="routeFilter" @search="applyRouteSearch" />
 
           <view v-if="hasRouteFilter" class="route-filter-hint">
             <text class="route-filter-text">
-              筛选：{{ fromFilter || '任意出发地' }} → {{ toFilter || '任意目的地' }}（{{ routes.length }} 条专线）
+              筛选：{{ routeFilter.from || '任意出发地' }} → {{ routeFilter.to || '任意目的地' }}（{{ routes.length }} 条专线）
             </text>
             <button class="route-reset-btn" @tap="clearRouteFilter">重置</button>
           </view>
@@ -285,7 +238,7 @@ function priceText(cents: number | null) {
         </view>
         <view v-else class="sec-empty">
           <text class="travel-state-text">
-            {{ hasRouteFilter ? `暂未找到「${fromFilter || '不限'} → ${toFilter || '不限'}」专线` : (query ? '没有符合关键词的专线' : '暂无宠物托运专线') }}
+            {{ hasRouteFilter ? `暂未找到「${routeFilter.from || '不限'} → ${routeFilter.to || '不限'}」专线` : (query ? '没有符合关键词的专线' : '暂无宠物托运专线') }}
           </text>
           <button v-if="hasRouteFilter" class="sec-empty-btn" @tap="clearRouteFilter">重置城市</button>
           <button v-else-if="query" class="sec-empty-btn" @tap="closeSearch">清除关键词</button>
@@ -588,70 +541,6 @@ function priceText(cents: number | null) {
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.92);
   box-shadow: 0 8px 22px -12px rgba(24, 62, 46, 0.16);
-}
-.route-inputs {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.route-field {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-  padding: 5px 9px;
-  border-radius: 11px;
-  background: #f4f8f5;
-}
-.route-field-label {
-  color: #6d8177;
-  font-size: 10px;
-  font-weight: 600;
-}
-.route-input {
-  height: 24px;
-  min-height: 24px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #193026;
-  font-size: 14px;
-  font-weight: 700;
-}
-.route-swap {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  margin: 0;
-  padding: 0;
-  border: 1px solid #d4e4da;
-  border-radius: 50%;
-  background: #eef6f1;
-  color: #207050;
-}
-.route-swap-icon {
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1;
-}
-.route-query-btn {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  height: 44px;
-  margin: 0;
-  padding: 0 13px;
-  border: 0;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #27805d 0%, #1d6549 100%);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 750;
 }
 .route-filter-hint {
   display: flex;
