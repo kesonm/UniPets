@@ -215,9 +215,9 @@ function saveStoreProfile(profile: MerchantStoreProfile) {
   margin: auto;
   padding: 4px 6px env(safe-area-inset-bottom, 0px);
   min-height: calc(62px + env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid #ebe8e1;
+  border-top: 1px solid var(--border);
   background: #fff;
-  box-shadow: 0 -4px 16px rgba(46, 35, 14, 0.05);
+  box-shadow: 0 -4px 16px rgba(38, 51, 36, 0.05);
 }
 .storefront-tab {
   flex: 1;
@@ -231,7 +231,7 @@ function saveStoreProfile(profile: MerchantStoreProfile) {
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: #61594b;
+  color: var(--muted);
   font-size: 11px;
   font-weight: 650;
   line-height: 16px;
@@ -244,10 +244,10 @@ function saveStoreProfile(profile: MerchantStoreProfile) {
   height: 30px;
   border-radius: 14px;
 }
-.storefront-tab.active { color: #2c230c; font-weight: 850; }
-.storefront-tab.active .storefront-tab-icon { background: #ffdf49; }
+.storefront-tab.active { color: var(--ink); font-weight: 850; }
+.storefront-tab.active .storefront-tab-icon { background: var(--accent); }
 .storefront-header { display:flex; align-items:center; gap:10px; padding:5px 0 16px; border-bottom:1px solid var(--border); }
-.storefront-icon { display:grid; place-items:center; flex:none; width:45px; height:45px; border-radius:13px; background:#fff1c6; }
+.storefront-icon { display:grid; place-items:center; flex:none; width:45px; height:45px; border-radius:13px; background:var(--accent-soft); }
 .storefront-name { display:block; overflow-wrap:anywhere; font-size:19px; font-weight:800; }
 .storefront-header .sub { margin-top:4px; overflow-wrap:anywhere; }
 .storefront-contact { flex:none; padding:4px 8px; font-size:12px; }

@@ -129,18 +129,18 @@ function enroll(pet: Pet) {
 }
 .pet-choice > text { width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .pet-ring { padding: 3px; border: 2px solid transparent; border-radius: 18px; }
-.pet-choice.active { color: #41320f; }
-.pet-choice.active .pet-ring { border-color: #ffdc36; background: #fff6cc; }
+.pet-choice.active { color: var(--ink); }
+.pet-choice.active .pet-ring { border-color: var(--accent-strong); background: var(--accent-soft); }
 .identity-create { display: flex; align-items: center; gap: 5px; flex: none; min-height: 36px; white-space: nowrap; }
 .identity-card { padding: 15px 16px 13px; border-radius: 19px; }
-.identity-card.issued { border-color: #ebdfbc; background: linear-gradient(135deg, #fffdf7 55%, #fff3c6); }
+.identity-card.issued { border-color: var(--accent-edge); background: linear-gradient(135deg, var(--accent-wash) 55%, var(--accent-soft)); }
 .identity-header { display: flex; align-items: center; justify-content: space-between; gap: 9px; min-height: 31px; padding-bottom: 9px; }
-.identity-title { display: flex; align-items: center; gap: 6px; color: #584317; font-size: 15px; font-weight: 800; }
+.identity-title { display: flex; align-items: center; gap: 6px; color: var(--accent-ink); font-size: 15px; font-weight: 800; }
 .identity-body { display: flex; align-items: center; gap: 14px; }
 .identity-name { display: block; overflow-wrap: anywhere; font-size: 23px; line-height: 1.2; font-weight: 850; }
 .identity-fields { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; margin-top: 9px; font-size: 12px; }
 .identity-fields text:nth-child(odd) { color: #746654; }
-.identity-footer { display: flex; align-items: center; gap: 9px; margin-top: 13px; padding-top: 5px; border-top: 1px solid #e9ddb9; color: #705c35; font-size: 11px; }
-.identity-number { color: #4a3511; font-size: 13px; font-weight: 750; letter-spacing: .07em; }
+.identity-footer { display: flex; align-items: center; gap: 9px; margin-top: 13px; padding-top: 5px; border-top: 1px solid var(--accent-edge); color: var(--muted); font-size: 11px; }
+.identity-number { color: var(--ink); font-size: 13px; font-weight: 750; letter-spacing: .07em; }
 .identity-footer button { flex: none; margin-left: auto; padding-right: 0; font-size: 12px; }
 </style>

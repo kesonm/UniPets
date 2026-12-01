@@ -124,7 +124,7 @@ watch(
 }
 .type-label {
   justify-self: start;
-  background: #fff2bf;
+  background: var(--accent-soft);
   border-radius: 6px;
   padding: 3px 8px;
   font-size: 12px;

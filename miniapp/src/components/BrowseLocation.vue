@@ -38,5 +38,5 @@ async function choose() {
 </template>
 
 <style scoped>
-.browse-location { color: var(--browse-location-ink, var(--gold-ink)); }
+.browse-location { color: var(--browse-location-ink, var(--accent-ink)); }
 </style>

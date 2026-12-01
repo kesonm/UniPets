@@ -196,7 +196,7 @@ watch([query, kind, () => browseDistrict.value?.id, retry], async ([term, target
 .market-home { max-width: 500px; margin: auto; }
 .market-top {
   padding: var(--tab-start, 8px) 14px 5px;
-  background: #ffe34e;
+  background: var(--accent-header);
 }
 .market-controls {
   display: flex;
@@ -231,8 +231,8 @@ watch([query, kind, () => browseDistrict.value?.id, retry], async ([term, target
   padding: 5px 8px;
   border: 0;
   border-radius: 20px;
-  background: #ffde3f;
-  color: #262422;
+  background: var(--accent-strong);
+  color: var(--paper);
   font-size: 12px;
 }
 .market-location {
@@ -245,8 +245,8 @@ watch([query, kind, () => browseDistrict.value?.id, retry], async ([term, target
   padding: 5px 7px;
   border: 0;
   border-radius: 22px;
-  background: #fff0a0;
-  color: #3f350d;
+  background: var(--accent-wash);
+  color: var(--accent-ink);
   font-size: 12px;
   font-weight: 600;
 }
@@ -257,13 +257,13 @@ watch([query, kind, () => browseDistrict.value?.id, retry], async ([term, target
   .market-search input { font-size: 11px; }
   .market-search button { padding-inline: 6px; }
 }
-.market-entrances-wrap { padding: 8px 14px 0; background: linear-gradient(#ffe34e, #fff2ad 39px, #f5f4f1 115px); }
+.market-entrances-wrap { padding: 8px 14px 0; background: linear-gradient(var(--accent-header), var(--accent-soft) 39px, var(--canvas) 115px); }
 .market-entrances {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px 2px;
   padding: 13px 6px 12px;
-  border: 1px solid #ebe8e1;
+  border: 1px solid var(--border);
   border-radius: 17px;
   background: #fff;
 }
@@ -283,7 +283,7 @@ watch([query, kind, () => browseDistrict.value?.id, retry], async ([term, target
   line-height: 1.5;
 }
 .market-entry-icon { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 14px; }
-.market-entry-icon.gold { background: #ffd85a; }
+.market-entry-icon.gold { background: var(--accent); }
 .market-entry-icon.cyan { background: #d7f1f1; }
 .market-entry-icon.pink { background: #ffe2ed; }
 .market-entry-icon.violet { background: #e9dfff; }
@@ -291,7 +291,7 @@ watch([query, kind, () => browseDistrict.value?.id, retry], async ([term, target
 .market-entry-icon.orange { background: #ffead5; }
 .market-entry-icon.green { background: #dff2df; }
 .market-entry-icon.blue { background: #e1edff; }
-.market-entry-icon.yellow { background: #fff0a8; }
+.market-entry-icon.yellow { background: var(--accent-soft); }
 .market-promo { position: relative; margin: 12px 14px 0; }
 .market-swiper { height: 163px; border-radius: 19px; }
 .market-hero {
@@ -300,15 +300,15 @@ watch([query, kind, () => browseDistrict.value?.id, retry], async ([term, target
   align-items: center;
   height: 100%;
   overflow: hidden;
-  border: 1px solid #f6d56a;
+  border: 1px solid var(--accent-edge);
   border-radius: 19px;
-  background: #ffe79d;
+  background: var(--accent-soft);
 }
 .market-hero-image, .market-hero-shade { position: absolute; inset: 0; width: 100%; height: 100%; }
-.market-hero-shade { background: linear-gradient(90deg, #ffe6a6 0%, #ffe6a6c9 41%, #ffe6a600 64%); }
-.hero-training .market-hero-shade { background: linear-gradient(90deg, #ffedbce8 0%, #ffedbca8 42%, #ffedbc00 66%); }
-.hero-events { color: #fff7e8; }
-.hero-events .market-hero-shade { background: linear-gradient(90deg, #251607ee, #25160761 65%, transparent); }
+.market-hero-shade { background: linear-gradient(90deg, #e6efdb 0%, #e6efdbc9 41%, #e6efdb00 64%); }
+.hero-training .market-hero-shade { background: linear-gradient(90deg, #e6efdbee 0%, #e6efdbb8 42%, #e6efdb00 68%); }
+.hero-events { color: var(--accent-wash); }
+.hero-events .market-hero-shade { background: linear-gradient(90deg, #172718ee, #17271861 65%, transparent); }
 .market-hero-copy { position: relative; max-width: 63%; padding: 11px 0 10px 15px; }
 .market-hero-label, .market-hero-title, .market-hero-line { display: block; }
 .market-hero-label { font-size: 10px; font-weight: 650; letter-spacing: .035em; }
@@ -321,12 +321,12 @@ watch([query, kind, () => browseDistrict.value?.id, retry], async ([term, target
   padding: 5px 11px;
   border: 0;
   border-radius: 999px;
-  background: #32290f;
-  color: #fff2aa;
+  background: var(--accent-ink);
+  color: var(--paper);
   font-size: 11px;
   font-weight: 720;
 }
-.hero-events .market-hero-link { background: #ffe468; color: #302313; }
+.hero-events .market-hero-link { background: var(--accent); color: var(--ink); }
 .market-dots {
   position: absolute;
   right: 9px;

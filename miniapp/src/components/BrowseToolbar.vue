@@ -73,8 +73,8 @@ function back() {
   padding: 3px 8px;
   border: 0;
   border-radius: 18px;
-  background: var(--browse-search-button, var(--yellow));
-  color: var(--browse-search-ink, #33290d);
+  background: var(--browse-search-button, var(--accent-strong));
+  color: var(--browse-search-ink, var(--paper));
   font-size: 12px;
 }
 .browse-title { flex: 1; min-width: 0; padding-right: 3px; text-align: center; font-weight: 650; }

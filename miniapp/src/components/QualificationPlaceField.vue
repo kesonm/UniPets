@@ -67,7 +67,7 @@ async function choose() {
   <text v-if="error" class="error" role="alert">{{ error }}</text>
 </template>
 <style scoped>
-.map-picker { width:100%; min-height:42px; display:flex; align-items:center; gap:7px; border:0; padding:6px 0; background:transparent; color:var(--gold-ink); font-size:14px; text-align:left; }
+.map-picker { width:100%; min-height:42px; display:flex; align-items:center; gap:7px; border:0; padding:6px 0; background:transparent; color:var(--accent-ink); font-size:14px; text-align:left; }
 .map-picker text { flex:1; }
 .address-input { width:100%; height:46px; min-height:46px; padding:0 2px; line-height:22px; border:0; border-bottom:1px solid var(--border); border-radius:0; background:#fff; }
 .saved-address { font-size:13px; color:var(--muted); }

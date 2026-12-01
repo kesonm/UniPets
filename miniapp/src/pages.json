@@ -4,21 +4,21 @@
       "path": "pages/home/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarBackgroundColor": "#f5f4f1"
+        "navigationBarBackgroundColor": "#c2d7a7"
       }
     },
     {
       "path": "pages/pets/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarBackgroundColor": "#f5f4f1"
+        "navigationBarBackgroundColor": "#f6f8f2"
       }
     },
     {
       "path": "pages/friends/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarBackgroundColor": "#f5f4f1",
+        "navigationBarBackgroundColor": "#f6f8f2",
         "enablePullDownRefresh": true,
         "backgroundTextStyle": "dark"
       }
@@ -33,51 +33,51 @@
       "path": "pages/account/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarBackgroundColor": "#f5f4f1"
+        "navigationBarBackgroundColor": "#c2d7a7"
       }
     },
     {
       "path": "pages/profile/index",
       "style": {
         "navigationBarTitleText": "编辑资料",
-        "navigationBarBackgroundColor": "#f5f4f1"
+        "navigationBarBackgroundColor": "#f6f8f2"
       }
     },
     {
       "path": "pages/my-content/index",
       "style": {
         "navigationBarTitleText": "我的发布",
-        "navigationBarBackgroundColor": "#f5f4f1"
+        "navigationBarBackgroundColor": "#f6f8f2"
       }
     },
     {
       "path": "pages/stores/index",
       "style": {
         "navigationBarTitleText": "发布服务帖",
-        "navigationBarBackgroundColor": "#f5f4f1"
+        "navigationBarBackgroundColor": "#f6f8f2"
       }
     },
     {
       "path": "pages/qualification/index",
-      "style": { "navigationBarTitleText": "机构资质", "navigationBarBackgroundColor": "#f5f4f1" }
+      "style": { "navigationBarTitleText": "机构资质", "navigationBarBackgroundColor": "#f6f8f2" }
     },
     {
       "path": "pages/publisher-tools/index",
-      "style": { "navigationBarTitleText": "门店设置", "navigationBarBackgroundColor": "#f5f4f1" }
+      "style": { "navigationBarTitleText": "门店设置", "navigationBarBackgroundColor": "#f6f8f2" }
     },
     {
       "path": "pages/institution-publish/index",
-      "style": { "navigationBarTitleText": "机构发布", "navigationBarBackgroundColor": "#f5f4f1" }
+      "style": { "navigationBarTitleText": "机构发布", "navigationBarBackgroundColor": "#f6f8f2" }
     },
     {
       "path": "pages/institution/index",
-      "style": { "navigationBarTitleText": "机构主页", "navigationBarBackgroundColor": "#f5f4f1" }
+      "style": { "navigationBarTitleText": "机构主页", "navigationBarBackgroundColor": "#f6f8f2" }
     },
     {
       "path": "pages/storefront/index",
       "style": {
         "navigationBarTitleText": "门店主页",
-        "navigationBarBackgroundColor": "#f5f4f1"
+        "navigationBarBackgroundColor": "#f6f8f2"
       }
     },
     {
@@ -124,7 +124,7 @@
       "style": {
         "navigationStyle": "custom",
         "navigationBarTitleText": "宠物周边服务",
-        "navigationBarBackgroundColor": "#f5f4f1"
+        "navigationBarBackgroundColor": "#f6f8f2"
       }
     },
     {
@@ -132,14 +132,14 @@
       "style": {
         "navigationStyle": "custom",
         "navigationBarTitleText": "宠物人才就业",
-        "navigationBarBackgroundColor": "#f5f4f1"
+        "navigationBarBackgroundColor": "#f6f8f2"
       }
     },
     {
       "path": "pages/immortality/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarBackgroundColor": "#f5f4f1"
+        "navigationBarBackgroundColor": "#f6f8f2"
       }
     },
     {
@@ -169,7 +169,7 @@
       "path": "pages/orders/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarBackgroundColor": "#f5f4f1"
+        "navigationBarBackgroundColor": "#f6f8f2"
       }
     },
     {
@@ -187,13 +187,13 @@
   ],
   "globalStyle": {
     "navigationBarTextStyle": "black",
-    "navigationBarBackgroundColor": "#ffe34e",
-    "backgroundColor": "#f5f4f1"
+    "navigationBarBackgroundColor": "#c2d7a7",
+    "backgroundColor": "#f6f8f2"
   },
   "tabBar": {
     "custom": true,
-    "color": "#61594b",
-    "selectedColor": "#2c230c",
+    "color": "#5e695a",
+    "selectedColor": "#354e2c",
     "backgroundColor": "#ffffff",
     "borderStyle": "white",
     "list": [

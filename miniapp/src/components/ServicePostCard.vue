@@ -97,8 +97,8 @@ function preview(current: string) {
   display: block;
   padding: 3px 7px;
   border-radius: 6px;
-  color: #6b4e14;
-  background: #fff3cb;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
   font-size: 11px;
   font-weight: 700;
 }

@@ -51,7 +51,7 @@ function categoryLabel(listing: Listing) {
 .directory-cover-charity { background: #fae8dd; }
 .directory-cover-medical { background: #e5f2e8; }
 .directory-cover-travel { background: #e4eefb; }
-.directory-cover-education { background: #fff3c7; }
+.directory-cover-education { background: var(--accent-soft); }
 .directory-info { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 3px 6px; }
-.directory-price { color: var(--gold-ink); font-size: 12px; font-weight: 700; }
+.directory-price { color: var(--amount-ink); font-size: 12px; font-weight: 700; }
 </style>

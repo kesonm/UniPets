@@ -80,7 +80,7 @@ async function signIn(event: Event) {
 .login-head { position: relative; display: flex; justify-content: center; }
 .login-cancel { position: absolute; top: -2px; right: 0; min-height: 30px; padding: 0; }
 .login-brand { display: flex; flex-direction: column; align-items: center; gap: 7px; }
-.login-mark { width: 48px; height: 48px; border-radius: 13px; box-shadow: 0 5px 14px rgba(167, 120, 3, 0.14); }
+.login-mark { width: 48px; height: 48px; border-radius: 13px; box-shadow: 0 5px 14px rgba(53, 78, 44, 0.14); }
 .login-heading { margin: 0; text-align: center; }
 .login-description { display: block; margin-top: 8px; text-align: center; }
 .login-fields {
@@ -89,9 +89,9 @@ async function signIn(event: Event) {
   width: 50%;
   margin: 14px auto 0;
   overflow: hidden;
-  border: 1px solid #efe6cf;
+  border: 1px solid var(--accent-edge);
   border-radius: 14px;
-  background: #fffdf6;
+  background: var(--accent-wash);
 }
 .login-avatar-picker {
   display: flex;
@@ -102,12 +102,12 @@ async function signIn(event: Event) {
   width: 100%;
   padding: 10px 8px 12px;
   border: 0;
-  border-bottom: 1px solid #efe6cf;
+  border-bottom: 1px solid var(--accent-edge);
   border-radius: 0;
   background: transparent;
   text-align: center;
 }
-.login-field-label { display: block; color: #33290d; font-size: 13px; font-weight: 750; text-align: center; }
+.login-field-label { display: block; color: var(--ink); font-size: 13px; font-weight: 750; text-align: center; }
 .login-avatar-body { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 100%; }
 .login-nickname-field {
   display: flex;

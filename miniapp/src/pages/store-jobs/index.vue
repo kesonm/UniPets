@@ -241,7 +241,7 @@ page { background: #fff; }
 
 .job-form-heading { display: block; margin: 14px 0 3px; font-size: 21px; font-weight: 800; }
 .job-field { padding-top: 11px; border-bottom: 1px solid var(--border); }
-.job-field .label { margin: 0; color: #4d4434; }
+.job-field .label { margin: 0; color: var(--muted); }
 .job-field input, .job-field textarea {
   padding: 0;
   border: 0;
@@ -269,7 +269,7 @@ page { background: #fff; }
   color: var(--muted);
   font-size: 14px;
 }
-.employment-option.selected { border-bottom-color: #e0b420; color: var(--gold-ink); }
+.employment-option.selected { border-bottom-color: var(--accent-strong); color: var(--accent-ink); }
 .category-entry { display: flex; align-items: center; gap: 8px; }
 .category-entry input { flex: 1; min-width: 0; width: 0; }
 .category-entry picker { flex: none; }
@@ -278,7 +278,7 @@ page { background: #fff; }
   align-items: center;
   gap: 4px;
   min-height: 40px;
-  color: var(--gold-ink);
+  color: var(--accent-ink);
   font-size: 12px;
   font-weight: 700;
 }
@@ -291,7 +291,7 @@ page { background: #fff; }
 .recruiting-job .heading { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
 .recruiting-job .sub { margin-top: 5px; }
 .recruiting-status { flex: none; color: var(--muted); font-size: 12px; }
-.recruiting-status.pending { color: var(--gold-ink); }
+.recruiting-status.pending { color: var(--accent-ink); }
 .recruiting-status.published { color: #2d6949; }
 .recruiting-status.rejected { color: #9c473c; }
 .recruiting-job-actions { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 4px; }

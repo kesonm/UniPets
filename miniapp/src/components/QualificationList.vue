@@ -84,7 +84,7 @@ function apply(row: (typeof rows.value)[number]) {
   min-height: 64px;
   padding: 10px 0;
 }
-.qualification-row + .qualification-row { border-top: 1px solid #f0ede6; }
+.qualification-row + .qualification-row { border-top: 1px solid var(--border); }
 .qualification-icon {
   display: flex;
   align-items: center;
@@ -93,7 +93,7 @@ function apply(row: (typeof rows.value)[number]) {
   width: 36px;
   height: 36px;
   border-radius: 11px;
-  background: #fff2d5;
+  background: var(--accent-soft);
 }
 .entry-services, .entry-medical { background: #e5f2ec; }
 .entry-friends, .entry-charity { background: #fae9e5; }
@@ -112,7 +112,7 @@ function apply(row: (typeof rows.value)[number]) {
   border-radius: 18px;
   font-size: 12px;
 }
-.apply-action { background: #fff1b9; color: #694c08; }
+.apply-action { background: var(--accent-soft); color: var(--accent-ink); }
 .withdraw-action { background: transparent; color: var(--muted); font-weight: 500; }
 .qualification-notice { margin: 0 2px 10px; color: var(--muted); font-size: 12px; }
 </style>

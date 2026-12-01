@@ -149,7 +149,7 @@ function contact(phone: string) {
   justify-content: center;
   width: 48px;
   height: 48px;
-  background: #fff1bf;
+  background: var(--accent-soft);
   border-radius: 14px;
 }
 .publication-heading {

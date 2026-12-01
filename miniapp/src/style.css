@@ -1,11 +1,17 @@
 page {
   --paper: #fff;
-  --canvas: #f5f4f1;
-  --ink: #262422;
-  --muted: #66625a;
-  --border: #ebe8e1;
-  --yellow: #ffdc36;
-  --gold-ink: #775412;
+  --canvas: #f6f8f2;
+  --ink: #263324;
+  --muted: #5e695a;
+  --border: #dfe6d9;
+  --accent: #b4cf95;
+  --accent-strong: #49663a;
+  --accent-ink: #354e2c;
+  --accent-edge: #c5d6b5;
+  --accent-soft: #e6efdb;
+  --accent-wash: #f2f6ec;
+  --accent-header: #c2d7a7;
+  --amount-ink: #775412;
   background: var(--canvas);
   color: var(--ink);
   font: 14px/1.45 'DM Sans', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
@@ -35,7 +41,7 @@ page, view, text, input, textarea, picker, button, image, swiper, swiper-item, s
   background: var(--paper);
 }
 .sheet {
-  background: linear-gradient(135deg, #fff0b1, #fff9e5);
+  background: linear-gradient(135deg, var(--accent-soft), var(--accent-wash));
 }
 .title {
   display: block;
@@ -78,10 +84,10 @@ page, view, text, input, textarea, picker, button, image, swiper, swiper-item, s
 button {
   margin: 0;
   padding: 8px 13px;
-  border: 1px solid #e5dbc0;
+  border: 1px solid var(--border);
   border-radius: 10px;
   background: #fff;
-  color: #33290d;
+  color: var(--ink);
   font-size: 13px;
   font-weight: 750;
   line-height: 1.5;
@@ -90,7 +96,8 @@ button::after { border: 0; }
 button.primary {
   min-height: 40px;
   border-color: transparent;
-  background: var(--yellow);
+  background: var(--accent-strong);
+  color: var(--paper);
 }
 button.small {
   min-height: 34px;
@@ -109,14 +116,14 @@ button.text-button {
   border: 0;
   border-radius: 5px;
   background: transparent;
-  color: var(--gold-ink);
+  color: var(--accent-ink);
 }
 .actions { margin-top: 10px; }
 .tile { flex: 1 1 46%; text-align: left; }
 .line {
   display: block;
   padding: 10px 0;
-  border-bottom: 1px solid #f0ede4;
+  border-bottom: 1px solid var(--border);
 }
 .line:last-child { border-bottom: 0; }
 .label {
@@ -130,9 +137,9 @@ input, textarea, .field {
   display: block;
   width: 100%;
   min-height: 39px;
-  border: 1px solid #e7dfcb;
+  border: 1px solid var(--border);
   border-radius: 9px;
-  background: #fffdf7;
+  background: var(--accent-wash);
   color: var(--ink);
   font-size: 14px;
 }
@@ -148,7 +155,7 @@ textarea { height: 98px; }
   width: 57px;
   height: 57px;
   border-radius: 12px;
-  background: #f4dfae;
+  background: var(--accent-soft);
 }
 .photo {
   display: block;
@@ -156,7 +163,7 @@ textarea { height: 98px; }
   height: 183px;
   margin: 7px 0;
   border-radius: 11px;
-  background: #fbf2d7;
+  background: var(--accent-soft);
 }
 .chips {
   display: flex;
@@ -171,9 +178,9 @@ button.chip {
   font-size: 12px;
 }
 button.chip.active {
-  border-color: #f1d577;
-  background: #fff1bf;
-  color: #33290d;
+  border-color: var(--accent-edge);
+  background: var(--accent-soft);
+  color: var(--ink);
 }
 .divider { height: 12px; }
 .empty-card {
@@ -251,7 +258,7 @@ button.chip.active {
   width: 100%;
   height: auto;
   aspect-ratio: 1.28;
-  background: #faf0d7;
+  background: var(--accent-soft);
 }
 .browse-card-title, .browse-card-meta { display: block; }
 .browse-card-title { color: var(--ink); font-size: 14px; font-weight: 700; }

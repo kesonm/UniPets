@@ -402,7 +402,7 @@ function signOut() {
             id="toggle-desk-pet"
             class="desk-pet-native-switch"
             :checked="deskPetEnabled"
-            color="#ffdc36"
+            color="#49663a"
             :disabled="savingDeskPet || busy || signingOut"
             @change="toggleDeskPet"
           />
@@ -652,7 +652,7 @@ function signOut() {
   padding: 0 9px;
   border: 0;
   background: transparent;
-  color: var(--gold-ink);
+  color: var(--accent-ink);
 }
 .profile-actions { display: flex; flex-direction: column; gap: 5px; margin-top: 15px; }
 
@@ -674,9 +674,9 @@ function signOut() {
   gap: 12px;
   margin-top: 11px;
   padding: 11px 12px;
-  border: 1px solid #f2e5bd;
+  border: 1px solid var(--accent-edge);
   border-radius: 15px;
-  background: linear-gradient(135deg, #fffdf6 0%, #fff6d8 100%);
+  background: linear-gradient(135deg, var(--accent-wash) 0%, var(--accent-soft) 100%);
 }
 .desk-pet-stage-wrap {
   position: relative;
@@ -687,7 +687,7 @@ function signOut() {
   width: 102px;
   height: 102px;
   border-radius: 14px;
-  background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.92), rgba(255, 250, 234, 0.55));
+  background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.92), rgba(230, 239, 219, 0.55));
 }
 .desk-pet-stage-shadow {
   position: absolute;
@@ -696,7 +696,7 @@ function signOut() {
   width: 56px;
   height: 10px;
   border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(110, 78, 22, 0.18), rgba(110, 78, 22, 0) 72%);
+  background: radial-gradient(ellipse at center, rgba(38, 51, 36, 0.18), rgba(38, 51, 36, 0) 72%);
   transform: translateX(-50%);
 }
 .desk-pet-info { flex: 1; min-width: 0; }
@@ -713,8 +713,8 @@ function signOut() {
   flex: none;
   padding: 1px 7px;
   border-radius: 999px;
-  background: #ffe36e;
-  color: #5c400b;
+  background: var(--accent-header);
+  color: var(--ink);
   font-size: 10px;
   font-weight: 750;
 }
@@ -729,13 +729,13 @@ function signOut() {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #e2a418;
+  background: var(--accent);
 }
 .desk-pet-status-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #6b5626;
+  color: var(--accent-ink);
   font-size: 12px;
   font-weight: 600;
 }
@@ -749,18 +749,18 @@ function signOut() {
   flex: none;
   min-height: 28px;
   padding: 3px 11px;
-  border: 1px solid #eadbb2;
+  border: 1px solid var(--accent-edge);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.88);
-  color: #5d491c;
+  color: var(--accent-ink);
   font-size: 11px;
   font-weight: 700;
   line-height: 1.4;
 }
 .desk-pet-pill.active {
-  border-color: #f0ca4a;
-  background: #ffdc36;
-  color: #2f2205;
+  border-color: var(--accent-strong);
+  background: var(--accent);
+  color: var(--ink);
 }
 
 .desk-pet-picker-head {
@@ -786,18 +786,18 @@ function signOut() {
   padding: 10px 6px 9px;
   border: 1px solid var(--border);
   border-radius: 13px;
-  background: #fffdf9;
+  background: var(--paper);
   line-height: 1.25;
 }
 .desk-pet-tile.selected {
-  border-color: #f0cb4d;
-  background: #fff8dc;
-  box-shadow: 0 2px 8px rgba(176, 134, 24, 0.08);
+  border-color: var(--accent-strong);
+  background: var(--accent-soft);
+  box-shadow: 0 2px 8px rgba(53, 78, 44, 0.08);
 }
 .desk-pet-tile-add {
   border-style: dashed;
-  border-color: #dfd4b6;
-  background: #fdfbf5;
+  border-color: var(--border);
+  background: var(--accent-wash);
 }
 .desk-pet-tile-custom { position: relative; }
 .desk-pet-delete {
@@ -830,8 +830,8 @@ function signOut() {
   border-radius: 12px;
   background: #fff;
 }
-.desk-pet-tile-avatar.user-pet { background: #f8eed4; }
-.desk-pet-tile-avatar.add-icon { background: #f5efe0; color: var(--gold-ink); }
+.desk-pet-tile-avatar.user-pet { background: var(--accent-soft); }
+.desk-pet-tile-avatar.add-icon { background: var(--accent-soft); color: var(--accent-ink); }
 .desk-pet-tile-img { width: 46px; height: 46px; }
 .desk-pet-tile-name {
   width: 100%;
@@ -846,22 +846,22 @@ function signOut() {
 .desk-pet-tile-pill {
   padding: 2px 7px;
   border-radius: 999px;
-  background: #f2eee4;
+  background: var(--accent-wash);
   color: #6b614d;
   font-size: 10px;
   font-weight: 700;
 }
 .desk-pet-tile-pill.active {
-  background: #ffdc36;
-  color: #3a2805;
+  background: var(--accent);
+  color: var(--ink);
 }
 .desk-pet-tile-pill.ready {
   background: #e9f4e6;
   color: #2f6132;
 }
 .desk-pet-tile-pill.generate {
-  background: #fff1c2;
-  color: #775412;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 .desk-pet-tile-pill.add-tag {
   background: transparent;
@@ -869,7 +869,7 @@ function signOut() {
   font-weight: 600;
 }
 .desk-pet-tile-pill.busy { background: #fff1c2; color: #775412; }
-.desk-pet-tile-pill.muted { background: #f2eee4; color: #8a8171; }
+.desk-pet-tile-pill.muted { background: var(--accent-wash); color: #8a8171; }
 .desk-pet-current { display: block; margin-top: 7px; color: var(--muted); font-size: 11px; }
 
 .desk-pet-picker-panel { max-height: 80vh; overflow-y: auto; }
@@ -902,7 +902,7 @@ function signOut() {
   height: 46px;
   overflow: hidden;
   border-radius: 12px;
-  background: #f8eed4;
+  background: var(--accent-soft);
 }
 .desk-pet-profile-name { display: block; color: var(--ink); font-size: 14px; font-weight: 750; }
 .desk-pet-profile-error { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #a03b2d; }
@@ -933,12 +933,12 @@ function signOut() {
   margin-top: 8px;
   overflow: hidden;
   border-radius: 999px;
-  background: #f0ead9;
+  background: var(--accent-soft);
 }
 .generate-progress-bar > view {
   height: 100%;
   border-radius: 999px;
-  background: #ffcf2e;
+  background: var(--accent);
   transition: width .3s ease;
 }
 .generate-progress-hint { margin-top: 8px; line-height: 1.5; }
@@ -951,18 +951,18 @@ function signOut() {
   gap: 12px;
   margin-top: 12px;
   padding: 10px 12px;
-  border: 1px solid #efe4c4;
+  border: 1px solid var(--accent-edge);
   border-radius: 13px;
-  background: #fffdf6;
+  background: var(--accent-wash);
 }
 .generate-pet-name { display: block; color: var(--ink); font-size: 15px; font-weight: 800; }
-.generate-pet-photo-state { margin-top: 3px; color: var(--gold-ink); }
+.generate-pet-photo-state { margin-top: 3px; color: var(--accent-ink); }
 .generate-pet-steps { margin-top: 11px; display: flex; flex-direction: column; gap: 6px; }
 .generate-step-line { color: var(--ink); font-size: 13px; line-height: 1.5; }
 .generate-step-tip {
   padding: 8px 10px;
   border-radius: 10px;
-  background: #faf6eb;
+  background: var(--accent-wash);
   color: var(--muted);
   font-size: 12px;
   line-height: 1.45;

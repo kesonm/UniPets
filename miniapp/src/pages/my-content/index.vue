@@ -75,6 +75,6 @@ function open(item: PersonalContentItem) {
 .personal-item { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; }
 .personal-copy { flex: 1; min-width: 0; }
 .personal-title { display: block; margin-top: 4px; overflow-wrap: anywhere; font-size: 15px; font-weight: 700; }
-.received-count { flex: none; color: var(--gold-ink); font-size: 12px; }
+.received-count { flex: none; color: var(--accent-ink); font-size: 12px; }
 .personal-more { width: 100%; }
 </style>

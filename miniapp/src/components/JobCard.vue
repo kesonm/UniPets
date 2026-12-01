@@ -22,5 +22,5 @@ defineProps<{job:StoreJob}>()
 <style scoped>
 .job-card { display: block; width: 100%; padding: 0; text-align: left; }
 .job-cover { background: #f0e9fa; }
-.job-salary { color: var(--gold-ink); font-size: 13px; font-weight: 750; }
+.job-salary { color: var(--amount-ink); font-size: 13px; font-weight: 750; }
 </style>

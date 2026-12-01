@@ -311,14 +311,14 @@ function preview(path: string) {
   background: #eceae5;
 }
 .complete .progress-line {
-  background: #edcf61;
+  background: var(--accent);
 }
 .current {
-  color: #583e08;
+  color: var(--ink);
   font-weight: 700;
 }
 .current .progress-line {
-  background: #bc850a;
+  background: var(--accent-ink);
 }
 .step-body {
   padding: 21px 20px calc(100px + env(safe-area-inset-bottom, 0px));
@@ -350,7 +350,7 @@ function preview(path: string) {
   padding: 7px 0;
   border: 0;
   background: transparent;
-  color: var(--gold-ink);
+  color: var(--accent-ink);
   font-size: 13px;
 }
 .form-field {
@@ -387,7 +387,7 @@ function preview(path: string) {
   border-radius: 8px;
   background: #fff;
 }
-.applicant-row { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:15px 0 9px; padding:10px 12px; border-radius:10px; background:#f7f6f1; font-size:13px; }
+.applicant-row { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:15px 0 9px; padding:10px 12px; border-radius:10px; background:var(--accent-wash); font-size:13px; }
 .applicant-row > view { text-align:right; }
 .applicant-id { display:block; color:var(--muted); font-size:11px; }
 .name-options {
@@ -406,8 +406,8 @@ function preview(path: string) {
   padding: 3px 8px;
   border: 0;
   border-radius: 6px;
-  background: #f7f5ee;
-  color: var(--gold-ink);
+  background: var(--accent-wash);
+  color: var(--accent-ink);
   font-size: 12px;
 }
 .field-error {
@@ -505,13 +505,13 @@ function preview(path: string) {
 }
 .back-button {
   min-width: 78px;
-  background: #f4f2ed;
+  background: var(--accent-wash);
   color: #504c44;
 }
 .next-button {
   flex: 1;
-  background: var(--yellow);
-  color: #33290d;
+  background: var(--accent);
+  color: var(--ink);
 }
 .next-button.unavailable {
   opacity: 1;

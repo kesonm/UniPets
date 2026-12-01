@@ -256,7 +256,7 @@ function saveDetails() {
 .address text { min-width:0; overflow-wrap:anywhere; }
 .map-link,.phone,.intro-toggle,.settings-row,.withdraw,.home-tab { border:0; background:transparent; }
 .map-link,.phone { min-height:40px; padding:3px 0; text-align:left; }
-.phone { flex:none; color:var(--gold-ink); font-size:13px; }
+.phone { flex:none; color:var(--accent-ink); font-size:13px; }
 .intro { padding:0 13px; }
 .intro-toggle { width:100%; min-height:43px; padding:0; text-align:left; justify-content:space-between; font-size:13px; }
 .intro .copy { margin:0; padding-bottom:13px; }

@@ -80,7 +80,7 @@ function save() {
 .editor-caption { margin-top:5px; color:var(--muted); font-size:12px; line-height:1.6; }
 .logo-row { display:flex; align-items:center; gap:13px; width:100%; min-height:88px; padding:12px 0; border:0; border-bottom:1px solid var(--border); border-radius:0; background:transparent; text-align:left; }
 .logo-box,.logo-image { width:50px; height:50px; border-radius:13px; }
-.logo-box { flex:none; display:flex; align-items:center; justify-content:center; background:#f8f1d7; overflow:hidden; }
+.logo-box { flex:none; display:flex; align-items:center; justify-content:center; background:var(--accent-soft); overflow:hidden; }
 .logo-label { flex:1; font-size:14px; font-weight:600; }
 .editor-field { margin:20px 0; }
 .field-title { font-size:14px; font-weight:650; }
@@ -88,5 +88,5 @@ function save() {
 .editor-actions { display:flex; gap:10px; margin-top:26px; }
 .editor-actions button { min-height:44px; }
 .editor-actions .primary { flex:1; }
-.cancel { min-width:75px; border:0; background:#f5f3ee; }
+.cancel { min-width:75px; border:0; background:var(--accent-wash); }
 </style>

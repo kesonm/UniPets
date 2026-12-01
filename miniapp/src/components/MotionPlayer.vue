@@ -84,7 +84,7 @@ function ready() {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #eee8d5;
+  background: var(--accent-soft);
   border-radius: 22rpx;
   overflow: hidden;
 }

@@ -259,7 +259,7 @@ onShareAppMessage(() => ({
   max-width: 500px;
   min-height: 100vh;
   margin: auto;
-  background: linear-gradient(180deg, #ffe994 0, #fff1bf 95px, var(--canvas) 230px);
+  background: linear-gradient(180deg, var(--accent-header) 0, var(--accent-soft) 95px, var(--canvas) 230px);
 }
 .account-head { padding: var(--tab-start, 8px) 14px 0; }
 .account-profile { display: flex; align-items: center; gap: 11px; }
@@ -268,7 +268,7 @@ onShareAppMessage(() => ({
   padding: 2px;
   border: 0;
   border-radius: 50%;
-  background: #fffdf3;
+  background: var(--accent-wash);
 }
 .account-identity {
   display: flex;
@@ -291,8 +291,8 @@ onShareAppMessage(() => ({
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.account-name { color: #302819; font-size: 22px; font-weight: 750; line-height: 1.25; }
-.account-id { color: #6b5b37; font-size: 12px; font-weight: 500; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.account-name { color: var(--ink); font-size: 22px; font-weight: 750; line-height: 1.25; }
+.account-id { color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.4; font-variant-numeric: tabular-nums; }
 .account-login { flex: none; white-space: nowrap; }
 .account-settings {
   display: flex;
@@ -312,7 +312,7 @@ onShareAppMessage(() => ({
   margin-top: 14px;
   padding: 10px 2px;
   border-radius: 16px;
-  background: #fffdf7;
+  background: var(--accent-wash);
 }
 .account-stat {
   display: flex;
@@ -325,10 +325,10 @@ onShareAppMessage(() => ({
   border-radius: 0;
   background: transparent;
 }
-.account-stat + .account-stat { border-left: 1px solid #f1eada; }
+.account-stat + .account-stat { border-left: 1px solid var(--border); }
 .account-stat-label { color: #665c48; font-size: 12px; font-weight: 550; line-height: 1.3; }
-.account-stat-heart { height: 14px; color: var(--gold-ink); font-size: 16px; line-height: 14px; }
-.account-stat-value { max-width: 100%; color: #332c20; font-size: 20px; font-weight: 750; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.account-stat-heart { height: 14px; color: var(--accent-ink); font-size: 16px; line-height: 14px; }
+.account-stat-value { max-width: 100%; color: var(--ink); font-size: 20px; font-weight: 750; line-height: 1.1; font-variant-numeric: tabular-nums; }
 
 .account-content { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px 16px; }
 .account-error { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 12px; background: #fdf1ee; }
@@ -371,7 +371,7 @@ onShareAppMessage(() => ({
   height: 18px;
   border: 1.5px solid currentColor;
   border-radius: 50%;
-  color: var(--gold-ink);
+  color: var(--accent-ink);
   font-size: 13px;
   line-height: 15px;
   text-align: center;
@@ -399,10 +399,10 @@ onShareAppMessage(() => ({
   align-items: center;
   justify-content: center;
   border-radius: 12px;
-  background: #f8efda;
+  background: var(--accent-soft);
 }
 .tool-learning { background: #e9edf6; }
-.tool-favorites { background: #f8ebd9; }
+.tool-favorites { background: var(--accent-soft); }
 .tool-likes { background: #fae9ef; }
 .account-tool-heart { color: #a34663; font-size: 23px; line-height: 1; }
 .tool-help { background: #eeedf4; }

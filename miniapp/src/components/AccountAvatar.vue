@@ -34,7 +34,7 @@ watch([() => user.value?.id, () => user.value?.avatarVersion], async ([id, versi
   flex: none;
   overflow: hidden;
   border-radius: 50%;
-  background: #fff8da;
+  background: var(--accent-soft);
 }
 .avatar-image { width: 100%; height: 100%; }
 </style>

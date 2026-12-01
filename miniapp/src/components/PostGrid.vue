@@ -149,7 +149,7 @@ function when(value: string) {
 <style scoped>
 .post-store { padding: 0 9px; }
 .post-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.post { min-width: 0; overflow: hidden; border: 1px solid #ebe8e1; border-radius: 13px; background: #fff; }
+.post { min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 13px; background: #fff; }
 .post-open {
   display: block;
   width: 100%;
@@ -159,7 +159,7 @@ function when(value: string) {
   border-radius: 0;
   text-align: left;
   background: transparent;
-  color: #262422;
+  color: var(--ink);
 }
 .post-cover {
   position: relative;
@@ -169,32 +169,32 @@ function when(value: string) {
   width: 100%;
   aspect-ratio: 1.28;
   overflow: hidden;
-  background: #fbf2d7;
+  background: var(--accent-soft);
 }
 .post-cover > image { position: absolute; inset: 0; width: 100%; height: 100%; }
 .service-cover { background: #edf6e9; }
 .product-cover { background: #fff3e8; }
 .job-cover { background: #edf4fc; }
 .story-cover { background: #f4effb; }
-.post-amount { flex: 0 1 auto; min-width: 0; margin-left: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--gold-ink); font-weight: 700; }
+.post-amount { flex: 0 1 auto; min-width: 0; margin-left: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--amount-ink); font-weight: 700; }
 .post-example {
   position: absolute;
   left: 7px;
   top: 7px;
   padding: 3px 6px;
   border-radius: 6px;
-  background: #fff9df;
-  color: #594926;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
   font-size: 10px;
   font-weight: 700;
   line-height: 1.35;
 }
 .post-title { display: block; padding: 8px 9px 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; }
-.post-footer { display: flex; justify-content: space-between; align-items: center; min-height: 28px; padding: 1px 8px 7px; color: #66625a; font-size: 11px; }
+.post-footer { display: flex; justify-content: space-between; align-items: center; min-height: 28px; padding: 1px 8px 7px; color: var(--muted); font-size: 11px; }
 .post-author { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .post-author > text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .post-date { color: #776d59; font-size: 10px; }
 .post-type { display: block; margin: -1px 8px 7px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #776d59; font-size: 11px; }
-.post-like { display: flex; align-items: center; gap: 3px; min-height: 25px; padding: 0 2px; border: 0; background: transparent; color: #66625a; font-size: 11px; }
-.post-area { display: flex; align-items: center; gap: 3px; padding: 0 8px 7px; color: #66625a; font-size: 10px; }
+.post-like { display: flex; align-items: center; gap: 3px; min-height: 25px; padding: 0 2px; border: 0; background: transparent; color: var(--muted); font-size: 11px; }
+.post-area { display: flex; align-items: center; gap: 3px; padding: 0 8px 7px; color: var(--muted); font-size: 10px; }
 </style>

@@ -54,8 +54,8 @@ function preview(kind: 'barcode'|'qrcode') {
 
 <style scoped>
 .pet-codes { margin-top: 12px; }
-.pet-codes-content { display: grid; gap: 12px; padding: 12px; border: 1px solid #eee6d4; border-radius: 12px; background: #fff; }
-.pet-code { display: flex; flex-direction: column; align-items: center; color: #5f512f; font-size: 12px; }
+.pet-codes-content { display: grid; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: #fff; }
+.pet-code { display: flex; flex-direction: column; align-items: center; color: var(--muted); font-size: 12px; }
 .pet-code-barcode { width: 100%; max-width: 286px; height: 76px; }
 .pet-code-qr { width: 146px; height: 146px; }
 </style>

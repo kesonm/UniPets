@@ -205,7 +205,7 @@ watch(
   width: 48px;
   height: 10px;
   border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(64, 46, 20, 0.22), rgba(64, 46, 20, 0) 72%);
+  background: radial-gradient(ellipse at center, rgba(38, 51, 36, 0.22), rgba(38, 51, 36, 0) 72%);
   transform: translateX(-50%);
   pointer-events: none;
 }
@@ -215,10 +215,10 @@ watch(
   left: 0;
   max-width: 240px;
   padding: 5px 10px;
-  border: 1px solid #f0d77d;
+  border: 1px solid var(--accent-edge);
   border-radius: 13px;
-  background: #fff8da;
-  color: #5a4010;
+  background: var(--accent-soft);
+  color: var(--ink);
   font-size: 12px;
   font-weight: 650;
   line-height: 1.45;
@@ -226,7 +226,7 @@ watch(
   white-space: normal;
   overflow-wrap: anywhere;
   word-break: break-word;
-  box-shadow: 0 3px 10px rgba(56, 40, 12, 0.14);
+  box-shadow: 0 3px 10px rgba(38, 51, 36, 0.14);
   pointer-events: none;
 }
 .desk-pet-bubble.below {

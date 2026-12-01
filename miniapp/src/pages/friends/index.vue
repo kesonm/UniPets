@@ -76,8 +76,9 @@ function search() {
   padding: 4px 10px;
   border: 0;
   border-radius: 18px;
-  background: var(--yellow);
+  background: var(--accent-strong);
   font-size: 12px;
+  color: var(--paper);
 }
 .friends-toolbar {
   display: flex;

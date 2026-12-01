@@ -47,5 +47,5 @@ function choose() {
   </button>
 </template>
 <style scoped>
-.publish { display:flex; align-items:center; gap:4px; min-height:38px; padding:6px 14px; border:0; border-radius:20px; background:var(--yellow); color:#3a2e0d; font-size:13px; font-weight:650; }
+.publish { display:flex; align-items:center; gap:4px; min-height:38px; padding:6px 14px; border:0; border-radius:20px; background:var(--accent); color:var(--ink); font-size:13px; font-weight:650; }
 </style>

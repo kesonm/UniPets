@@ -115,9 +115,9 @@ function previewImage(current: string) {
 <style scoped>
 .job-card-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 12px; }
 .job-title { min-width: 0; overflow-wrap: anywhere; }
-.job-salary { color: var(--gold-ink); font-weight: 750; font-size: 14px; overflow-wrap: anywhere; }
+.job-salary { color: var(--amount-ink); font-weight: 750; font-size: 14px; overflow-wrap: anywhere; }
 .job-meta { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0 0; }
-.job-meta text { padding: 2px 7px; border-radius: 5px; background: #f5f0e4; color: #675328; font-size: 11px; }
+.job-meta text { padding: 2px 7px; border-radius: 5px; background: var(--accent-soft); color: var(--accent-ink); font-size: 11px; }
 .job-detail-images { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin-top: 12px; }
 .job-detail-images image { display: block; width: 100%; height: 102px; border-radius: 8px; background: var(--canvas); }
 .job-detail-images image:only-child { grid-column: 1 / -1; height: 180px; }
