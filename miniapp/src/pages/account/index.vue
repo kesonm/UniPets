@@ -4,7 +4,7 @@ import { onHide, onShareAppMessage } from '@dcloudio/uni-app'
 import type { H5Order, WalletSummary } from '../../../../src/h5/business'
 import type { PersonalContentCounts, PersonalContentTab } from '../../../../src/h5/types'
 import { applicationStatuses, qualifications, qualificationIds, type InstitutionApplication, type QualificationType } from '../../../../shared/institutions.mjs'
-import { currentQualification, qualificationColors } from '../../lib/qualifications'
+import { currentQualification, qualificationColors, qualificationLogo } from '../../lib/qualifications'
 import { institutionsPath } from '../../lib/institutions'
 import { api, go, user } from '../../lib/client'
 import { pageLoad } from '../../lib/page'
@@ -113,6 +113,7 @@ const { error: qualificationError, refresh: refreshQualifications } = pageLoad(a
 const entries = computed(() => qualificationIds.map(type => {
   const record = currentQualification(applications.value, type)
   return { type, ...qualifications[type], ...qualificationColors[type], approved: record?.status === 'approved' && !!record.available,
+    logo: record?.status === 'approved' && record.available ? qualificationLogo(record.id,record.logoVersion) : '',
     status: !user.value ? '去申请' : !qualificationsLoaded.value ? '' : record ? (record.status === 'approved' && !record.available ? '已暂停' : applicationStatuses[record.status]) : '去申请' }
 }))
 function openQualification(type: QualificationType) {
@@ -210,7 +211,7 @@ onShareAppMessage(() => ({
         <view class="qualification-grid">
           <button v-for="entry in entries" :key="entry.type" :id="'account-qualification-' + entry.type"
             class="qualification-entry" :aria-label="entry.label + '，' + entry.status" @tap="openQualification(entry.type)">
-            <view class="qualification-mark" :style="{backgroundColor:entry.tint}"><UiIcon :name="entry.icon" :size="21" /></view>
+            <view class="qualification-mark" :style="{backgroundColor:entry.tint}"><image v-if="entry.logo" class="qualification-logo" :src="entry.logo" mode="aspectFill" /><UiIcon v-else :name="entry.icon" :size="21" /></view>
             <text class="qualification-label">{{ entry.label }}</text>
             <text class="qualification-status" :class="{ certified:entry.approved }">{{ entry.status }}</text>
           </button>
@@ -408,6 +409,7 @@ onShareAppMessage(() => ({
 .qualification-entry { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 2px 0; border: 0; border-radius: 9px; background: transparent; line-height: 1.35; }
 .qualification-mark { display: flex; width: 36px; height: 36px; align-items: center; justify-content: center; margin-bottom: 2px; border-radius: 12px; }
 .qualification-label { color: var(--ink); font-size: 13px; font-weight: 650; }
+.qualification-logo { width:100%; height:100%; border-radius:12px; }
 .qualification-status { min-height: 15px; color: var(--muted); font-size: 11px; font-weight: 400; }
 .qualification-status.certified { color: #37705b; }
 </style>

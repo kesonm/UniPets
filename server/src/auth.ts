@@ -17,11 +17,14 @@ const userSelect = 'id, username, display_name AS displayName, created_at AS cre
 const cookieName = 'petcloud_session'
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 
-function accountUser({ publicNumber, ...account }: AccountRow): User {
+export function publicUserId(publicNumber: number) {
   // MEDIUMINT UNSIGNED fits in three base-26 letters and three decimal digits.
   const group = Math.floor(publicNumber / 1000)
   const prefix = String.fromCharCode(65 + Math.floor(group / 676), 65 + Math.floor(group / 26) % 26, 65 + group % 26)
-  return { ...account, publicId: prefix + String(publicNumber % 1000).padStart(3, '0') }
+  return prefix + String(publicNumber % 1000).padStart(3, '0')
+}
+function accountUser({ publicNumber, ...account }: AccountRow): User {
+  return { ...account, publicId: publicUserId(publicNumber) }
 }
 export async function hashPassword(password: string) {
   const salt = randomBytes(16).toString('hex')
@@ -80,7 +83,7 @@ const username = z.string().trim().regex(/^[a-zA-Z0-9_]{3,32}$/, '账号需为 3
 const password = z.string().min(8, '密码至少 8 位').max(128, '密码不能超过 128 位')
 const profileName = z.string().trim().min(1, '请填写昵称').max(40, '昵称最多 40 个字符')
 const maxAvatarBytes = 8 * 1024 * 1024
-const avatarImage = z.string().max(4 * Math.ceil(maxAvatarBytes / 3) + 32, '请选择 8 MB 以内的头像')
+export const avatarImage = z.string().max(4 * Math.ceil(maxAvatarBytes / 3) + 32, '请选择 8 MB 以内的图片')
 export const authRouter = Router()
 authRouter.use((_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next() })
 export const authLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: '操作过于频繁，请 15 分钟后重试' } })
@@ -158,7 +161,7 @@ authRouter.post('/logout', requireAuth, async (req, res) => {
 })
 authRouter.route('/profile').all(requireAuth).patch(updateProfile).put(updateProfile)
 
-async function resizeAvatar(dataUrl: string) {
+export async function resizeAvatar(dataUrl: string) {
   const match = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl)
   if (!match) throw new HttpError(400, '请选择 JPG、PNG 或 WebP 头像')
   const bytes = Buffer.from(match[2], 'base64')

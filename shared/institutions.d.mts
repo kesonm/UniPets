@@ -64,6 +64,7 @@ export interface InstitutionApplication {
   submittedAt: string
   proofCount: number
   subjectName: string
+  logoVersion?: string | null
   publicDetails: string
   available: boolean | number
 }

@@ -14,7 +14,7 @@ import {
 } from '../../shared/institutions.mjs'
 import { api, apiUrl } from '../lib/api'
 
-type ReviewItem = InstitutionApplication & { applicant: string; currentAddress: string | null }
+type ReviewItem = InstitutionApplication & { applicant: string; applicantPublicId: string; currentAddress: string | null }
 const endpoint = '/admin/stores/institutions'
 const status = ref<ApplicationStatus | ''>('pending'),
   page = ref(1),
@@ -120,7 +120,8 @@ onBeforeUnmount(() => {
       <table class="admin-table">
         <thead>
           <tr>
-            <th>机构</th>
+            <th>申报机构</th>
+            <th>申请账号</th>
             <th>申报类型</th>
             <th>经营地点</th>
             <th>申请时间</th>
@@ -130,10 +131,8 @@ onBeforeUnmount(() => {
         </thead>
         <tbody>
           <tr v-for="item in items" :key="item.id">
-            <td>
-              <strong>{{ item.name }}</strong>
-              <small>{{ item.applicant }}</small>
-            </td>
+            <td><strong>{{ item.name }}</strong></td>
+            <td><strong>{{ item.applicant }}</strong><small class="applicant-id">ID {{ item.applicantPublicId }}</small></td>
             <td>{{ institutionTypes[item.type] }}</td>
             <td>{{ item.siteAddress || item.storeName || '未填写' }}</td>
             <td>
@@ -178,14 +177,20 @@ onBeforeUnmount(() => {
       <template v-if="selected">
         <h3>{{ selected.name }}</h3>
         <dl class="review-fields">
-          <dt>发布主体</dt>
-          <dd>{{ selected.subjectName }}</dd>
+          <dt>申请账号</dt>
+          <dd>{{ selected.applicant }} <span class="applicant-id">ID {{ selected.applicantPublicId }}</span></dd>
+          <dt>申报机构名称</dt>
+          <dd>{{ selected.name }}</dd>
           <dt>申请资质</dt>
           <dd>{{ institutionTypes[selected.type] }} · {{ applicationStatuses[selected.status] }}</dd>
-          <dt>经办账号</dt>
-          <dd>{{ selected.applicant }}</dd>
-          <dt>经营地点</dt>
-          <dd>{{ [selected.storeName, selected.siteAddress].filter(Boolean).join(' · ') || '未填写' }}</dd>
+          <dt>申报地址</dt>
+          <dd>{{ selected.siteAddress || '未填写' }}</dd>
+          <template v-if="selected.subjectName !== selected.name">
+            <dt>主页名称</dt><dd>{{ selected.subjectName }}</dd>
+          </template>
+          <template v-if="selected.currentAddress && selected.currentAddress !== selected.siteAddress">
+            <dt>主页地址</dt><dd>{{ selected.currentAddress }}</dd>
+          </template>
           <dt>对外联系电话</dt>
           <dd>{{ selected.phone }}</dd>
           <dt>证照编号</dt>
@@ -267,6 +272,7 @@ onBeforeUnmount(() => {
 .review-fields dt {
   color: #66705f;
 }
+.applicant-id { color: #596257; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .review-fields dd {
   margin: 0;
   overflow-wrap: anywhere;

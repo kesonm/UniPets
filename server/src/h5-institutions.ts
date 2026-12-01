@@ -11,7 +11,7 @@ import {
   type ContentType,
 } from '../../shared/institutions.mjs'
 import { servicePhone } from '../../shared/h5-discovery.mjs'
-import { requireAuth } from './auth.js'
+import { publicUserId, requireAuth } from './auth.js'
 import { catalogStore, catalogVisible, createCatalogItem } from './catalog.js'
 import { db, rows, transaction } from './db.js'
 import { coordinatesInput, districtForPoint } from './districts.js'
@@ -20,6 +20,7 @@ import { applicationFrom, approvedApplication, usableSite } from './institution-
 import { ownedSite, resolveSubject } from './publisher-subject.js'
 import { accountQualifications, lockQualificationOwner, prepareCommercialSite } from './account-qualifications.js'
 import { publisherProfiles } from './publisher-profiles.js'
+import { publicAddress, publicLatitude, publicLogoVersion, publicLongitude, publicName } from './qualification-profile.js'
 import { mapPointToWgs84 } from './map-coordinates.js'
 import { postImagePosition, postImagesInput, readPostImage } from './post-images.js'
 
@@ -37,7 +38,8 @@ const contentInput = z.custom<ContentType>(
   (s) => typeof s === 'string' && Object.hasOwn(institutionContent, s),
   '请选择发布类型'
 )
-const appFields = `a.id, org.id AS institutionId, COALESCE(a.registered_name,org.name) AS name, COALESCE(site.name,org.display_name,org.name) AS subjectName, a.public_details AS publicDetails, a.type, a.status, a.store_id AS storeId,
+const appFields = `a.id, org.id AS institutionId, COALESCE(a.registered_name,org.name) AS name, ${publicName} AS subjectName,
+  ${publicLogoVersion} AS logoVersion, a.public_details AS publicDetails, a.type, a.status, a.store_id AS storeId,
   site.name AS storeName, a.site_address AS siteAddress, a.phone, a.reference_no AS reference, a.notes, a.reason,
   a.submitted_at AS submittedAt, (${usableSite}) AS available,
   (SELECT COUNT(*) FROM h5_institution_proofs proof WHERE proof.application_id=a.id) AS proofCount`
@@ -89,11 +91,12 @@ institutionsRouter.post('/applications', requireAuth, async (req, res) => {
       const org = await resolveSubject(conn, req.user.id, site, input.name, input.institutionId)
       await conn.execute(
         `INSERT INTO h5_institution_applications
-        (id,institution_id,registered_name,type,store_id,site_address,site_latitude,site_longitude,phone,reference_no,notes,submitted_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3))`,
+        (id,institution_id,applicant_user_id,registered_name,type,store_id,site_address,site_latitude,site_longitude,phone,reference_no,notes,submitted_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3))`,
         [
           id,
           org,
+          req.user.id,
           input.name,
           input.type,
           input.storeId,
@@ -139,12 +142,14 @@ institutionReviewRouter.get('/', async (req, res) => {
     })
     .parse(req.query)
   const items = await rows(
-    `SELECT ${appFields},u.display_name AS applicant,site.address AS currentAddress ${applicationFrom}
-    JOIN users u ON u.id=org.owner_user_id WHERE (? IS NULL OR a.status=?) AND (? IS NULL OR a.type=?)
+    `SELECT ${appFields},u.display_name AS applicant,u.public_number AS applicantNumber,${publicAddress} AS currentAddress ${applicationFrom}
+    JOIN users u ON u.id=COALESCE(a.applicant_user_id,org.owner_user_id) WHERE (? IS NULL OR a.status=?) AND (? IS NULL OR a.type=?)
     ORDER BY a.submitted_at DESC,a.id LIMIT 21 OFFSET ?`,
     [status ?? null, status ?? null, type ?? null, type ?? null, (page - 1) * 20]
   )
-  res.json({ items: items.slice(0, 20), hasMore: items.length > 20 })
+  res.json({ items: items.slice(0, 20).map(({applicantNumber,...item}) => ({
+    ...item, applicantPublicId: publicUserId(applicantNumber),
+  })), hasMore: items.length > 20 })
 })
 
 institutionReviewRouter.get('/:id/proofs/:position', async (req, res) => {
@@ -216,8 +221,10 @@ institutionsRouter.post('/applications/:id/publications', requireAuth, async (re
   const images = await Promise.all(input.images.map(readPostImage))
   const itemId = await transaction(async (conn) => {
     const [[application]] = await conn.execute<RowDataPacket[]>(
-      `SELECT a.type,a.store_id AS storeId,COALESCE(a.registered_name,site.name,org.name) AS name,
-        a.site_address AS address,a.site_latitude AS latitude,a.site_longitude AS longitude ${applicationFrom}
+      `SELECT a.type,a.store_id AS storeId,${publicName} AS name,
+        IF(a.type IN ('petHospital','petClinic'),a.site_address,${publicAddress}) AS address,
+        IF(a.type IN ('petHospital','petClinic'),a.site_latitude,${publicLatitude}) AS latitude,
+        IF(a.type IN ('petHospital','petClinic'),a.site_longitude,${publicLongitude}) AS longitude ${applicationFrom}
       WHERE a.id=? AND org.owner_user_id=? AND ${approvedApplication} FOR UPDATE`,
       [applicationId, req.user.id]
     )
@@ -299,8 +306,8 @@ institutionsRouter.get('/items/:id/images/:position', async (req, res) => {
 institutionsRouter.get('/:id', async (req, res) => {
   const id = uuid.parse(req.params.id)
   const qualifications = await rows(
-    `SELECT a.id,COALESCE(a.registered_name,site.name,org.display_name,org.name) AS name, a.type,a.store_id AS storeId,site.name AS storeName,COALESCE(a.site_address,site.address) AS address,a.phone,
-      a.public_details AS publicDetails,org.bio,org.contact_phone AS contactPhone,org.avatar_version AS avatarVersion
+    `SELECT a.id,${publicName} AS name, a.type,a.store_id AS storeId,site.name AS storeName,${publicAddress} AS address,a.phone,
+      a.public_details AS publicDetails,org.bio,org.contact_phone AS contactPhone,${publicLogoVersion} AS avatarVersion
     ${applicationFrom} WHERE org.id=? AND ${approvedApplication} ORDER BY a.submitted_at,a.id`,
     [id]
   )

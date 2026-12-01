@@ -26,7 +26,7 @@ test('account applications, review and public homes are independent for all eigh
   async function member() {
     const r = await request('/auth/register','','POST',{username:'qual_'+randomUUID().slice(0,8),password:'account-qualification-fixture'})
     assert.equal(r.status,201); users.push(r.data.user.id)
-    return {id:r.data.user.id as string,cookie:r.cookie}
+    return {id:r.data.user.id as string,publicId:r.data.user.publicId as string,name:r.data.user.displayName as string,cookie:r.cookie}
   }
   try {
     const owner = await member(), admin = await member()
@@ -37,6 +37,7 @@ test('account applications, review and public homes are independent for all eigh
     const ids = new Map<QualificationType,string>()
     const apply = (type:QualificationType,data:object) => request(hub+'/'+type+'/applications',owner.cookie,'POST',data)
     assert.equal((await request(hub+'/rescue/applications','','POST',form)).status,401)
+    assert.equal((await apply('rescue',{...form,applicantUserId:admin.id})).status,400)
     assert.equal((await apply('petHospital',form)).status,400)
     const pair=await Promise.all([apply('rescue',form),apply('rescue',form)])
     assert.deepEqual(pair.map(r=>r.status).sort(),[201,409])
@@ -48,8 +49,15 @@ test('account applications, review and public homes are independent for all eigh
     assert.equal((await request('/h5/catalog/stores/mine',owner.cookie)).data.stores.length,0)
     const work = (await request(root+'/workspace',owner.cookie)).data.items
     assert.equal(new Set(work.map((a:{institutionId:string})=>a.institutionId)).size,8)
+    const submitted = (await request(review+'?status=pending',admin.cookie)).data.items.filter((a:{id:string})=>[...ids.values()].includes(a.id))
+    assert.equal(submitted.length,8)
+    for (const row of submitted) {
+      assert.equal(row.applicant,owner.name)
+      assert.equal(row.applicantPublicId,owner.publicId)
+    }
     for (const [type,id] of ids) {
       assert.equal((await request(hub+'/'+id)).status,404)
+      assert.equal((await request(hub+'/'+id+'/profile',owner.cookie,'PUT',{name:'提前编辑'})).status,403)
       assert.equal((await request(review+id,owner.cookie,'PATCH',{status:'approved'})).status,403)
       const responses=await Promise.all([1,2].map(()=>request(review+id,admin.cookie,'PATCH',{status:'approved'})))
       assert.deepEqual(responses.map(r=>r.status).sort(),[200,409],type)
@@ -73,6 +81,38 @@ test('account applications, review and public homes are independent for all eigh
       const list=(await request('/h5/catalog?qualificationId='+id)).data.listings
       assert.deepEqual(list.map((r:{id:string})=>r.id),[posted.data.id])
       assert.equal(list[0].qualificationId,id)
+      const profileUrl=hub+'/'+id, update=profileUrl+'/profile'
+      const place={address:'新址 '+type,location:{latitude:28.68531,longitude:115.85321},cityCode:'360100'}
+      const name='机构主页 '+type
+      assert.equal((await request(update,'','PUT',{name})).status,401)
+      assert.equal((await request(update,admin.cookie,'PUT',{name})).status,403)
+      assert.equal((await request(update,owner.cookie,'PUT',{name,applicantUserId:admin.id})).status,400)
+      assert.equal((await request(update,owner.cookie,'PUT',{name,logoImage:'invalid'})).status,400)
+      assert.equal((await request(profileUrl)).data.profile.name,form.name)
+      const saved = await Promise.all([{name,place},{logoImage:photo}].map(body=>request(update,owner.cookie,'PUT',body)))
+      assert.deepEqual(saved.map(r=>r.status),[200,200],type+JSON.stringify(saved.map(r=>r.data)))
+      const current=(await request(profileUrl)).data.profile
+      assert.equal(current.name,name); assert.equal(current.address,place.address)
+      assert.ok(Math.abs(current.location.latitude-place.location.latitude)<0.000001)
+      assert.ok(Math.abs(current.location.longitude-place.location.longitude)<0.000001)
+      assert.ok(current.logoVersion)
+      for (const key of ['applicant','applicantPublicId','applicantUserId','registeredName']) assert.equal(current[key],undefined)
+      const logo=await fetch(origin+profileUrl+'/logo?v='+current.logoVersion)
+      assert.equal(logo.status,200);assert.equal(logo.headers.get('content-type'),'image/webp')
+      assert.equal((await sharp(Buffer.from(await logo.arrayBuffer())).metadata()).format,'webp')
+      const listing=(await request('/h5/catalog/'+posted.data.id)).data.listing
+      assert.equal(listing.provider,name)
+      if (current.storeId) {
+        const [site]=await rows('SELECT name,address,logo_version AS logoVersion FROM h5_stores WHERE id=?',[current.storeId])
+        assert.deepEqual([site.name,site.address,site.logoVersion],[name,place.address,current.logoVersion])
+      }
+    }
+    const reviewed = (await request(review+'?status=approved',admin.cookie)).data.items
+    for (const [type,id] of ids) {
+      const audit=reviewed.find((r:{id:string})=>r.id===id)
+      assert.equal(audit.applicantPublicId,owner.publicId);assert.equal(audit.name,form.name)
+      assert.equal(audit.subjectName,'机构主页 '+type);assert.equal(audit.currentAddress,'新址 '+type)
+      assert.equal(audit.siteAddress,['petStore','serviceAgency','petHospital','petClinic'].includes(type)?venue.address:null)
     }
     assert.equal(new Set(stores).size,2)
     const retail=(await request(hub+'/retail/mine',owner.cookie)).data.store
@@ -92,6 +132,8 @@ test('account applications, review and public homes are independent for all eigh
     assert.equal((await request(hub+'/'+rescue)).status,200)
     assert.equal((await request(root+'/applications/'+rescue+'/withdraw',owner.cookie,'POST',{})).status,200)
     assert.equal((await request(hub+'/'+rescue)).status,404)
+    assert.equal((await request(hub+'/'+rescue+'/profile',owner.cookie,'PUT',{name:'撤回后编辑'})).status,403)
+    assert.equal((await fetch(origin+hub+'/'+rescue+'/logo')).status,404)
     const again=await apply('rescue',form)
     assert.equal(again.status,201)
     assert.equal((await request(review+again.data.id,admin.cookie,'PATCH',{status:'rejected',reason:'请补充材料'})).status,200)

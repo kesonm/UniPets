@@ -6,7 +6,7 @@ import { applicationStatuses, institutionContent, institutionPermissions, isQual
 import type { Listing } from '../../../../src/h5/business'
 import { api, confirm, go, message, toast, user } from '../../lib/client'
 import { institutionsPath, type PublisherSubject } from '../../lib/institutions'
-import { currentQualification, qualificationBoards, openQualificationBoard, qualificationColors } from '../../lib/qualifications'
+import { currentQualification, qualificationBoards, openQualificationBoard, qualificationColors, qualificationLogo, type QualificationProfile } from '../../lib/qualifications'
 import { pageLoad, submitAction } from '../../lib/page'
 import UiIcon from '../../components/UiIcon.vue'
 import LoginCard from '../../components/LoginCard.vue'
@@ -15,13 +15,12 @@ import PublicationMenu from '../../components/PublicationMenu.vue'
 import RetailPublications from '../../components/RetailPublications.vue'
 import DirectoryListing from '../../components/DirectoryListing.vue'
 import InstitutionApplicationForm from '../../components/InstitutionApplicationForm.vue'
+import QualificationProfileEditor from '../../components/QualificationProfileEditor.vue'
 
-interface PublicProfile {
-  id: string; type: QualificationType; name: string; phone: string; address: string|null; publicDetails: string; storeId: string|null
-}
 interface ExistingRetail { name: string; phone: string; address: string }
 const type = ref<QualificationType>(), publicId = ref('')
-const record = ref<InstitutionApplication>(), profile = ref<PublicProfile>(), retail = ref<ExistingRetail>()
+const record = ref<InstitutionApplication>(), profile = ref<QualificationProfile>(), retail = ref<ExistingRetail>()
+const editingProfile = ref(false)
 const ready = ref(false), form = ref(false), editing = ref(false), details = ref('')
 const tab = ref<'manage'|'content'>('manage')
 const items = ref<Listing[]>([]), more = ref(false), next = ref(2), paging = ref(false), listingError = ref('')
@@ -41,7 +40,8 @@ const status = computed(() => publicId.value ? '已认证' : !record.value ? '�
 const subject = computed<PublisherSubject | undefined>(() => {
   const a = record.value
   if (!a || !active.value) return
-  return a.type === 'petStore' && a.storeId ? {id:a.storeId,kind:'store',name:a.name} : {id:a.institutionId,kind:'org',name:a.name}
+  const name = profile.value?.name || a.subjectName || a.name
+  return a.type === 'petStore' && a.storeId ? {id:a.storeId,kind:'store',name} : {id:a.institutionId,kind:'org',name}
 })
 function setType(value: QualificationType) {
   type.value = value
@@ -58,7 +58,7 @@ onShareAppMessage(() => {
 })
 let revision = 0
 function clear() {
-  revision++; ready.value = form.value = editing.value = false
+  revision++; ready.value = form.value = editing.value = editingProfile.value = false
   record.value = profile.value = retail.value = undefined
   items.value = []; more.value = false; details.value = listingError.value = ''
 }
@@ -85,7 +85,7 @@ const { loading, error, refresh } = pageLoad(async () => {
     if (!grant && !ready.value) form.value = true
   }
   if (id) {
-    const p = await api<{profile:PublicProfile}>(path+'/'+encodeURIComponent(id))
+    const p = await api<{profile:QualificationProfile}>(path+'/'+encodeURIComponent(id))
     const list = p.profile.type === 'petStore' && p.profile.storeId ? {listings:[],hasMore:false} : await listings(id,1)
     if (version !== revision) return
     setType(p.profile.type)
@@ -109,6 +109,11 @@ async function loadMore() {
 onReachBottom(loadMore)
 const {busy,error:actionError,run} = submitAction()
 async function submitted() { form.value = false; toast('已提交资质审核'); await refresh() }
+async function profileSaved() { editingProfile.value = false; await refresh(); toast('机构资料已保存') }
+function viewLocation() {
+  const p = profile.value
+  if (p?.location) uni.openLocation({...p.location,name:p.name,address:p.address || '',fail:() => toast('暂时无法打开地图')})
+}
 function withdraw() {
   const a = record.value
   if (!a || !definition.value) return
@@ -133,16 +138,21 @@ function call(phone:string) { uni.makePhoneCall({phoneNumber:phone}) }
   <view v-if="!publicId && !user" class="screen"><LoginCard /></view>
   <InstitutionApplicationForm v-else-if="ready && form && type && canApply" :key="type" :selected-type="type" :initial="record" :store="retail"
     @cancel="form=false" @submitted="submitted" />
+  <QualificationProfileEditor v-else-if="editingProfile && !publicId && active && profile" :key="profile.id" :profile="profile"
+    @cancel="editingProfile=false" @saved="profileSaved" />
   <view v-else class="screen hub">
     <LoadState :loading="!ready && loading" :error="error" @retry="refresh" />
     <template v-if="ready && definition && color && !error">
       <view class="identity" :style="{backgroundColor:color.tint}">
-        <view class="identity-mark"><UiIcon :name="definition.icon" :size="26" /></view>
+        <view class="identity-mark"><image v-if="profile?.logoVersion" class="identity-logo" mode="aspectFill" :src="qualificationLogo(profile.id,profile.logoVersion)" />
+          <UiIcon v-else :name="definition.icon" :size="26" /></view>
         <view class="identity-copy"><text class="identity-name">{{ profile?.name || record?.name || definition.label }}</text>
           <text class="status" :style="{color:color.ink}">{{ definition.label }} · {{ status }}</text></view>
+        <button v-if="active && profile && !publicId" id="edit-qualification-profile" class="edit-profile" @tap="editingProfile=true">编辑机构资料</button>
       </view>
       <view v-if="active && profile" class="contact card">
-        <view v-if="profile.address" class="address"><UiIcon name="location" :size="15" /><text>{{ profile.address }}</text></view>
+        <button v-if="profile.location" class="address map-link" @tap="viewLocation"><UiIcon name="location" :size="15" /><text>{{ profile.address || '查看地图' }}</text><UiIcon name="right" :size="11" /></button>
+        <view v-else-if="profile.address" class="address"><UiIcon name="location" :size="15" /><text>{{ profile.address }}</text></view>
         <button class="text-button" @tap="call(profile.phone)"><UiIcon name="account-help" :size="15" /> {{ profile.phone }}</button>
       </view>
       <view class="card">
@@ -197,7 +207,10 @@ function call(phone:string) { uni.makePhoneCall({phoneNumber:phone}) }
 .hub { padding-bottom: calc(24px + env(safe-area-inset-bottom,0px)); }
 .identity { display:flex; align-items:center; gap:13px; min-height:92px; padding:17px; margin-bottom:9px; border-radius:17px; }
 .identity-mark { flex:none; display:flex; justify-content:center; align-items:center; width:50px; height:50px; background:rgba(255,255,255,.8); border-radius:15px; }
-.identity-copy { min-width:0; }
+.identity-copy { min-width:0; flex:1; }
+.identity-logo { width:100%; height:100%; border-radius:15px; }
+.edit-profile { flex:none; min-height:34px; padding:5px 9px; border:0; border-radius:10px; background:rgba(255,255,255,.85); color:var(--ink); font-size:12px; }
+.map-link { min-height:38px; padding:0; border:0; background:transparent; text-align:left; }
 .identity-name { display:block; font-weight:750; font-size:20px; line-height:1.4; overflow-wrap:anywhere; }
 .status { display:block; font-size:12px; margin-top:4px; }
 .contact,.address,.board,.detail-head,.edit-actions,.manage-link { display:flex; align-items:center; gap:7px; }

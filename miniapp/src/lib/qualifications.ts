@@ -1,6 +1,29 @@
 import { institutionContent, institutionPermissions, type InstitutionApplication, type QualificationType } from '../../../shared/institutions.mjs'
 import { businessModules } from '../../../src/h5/business'
-import { go } from './client'
+import { go, publicImage } from './client'
+import { institutionsPath } from './institutions'
+import type { ServiceCoordinates } from '../../../shared/h5-discovery.mjs'
+
+export interface QualificationPlace {
+  address: string
+  location: ServiceCoordinates | null
+  cityCode: string
+}
+export interface QualificationProfile {
+  id: string
+  type: QualificationType
+  name: string
+  phone: string
+  address: string | null
+  location: ServiceCoordinates | null
+  cityCode: string | null
+  logoVersion: string | null
+  publicDetails: string
+  storeId: string | null
+}
+export function qualificationLogo(id: string, version?: string | null) {
+  return version ? publicImage(institutionsPath + '/qualifications/' + encodeURIComponent(id) + '/logo?v=' + encodeURIComponent(version)) : ''
+}
 
 export const qualificationColors: Record<QualificationType, { tint: string; ink: string }> = {
   petStore: { tint: '#fff0d8', ink: '#845322' },

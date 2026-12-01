@@ -5,13 +5,14 @@ import { z } from 'zod'
 import { isClinical, isQualification, qualifications } from '../../shared/institutions.mjs'
 import { servicePhone } from '../../shared/h5-discovery.mjs'
 import { requireAuth } from './auth.js'
-import { db, rows, transaction } from './db.js'
+import { db, transaction } from './db.js'
 import { coordinatesInput, districtForPoint, serviceCityInput } from './districts.js'
 import { HttpError } from './errors.js'
 import { retailRegistrationKey } from './h5-store-binding.js'
 import { applicationFrom, approvedApplication } from './institution-access.js'
 import { mapPointToWgs84 } from './map-coordinates.js'
 import { postImagesInput, readPostImage } from './post-images.js'
+import { qualificationProfiles } from './qualification-profile.js'
 
 export const accountQualifications = Router()
 const uuid = z.string().uuid()
@@ -80,8 +81,8 @@ accountQualifications.post('/:type/applications', requireAuth, async (req, res) 
           [orgId, owner, siteId, input.name, type])
       }
       await conn.execute(`INSERT INTO h5_institution_applications
-        (id,institution_id,type,registered_name,phone,reference_no,notes,store_id,site_address,site_latitude,site_longitude,site_city_code)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, [id,orgId,type,input.name,input.phone,input.reference,input.notes,siteId,
+        (id,institution_id,applicant_user_id,type,registered_name,phone,reference_no,notes,store_id,site_address,site_latitude,site_longitude,site_city_code)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, [id,orgId,owner,type,input.name,input.phone,input.reference,input.notes,siteId,
         keepAddress ? site.address : input.address || null, keepAddress ? site.latitude : point?.latitude ?? null,
         keepAddress ? site.longitude : point?.longitude ?? null, keepAddress ? site.city_code : city ?? null])
       for (const [i, image] of images.entries()) await conn.execute(
@@ -123,13 +124,7 @@ export async function prepareCommercialSite(conn: PoolConnection, id: string) {
   await conn.execute('UPDATE h5_institution_applications SET store_id=? WHERE id=?',[siteId,id])
 }
 
-accountQualifications.get('/:id', async (req,res) => {
-  const [profile] = await rows(`SELECT a.id,a.type,COALESCE(a.registered_name,org.name) AS name,a.public_details AS publicDetails,
-    a.phone,a.store_id AS storeId,COALESCE(a.site_address,site.address) AS address
-    ${applicationFrom} WHERE a.id=? AND ${approvedApplication}`,[uuid.parse(req.params.id)])
-  if (!profile) throw new HttpError(404,'该资质主页暂不可用')
-  res.json({profile})
-})
+accountQualifications.use(qualificationProfiles)
 
 accountQualifications.put('/:id/details', requireAuth, async (req,res) => {
   const {publicDetails} = z.object({publicDetails:z.string().trim().max(800)}).strict().parse(req.body)
