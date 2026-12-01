@@ -5,8 +5,8 @@ import { HttpError } from './errors.js'
 export const applicationFrom = `FROM h5_institution_applications a
   JOIN h5_institutions org ON org.id=a.institution_id LEFT JOIN h5_stores site ON site.id=a.store_id`
 
-export const usableSite = `(a.store_id IS NULL OR (site.enabled=TRUE AND site.owner_user_id=org.owner_user_id
-  AND (a.type NOT IN ('petHospital','petClinic') OR (site.address=a.site_address AND site.latitude<=>a.site_latitude AND site.longitude<=>a.site_longitude))))`
+export const usableSite = `(a.store_id IS NOT NULL AND site.enabled=TRUE AND site.owner_user_id=org.owner_user_id
+  AND (a.type NOT IN ('petHospital','petClinic') OR (site.address=a.site_address AND site.latitude<=>a.site_latitude AND site.longitude<=>a.site_longitude)))`
 export const approvedApplication = `a.status='approved' AND ${usableSite}`
 export const institutionItemVisible = `(i.institution_application_id IS NULL OR EXISTS
   (SELECT 1 ${applicationFrom} WHERE a.id=i.institution_application_id AND ${approvedApplication}))`

@@ -4,10 +4,7 @@ import { servicePhone } from '../../../shared/h5-discovery.mjs'
 import {
   institutionTypes,
   qualifications,
-  qualificationIds,
   isClinical,
-  institutionContent,
-  institutionPermissions,
   type InstitutionApplication,
   type QualificationType,
 } from '../../../shared/institutions.mjs'
@@ -17,31 +14,23 @@ import { institutionsPath } from '../lib/institutions'
 import { submitAction } from '../lib/page'
 import { postPhotoLimitMb, readPhoto } from '../lib/photo'
 import PostPhotoPicker from './PostPhotoPicker.vue'
-import UiIcon from './UiIcon.vue'
 
 const props = defineProps<{
   initial?: InstitutionApplication
-  selectedType?: QualificationType
-  store?: BoundStore
-  subject?: { id: string; name: string; phone?: string }
-  occupied: QualificationType[]
+  selectedType: QualificationType
+  store: BoundStore
 }>()
 const emit = defineEmits<{ cancel: []; submitted: [id: string] }>()
 
 const steps = [
-  { label: '类型', title: '选择资质类型' },
   { label: '资料', title: '填写机构资料' },
   { label: '材料', title: '提供认证材料' },
-  { label: '确认', title: '核对入驻申请' },
+  { label: '确认', title: '核对资质申请' },
 ]
-const types = qualificationIds.filter((id) => props.store || !qualifications[id].site)
-const firstStep = props.selectedType ? 1 : 0
-const visibleSteps = steps.slice(firstStep)
-const step = ref(firstStep)
+const step = ref(0)
 const attempted = ref(false)
-const type = ref<QualificationType | undefined>(props.selectedType ?? props.initial?.type)
-const name = ref(props.initial?.name || props.store?.name || props.subject?.name || '')
-const phone = ref(props.initial?.phone || props.store?.phone || props.subject?.phone || '')
+const name = ref(props.initial?.name || props.store.name)
+const phone = ref(props.initial?.phone || props.store.phone || '')
 const reference = ref(props.initial?.reference || '')
 const notes = ref(props.initial?.notes || '')
 const proofs = ref<string[]>([])
@@ -52,8 +41,8 @@ onBeforeUnmount(() => {
   mounted = false
 })
 
-const requiresReference = computed(() => !!type.value && (isClinical(type.value) || type.value === 'charity'))
-const referenceLabel = computed(() => (type.value ? qualifications[type.value].reference : ''))
+const requiresReference = computed(() => isClinical(props.selectedType) || props.selectedType === 'charity')
+const referenceLabel = computed(() => qualifications[props.selectedType].reference)
 const nameError = computed(() => (name.value.trim().length < 2 ? '请填写至少 2 个字的机构全称' : ''))
 const phoneError = computed(() => (servicePhone(phone.value.trim()) ? '' : '请填写可联系的手机或座机号码'))
 const referenceError = computed(() =>
@@ -61,17 +50,11 @@ const referenceError = computed(() =>
 )
 const proofError = computed(() => (proofs.value.length ? '' : '请至少添加 1 张证明图片'))
 const stepErrors = computed(() => [
-  type.value && types.includes(type.value) && !props.occupied.includes(type.value)
-    ? ''
-    : '请选择可申请的资质',
   nameError.value || phoneError.value,
   referenceError.value || proofError.value,
 ])
 const isReview = computed(() => step.value === steps.length - 1)
-const nextDisabled = computed(() => busy.value || choosingPhoto.value || (step.value === 0 && !type.value))
-function selectType(next: QualificationType) {
-  type.value = next
-}
+const nextDisabled = computed(() => busy.value || choosingPhoto.value)
 function moveTo(index: number) {
   if (busy.value || choosingPhoto.value) return
   step.value = index
@@ -81,17 +64,13 @@ function moveTo(index: number) {
   uni.pageScrollTo({ scrollTop: 0, duration: 0 })
 }
 function previous() {
-  if (step.value > firstStep) moveTo(step.value - 1)
+  if (step.value > 0) moveTo(step.value - 1)
   else emit('cancel')
 }
 function next() {
   if (busy.value || choosingPhoto.value) return
   const invalid = stepErrors.value.findIndex((message, index) => index <= step.value && !!message)
   if (invalid >= 0) {
-    if (invalid < firstStep) {
-      error.value = '该资质当前无法申请，请返回资质列表刷新'
-      return
-    }
     if (invalid !== step.value) moveTo(invalid)
     attempted.value = true
     return
@@ -109,9 +88,8 @@ function next() {
       institutionsPath + '/applications',
       'POST',
       {
-        type: type.value,
-        storeId: props.store?.id ?? null,
-        institutionId: props.store ? undefined : props.subject?.id,
+        type: props.selectedType,
+        storeId: props.store.id,
         name: name.value.trim(),
         phone: phone.value.trim(),
         reference: reference.value.trim(),
@@ -130,12 +108,12 @@ function preview(path: string) {
 
 <template>
   <view class="application-form">
-    <view class="progress" :aria-label="'第 ' + (step - firstStep + 1) + ' 步，共 ' + visibleSteps.length + ' 步'">
+    <view class="progress" :aria-label="'第 ' + (step + 1) + ' 步，共 ' + steps.length + ' 步'">
       <view
-        v-for="(part, index) in visibleSteps"
+        v-for="(part, index) in steps"
         :key="part.label"
         class="progress-step"
-        :class="{ complete: index + firstStep < step, current: index + firstStep === step }"
+        :class="{ complete: index < step, current: index === step }"
       >
         <view class="progress-line" />
         <text>{{ part.label }}</text>
@@ -144,43 +122,9 @@ function preview(path: string) {
 
     <view class="step-body">
       <text class="step-title">{{ steps[step].title }}</text>
-      <text v-if="selectedType && step === firstStep" class="step-hint">
-        {{ institutionTypes[selectedType] }} · {{ store?.name || subject?.name || '独立机构' }}
-      </text>
+      <text v-if="step === 0" class="step-hint">{{ institutionTypes[selectedType] }} · {{ store.name }}</text>
 
       <template v-if="step === 0">
-        <text class="step-hint">{{ store?.name || subject?.name || '独立机构' }} · 每项资质单独审核</text>
-        <view class="choices" aria-role="radiogroup" aria-label="资质类型">
-          <button
-            v-for="id in types"
-            :id="'type-' + id"
-            :key="id"
-            :disabled="occupied.includes(id)"
-            class="choice"
-            :class="{ selected: type === id }"
-            aria-role="radio"
-            :aria-checked="type === id"
-            :aria-label="institutionTypes[id]"
-            @tap="selectType(id)"
-          >
-            <view class="choice-icon" :class="'icon-' + id">
-              <UiIcon :name="qualifications[id].icon" :size="21" />
-            </view>
-            <view class="choice-copy">
-              <text class="choice-title">{{ institutionTypes[id] }}</text>
-              <text class="choice-note">{{
-                occupied.includes(id)
-                  ? '已申请或已认证'
-                  : (id === 'serviceAgency' ? '周边服务、' : '') +
-                    institutionPermissions[id].map((key) => institutionContent[key].label).join('、')
-              }}</text>
-            </view>
-            <view class="choice-radio" aria-hidden="true"><view v-if="type === id" class="radio-dot" /></view>
-          </button>
-        </view>
-      </template>
-
-      <template v-else-if="step === 1">
         <view class="form-field">
           <text class="field-label">机构全称</text>
           <input
@@ -208,11 +152,11 @@ function preview(path: string) {
             placeholder="手机号码或带区号的座机号码"
           />
           <text v-if="attempted && phoneError" class="field-error">{{ phoneError }}</text>
-          <text class="field-help">认证后会显示在机构主页，供用户咨询。</text>
+          <text class="field-help">用于这项资质的公开业务咨询。</text>
         </view>
       </template>
 
-      <template v-else-if="step === 2">
+      <template v-else-if="step === 1">
         <view class="form-field">
           <text class="field-label">
             {{ referenceLabel }}
@@ -235,9 +179,9 @@ function preview(path: string) {
           <text v-if="attempted && proofError" class="field-error">{{ proofError }}</text>
           <text class="field-help">
             {{
-              type && isClinical(type)
+              isClinical(selectedType)
                 ? '请上传与所选门店地址一致的动物诊疗许可证。'
-                : type === 'charity'
+                : selectedType === 'charity'
                   ? '请上传慈善组织登记材料。'
                   : '可上传登记证照、团队合作证明或经办授权。'
             }}图片仅供审核。
@@ -264,18 +208,18 @@ function preview(path: string) {
         <view class="review-section">
           <view class="review-heading">
             <text>机构资料</text>
-            <button class="inline-action" :disabled="busy" @tap="moveTo(1)">修改资料</button>
+            <button class="inline-action" :disabled="busy" @tap="moveTo(0)">修改资料</button>
           </view>
           <text class="review-name">{{ name }}</text>
           <view class="review-row">
             <text>资质类型</text>
-            <text class="review-value">{{ type && institutionTypes[type] }}</text>
+            <text class="review-value">{{ institutionTypes[selectedType] }}</text>
           </view>
           <view class="review-row">
-            <text>经营地点</text>
-            <text class="review-value">{{ store?.name || subject?.name || '机构独立入驻' }}</text>
+            <text>所属门店</text>
+            <text class="review-value">{{ store.name }}</text>
           </view>
-          <text v-if="store?.address" class="review-address">{{ store.address }}</text>
+          <text v-if="store.address" class="review-address">{{ store.address }}</text>
           <view class="review-row">
             <text>联系电话</text>
             <text class="review-value">{{ phone }}</text>
@@ -284,7 +228,7 @@ function preview(path: string) {
         <view class="review-section">
           <view class="review-heading">
             <text>认证材料</text>
-            <button class="inline-action" :disabled="busy" @tap="moveTo(2)">修改材料</button>
+            <button class="inline-action" :disabled="busy" @tap="moveTo(1)">修改材料</button>
           </view>
           <view v-if="reference.trim()" class="review-row">
             <text>{{ referenceLabel }}</text>
@@ -309,7 +253,7 @@ function preview(path: string) {
 
     <view class="step-footer">
       <button id="form-back" class="back-button" :disabled="busy || choosingPhoto" @tap="previous">
-        {{ step === firstStep ? '取消' : '上一步' }}
+        {{ step === 0 ? '取消' : '上一步' }}
       </button>
       <button
         id="form-next"
@@ -365,8 +309,6 @@ function preview(path: string) {
 }
 .step-title,
 .step-hint,
-.choice-title,
-.choice-note,
 .field-label,
 .field-help,
 .field-error,
@@ -386,94 +328,6 @@ function preview(path: string) {
   color: var(--muted);
   font-size: 13px;
   line-height: 1.55;
-}
-.choices {
-  margin-top: 14px;
-}
-.choice {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 63px;
-  margin: 0;
-  padding: 11px 9px;
-  border: 1px solid transparent;
-  border-bottom-color: #f1efe9;
-  border-radius: 0;
-  background: #fff;
-  color: var(--ink);
-  text-align: left;
-}
-.choice.selected {
-  border-color: #efcf68;
-  border-radius: 12px;
-  background: #fff9e5;
-}
-.choice-icon {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 37px;
-  height: 37px;
-  border-radius: 11px;
-}
-.icon-merchant {
-  background: #fff0db;
-}
-.icon-hospital {
-  background: #e5f2e8;
-}
-.icon-rescue {
-  background: #f8e9eb;
-}
-.icon-charity {
-  background: #fdece3;
-}
-.icon-school {
-  background: #fff2c6;
-}
-.choice-copy {
-  flex: 1;
-  min-width: 0;
-}
-.choice-title {
-  font-size: 15px;
-  font-weight: 650;
-  line-height: 1.4;
-}
-.choice-note {
-  margin-top: 3px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.choice-radio {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 19px;
-  height: 19px;
-  border: 1px solid #bcb8ae;
-  border-radius: 50%;
-}
-.selected .choice-radio {
-  border-color: #956a05;
-}
-.radio-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #956a05;
-}
-.no-store {
-  padding: 16px;
-  border-radius: 12px;
-  background: #faf8f3;
 }
 .inline-action {
   min-height: 38px;

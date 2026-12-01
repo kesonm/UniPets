@@ -70,8 +70,8 @@ const { error, loading, refresh } = pageLoad(
   async () => {
     if (!user.value) return
     const { items } = await api<{ items: InstitutionApplication[] }>(institutionsPath + '/workspace')
-    application.value = items.find((a) => a.id === id.value && a.status === 'approved' && a.available)
-    if (!application.value) throw new Error('此项认证暂不可用于发布，请查看机构入驻记录')
+    application.value = items.find((a) => a.id === id.value && a.storeId && a.status === 'approved' && a.available)
+    if (!application.value) throw new Error('此项资质暂不可用于发布，请到门店设置查看资质管理')
     if (fixedType.value && !options.value.some(o => o.id === fixedType.value)) throw new Error('当前资质没有这项发布权限')
     if (!options.value.some((o) => o.id === type.value)) type.value = options.value[0]?.id
   },
@@ -173,7 +173,7 @@ function publish() {
         <view class="card">
           <text class="heading">发布到 · {{ application.subjectName || application.storeName || application.name }}</text>
           <text class="sub">
-            {{ institutionTypes[application.type] }} · {{ application.storeName || '独立机构' }}
+            {{ institutionTypes[application.type] }}
           </text>
         </view>
         <view class="card">

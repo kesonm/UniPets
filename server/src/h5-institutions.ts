@@ -6,7 +6,6 @@ import {
   institutionContent,
   institutionPermissions,
   isQualification,
-  qualifications,
   isClinical,
   type QualificationType,
   type ContentType,
@@ -59,7 +58,10 @@ institutionsRouter.post('/applications', requireAuth, async (req, res) => {
       name: z.string().trim().min(2, '请填写机构全称').max(120),
       type: typeInput,
       institutionId: uuid.optional(),
-      storeId: uuid.nullable(),
+      storeId: z.string({
+        required_error: '请先绑定门店，再申请资质',
+        invalid_type_error: '请先绑定门店，再申请资质',
+      }).uuid('请选择已绑定的门店'),
       phone: z.string().trim().max(40).refine(servicePhone, '请填写机构联系电话'),
       reference: z.string().trim().max(120),
       notes: z.string().trim().max(800),
@@ -68,14 +70,13 @@ institutionsRouter.post('/applications', requireAuth, async (req, res) => {
     .strict()
     .parse(req.body)
   if (!input.proofs.length) throw new HttpError(400, '请上传机构证明材料')
-  if (qualifications[input.type].site && !input.storeId) throw new HttpError(400, '请选择已绑定的经营地点')
   if ((isClinical(input.type) || input.type === 'charity') && !input.reference)
     throw new HttpError(400, '请填写对应的证照编号')
   const proofs = await Promise.all(input.proofs.map(readPostImage))
   const id = randomUUID()
   try {
     await transaction(async (conn) => {
-      const site = input.storeId ? await ownedSite(conn, req.user.id, input.storeId) : undefined
+      const site = await ownedSite(conn, req.user.id, input.storeId)
       const org = await resolveSubject(conn, req.user.id, site, input.name, input.institutionId)
       await conn.execute(
         `INSERT INTO h5_institution_applications
@@ -87,9 +88,9 @@ institutionsRouter.post('/applications', requireAuth, async (req, res) => {
           input.name,
           input.type,
           input.storeId,
-          site?.address ?? null,
-          site?.latitude ?? null,
-          site?.longitude ?? null,
+          site.address,
+          site.latitude,
+          site.longitude,
           input.phone,
           input.reference,
           input.notes,

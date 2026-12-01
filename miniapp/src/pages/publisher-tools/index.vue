@@ -1,13 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import {
-  institutionTypes,
-  isQualification,
-  qualifications,
-  type InstitutionApplication,
-  type QualificationType,
-} from '../../../../shared/institutions.mjs'
+import { institutionTypes, isQualification, type InstitutionApplication, type QualificationType } from '../../../../shared/institutions.mjs'
 import type { BoundStore } from '../../../../src/h5/types'
 import { api, confirm, go, toast, user } from '../../lib/client'
 import { institutionsPath, type PublisherSubject } from '../../lib/institutions'
@@ -20,287 +14,113 @@ import LoadState from '../../components/LoadState.vue'
 import LoginCard from '../../components/LoginCard.vue'
 import FloatingDeskPet from '../../components/FloatingDeskPet.vue'
 
-const tabs = [
-  { id: 'publish', name: '发布内容' },
-  { id: 'apply', name: '资质管理' },
-  { id: 'profile', name: '主页资料' },
-] as const
-type WorkspaceTab = (typeof tabs)[number]['id']
-const tab = ref<WorkspaceTab>('publish')
-const loadedOwner = ref('')
-const items = ref<InstitutionApplication[]>([]),
-  stores = ref<BoundStore[]>([])
-const selected = ref('')
-let linkedSubject = ''
+const titles = { publish: '发布内容', apply: '资质管理', profile: '主页资料' } as const
+const tab = ref<keyof typeof titles>('publish')
+const storeId = ref('')
+const store = ref<BoundStore>()
+const records = ref<InstitutionApplication[]>([])
 const requestedType = ref<QualificationType>()
-const independentForm = ref(false)
-const subjects = computed(() => {
-  const result: PublisherSubject[] = stores.value.map((store) => ({
-    kind: 'store',
-    id: store.id,
-    name: store.name,
-    phone: store.phone || '',
-    store,
-  }))
-  const seen = new Set<string>()
-  for (const a of items.value)
-    if (!a.storeId && !seen.has(a.institutionId)) {
-      seen.add(a.institutionId)
-      result.push({ kind: 'org', id: a.institutionId, name: a.subjectName || a.name, phone: a.phone })
-    }
-  return result
-})
-const subject = computed(() => subjects.value.find((s) => s.kind + ':' + s.id === selected.value))
-const organizations = computed(() => subjects.value.filter(s => s.kind === 'org'))
-const records = computed(() =>
-  items.value.filter((a) =>
-    subject.value?.kind === 'store'
-      ? a.storeId === subject.value.id
-      : subject.value?.kind === 'org' && !a.storeId && a.institutionId === subject.value.id
-  )
-)
-const approved = computed(() =>
-  records.value.filter((a) => a.status === 'approved' && a.available)
-)
-const occupied = computed(() =>
-  records.value
-    .filter((a) => a.status === 'approved' || a.status === 'pending')
-    .map((a) => a.type)
-)
+const loadedOwner = ref('')
+const subject = computed<PublisherSubject | undefined>(() => store.value && ({
+  kind: 'store', id: store.value.id, name: store.value.name, phone: store.value.phone || '', store: store.value,
+}))
+const approved = computed(() => records.value.filter(a => a.status === 'approved' && a.available))
 const applicationType = computed(() => {
   const type = requestedType.value
-  const current = subject.value
-  if (!type || !current || current.store?.enabled === false || occupied.value.includes(type)) return
-  if (current.kind === 'store' || !qualifications[type].site) return type
+  if (!type || !store.value?.enabled) return
+  if (!records.value.some(a => a.type === type && (a.status === 'pending' || a.status === 'approved'))) return type
 })
-const initial = computed(() => records.value.find(record => record.type === applicationType.value))
-const editing = computed(() => independentForm.value || !!applicationType.value)
-const publishing = computed(() => !!subject.value && tab.value === 'publish' && !editing.value)
-onLoad((o) => {
-  if (o?.storeId) linkedSubject = 'store:' + o.storeId
-  else if (o?.orgId) linkedSubject = 'org:' + o.orgId
-  selected.value = linkedSubject
-  const task = tabs.find(item => item.id === o?.mode) ?? (o?.storeId ? tabs[0] : undefined)
-  if (task) {
-    tab.value = task.id
-    uni.setNavigationBarTitle({ title: task.name })
+const initial = computed(() => records.value.find(a => a.type === applicationType.value))
+const publishing = computed(() => !!store.value && tab.value === 'publish')
+
+onLoad(options => {
+  if (!options?.storeId) {
+    uni.redirectTo({ url: '/pages/stores/index' })
+    return
   }
-  if (tab.value === 'apply' && linkedSubject && typeof o?.type === 'string' && isQualification(o.type)) {
-    requestedType.value = o.type
+  storeId.value = options.storeId
+  if (options.mode === 'apply' || options.mode === 'profile') tab.value = options.mode
+  uni.setNavigationBarTitle({ title: titles[tab.value] })
+  if (tab.value === 'apply' && typeof options.type === 'string' && isQualification(options.type)) {
+    requestedType.value = options.type
   }
 })
+
 const { busy, run, error: actionError } = submitAction()
 let generation = 0
-const { loading, error, refresh } = pageLoad(
-  async () => {
-    const n = ++generation,
-      owner = user.value?.id
-    if (!owner) return
-    const [a, s] = await Promise.all([
-      api<{ items: InstitutionApplication[] }>(institutionsPath + '/workspace'),
-      api<{ stores: BoundStore[] }>('/h5/catalog/stores/mine'),
-    ])
-    if (n !== generation || owner !== user.value?.id) return
-    items.value = a.items
-    stores.value = s.stores
-    loadedOwner.value = owner
-    if (requestedType.value && !applicationType.value) requestedType.value = undefined
-  },
-  () => {
-    generation++
-    loadedOwner.value = ''
-    items.value = []
-    stores.value = []
-    selected.value = linkedSubject
-    independentForm.value = false
-  }
-)
-function chooseSubject() {
-  selected.value = ''
-}
-function select(s: PublisherSubject) {
-  selected.value = s.kind + ':' + s.id
-  actionError.value = ''
-}
-function openQualifications(kind: PublisherSubject['kind'], id: string, type?: QualificationType) {
-  go('publisher-tools', { mode: 'apply', [kind === 'store' ? 'storeId' : 'orgId']: id, ...(type ? { type } : {}) })
-}
-function selectTab(next: WorkspaceTab) {
-  if (next === 'apply' && subject.value) openQualifications(subject.value.kind, subject.value.id)
-  else tab.value = next
-}
-function openStoreQualifications(type: QualificationType) {
-  const store = stores.value[0]
-  if (store) openQualifications('store', store.id, type)
-  else go('stores')
-}
-function startApplication(type: QualificationType) {
-  if (subject.value) openQualifications(subject.value.kind, subject.value.id, type)
+const { loading, error, refresh } = pageLoad(async () => {
+  const n = ++generation, owner = user.value?.id
+  if (!owner || !storeId.value) return
+  const [workspace, mine] = await Promise.all([
+    api<{ items: InstitutionApplication[] }>(institutionsPath + '/workspace'),
+    api<{ stores: BoundStore[] }>('/h5/catalog/stores/mine'),
+  ])
+  if (n !== generation || owner !== user.value?.id) return
+  store.value = mine.stores.find(item => item.id === storeId.value)
+  records.value = workspace.items.filter(a => a.storeId === storeId.value)
+  loadedOwner.value = owner
+  if (!applicationType.value) requestedType.value = undefined
+}, () => {
+  generation++
+  loadedOwner.value = ''
+  store.value = undefined
+  records.value = []
+})
+
+function openQualifications(type?: QualificationType) {
+  if (store.value) go('publisher-tools', { mode: 'apply', storeId: store.value.id, ...(type ? { type } : {}) })
 }
 function closeForm() {
-  if (requestedType.value && getCurrentPages().length > 1) {
-    uni.navigateBack()
-    return true
-  }
-  requestedType.value = undefined
-  independentForm.value = false
-  return false
+  if (getCurrentPages().length > 1) uni.navigateBack()
+  else requestedType.value = undefined
 }
-async function submitted(id: string) {
+function submitted() {
   toast('已提交资质审核')
-  if (closeForm()) return
-  await refresh()
-  const record = items.value.find((item) => item.id === id)
-  if (record) {
-    const kind = record.storeId ? 'store' : 'org'
-    const subjectId = record.storeId ?? record.institutionId
-    if (tab.value !== 'apply' || selected.value !== kind + ':' + subjectId) {
-      if (tab.value !== 'apply') selected.value = kind + ':' + subjectId
-      openQualifications(kind, subjectId)
-    }
-  }
-}
-function openHome(s: PublisherSubject) {
-  go(s.kind === 'store' ? 'storefront' : 'institution', { id: s.id })
+  if (getCurrentPages().length === 1) void refresh()
+  closeForm()
 }
 function withdraw(a: InstitutionApplication) {
   return run(async () => {
-    if (
-      !(await confirm(
-        '撤回' + institutionTypes[a.type],
-        a.status === 'approved'
-          ? '撤回后会关闭此项资质的发布权限并停止展示对应的认证内容。'
-          : '确认撤回这次申请？'
-      ))
-    )
-      return
+    if (!(await confirm('撤回' + institutionTypes[a.type], a.status === 'approved'
+      ? '撤回后会关闭此项资质的发布权限并停止展示对应的认证内容。' : '确认撤回这次申请？'))) return
     await api(institutionsPath + '/applications/' + a.id + '/withdraw', 'POST', {})
     await refresh()
   })
 }
 </script>
 <template>
-  <view class="screen workspace" :class="{ wizard: editing, publishing }">
+  <view class="screen workspace" :class="{ wizard: applicationType, publishing }">
     <LoginCard v-if="!user" />
     <InstitutionApplicationForm
-      v-else-if="editing"
-      :key="applicationType ? selected + applicationType : 'independent'"
+      v-else-if="applicationType && store"
+      :key="store.id + applicationType"
       :initial="initial"
       :selected-type="applicationType"
-      :store="applicationType ? subject?.store : undefined"
-      :subject="applicationType && subject?.kind === 'org' ? subject : undefined"
-      :occupied="applicationType ? occupied : []"
+      :store="store"
       @cancel="closeForm"
       @submitted="submitted"
     />
-    <template v-else>
+    <template v-else-if="storeId">
       <LoadState :loading="loading" :error="error" @retry="refresh" />
       <template v-if="!loading && !error && loadedOwner === user?.id">
-        <view v-if="!subject && selected" class="card empty-card">当前账号无法管理此主体</view>
-        <view v-else-if="!subject" class="card subject-list">
-          <button v-for="s in organizations" :key="s.kind + s.id" class="subject-row" @tap="select(s)">
-            <text>{{ s.name }}</text
-            ><text class="sub">管理 ›</text>
-          </button>
-          <text v-if="!organizations.length" class="sub">暂无独立机构</text>
-          <button id="apply-independent" class="small" @tap="independentForm = true">申请独立机构资质</button>
-          <button v-if="!stores.length" class="text-button" @tap="go('stores')">绑定实体门店</button>
-        </view>
-        <QualificationList
-          v-else-if="tab === 'apply'"
-          :records="records"
-          :store="subject.store"
-          :has-bound-store="stores.length > 0"
-          :busy="busy"
-          @apply="startApplication"
-          @withdraw="withdraw"
-          @open-store="openStoreQualifications"
-        />
+        <view v-if="!store || !subject" class="card empty-card">当前账号无法管理这家门店</view>
+        <QualificationList v-else-if="tab === 'apply'" :store="store" :records="records" :busy="busy"
+          @apply="openQualifications" @withdraw="withdraw" />
+        <PublicationMenu v-else-if="tab === 'publish'" :subject="subject" :grants="approved" @qualify="openQualifications()" />
         <template v-else>
-          <template v-if="subject.kind === 'org'">
-            <text v-if="tab === 'profile'" class="heading org-name">{{ subject.name }}</text>
-            <view class="workspace-tabs">
-              <button
-                v-for="t in tabs"
-                :key="t.id"
-                :id="'tab-' + t.id"
-                class="workspace-tab"
-                :class="{ current: tab === t.id }"
-                @tap="selectTab(t.id)"
-              >{{ t.name }}</button>
-              <button class="org-switch" @tap="chooseSubject">机构列表</button>
-            </view>
-          </template>
-          <PublicationMenu v-if="tab === 'publish'" :subject="subject" :grants="approved" @qualify="selectTab('apply')" />
-          <template v-if="tab === 'profile'"
-            ><PublisherProfileEditor :subject="subject" /><button
-              class="small"
-              v-if="subject.kind === 'store' || approved.length"
-              @tap="openHome(subject)"
-            >
-              查看公开主页
-            </button></template
-          >
+          <PublisherProfileEditor :subject="subject" />
+          <button class="small" @tap="go('storefront', { id: store.id })">查看公开主页</button>
         </template>
         <text v-if="actionError" class="error">{{ actionError }}</text>
       </template>
     </template>
-    <FloatingDeskPet v-if="!editing && !publishing" />
+    <FloatingDeskPet v-if="store && !applicationType && !publishing" />
   </view>
 </template>
 <style scoped>
-.workspace.wizard {
-  padding: 0;
-}
+.workspace.wizard { padding: 0; }
 .workspace.publishing {
   padding-top: 8px;
   padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
-}
-.subject-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  padding: 14px 0;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  background: white;
-  text-align: left;
-}
-.subject-list {
-  display: grid;
-  gap: 12px;
-}
-.subject-list .small {
-  justify-self: start;
-}
-.workspace-tabs {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin: 0 0 12px;
-}
-.workspace-tab {
-  flex: 1;
-  padding: 8px 2px;
-  border: 0;
-  border-radius: 20px;
-  background: #fff;
-}
-.workspace-tabs .current {
-  background: #ffe05c;
-  font-weight: 700;
-}
-.org-switch {
-  flex: none;
-  padding: 8px 4px;
-  border: 0;
-  background: transparent;
-  color: var(--gold-ink);
-}
-.org-name {
-  margin: 0 0 10px;
 }
 </style>

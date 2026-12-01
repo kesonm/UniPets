@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import test from 'node:test'
 import sharp from 'sharp'
+import { qualificationIds } from '../../shared/institutions.mjs'
 import { createApp } from '../src/app.js'
 import { additionalRecommendationPosts } from '../src/h5-recommendations.js'
 import { config } from '../src/config.js'
@@ -96,6 +97,12 @@ test(
         403
       )
       assert.equal((await request(root + '/applications', owner.cookie, { ...form, proofs: [] })).status, 400)
+      for (const type of qualificationIds) {
+        const response = await request(root + '/applications', owner.cookie, { ...form, type, storeId: null })
+        assert.equal(response.status, 400, type)
+      }
+      assert.equal((await request(root + '/applications', admin.cookie, { ...form, storeId: undefined })).status, 400)
+      assert.equal((await request(root + '/workspace', owner.cookie)).data.items.length, 0)
       const submissions = await Promise.all([
         request(root + '/applications', owner.cookie, form),
         request(root + '/applications', owner.cookie, form),
@@ -167,16 +174,19 @@ test(
         (await request('/h5/catalog/' + petClass.data.id + '/participation', other.cookie, {})).status,
         400
       )
-      const standalone = await request(root + '/applications', owner.cookie, {
+      const rescue = await request(root + '/applications', owner.cookie, {
         ...form,
         type: 'rescue',
-        storeId: null,
       })
-      assert.equal(standalone.status, 201)
+      assert.equal(rescue.status, 201)
+      // A pending application from an older client cannot be approved without a store.
+      await db.execute('UPDATE h5_institution_applications SET store_id=NULL WHERE id=?', [rescue.data.id])
+      assert.equal((await request(review + '/' + rescue.data.id, admin.cookie, { status: 'approved' }, 'PATCH')).status, 409)
+      await db.execute('UPDATE h5_institution_applications SET store_id=? WHERE id=?', [site, rescue.data.id])
       assert.equal(
         (
           await request(
-            review + '/' + standalone.data.id,
+            review + '/' + rescue.data.id,
             admin.cookie,
             { status: 'rejected', reason: '请补合作证明' },
             'PATCH'
@@ -187,7 +197,6 @@ test(
       const again = await request(root + '/applications', owner.cookie, {
         ...form,
         type: 'rescue',
-        storeId: null,
       })
       assert.equal(again.status, 201)
       assert.equal(
@@ -452,7 +461,7 @@ test(
       assert.equal((await request(image)).status, 404)
       assert.ok(!(await request(orgListings)).data.listings.some((i: any) => i.id === itemId))
       assert.ok(!(await request(directory)).data.listings.some((i: any) => i.id === itemId))
-      assert.ok(!(await request(orgListings)).data.listings.some((i: any) => i.id === social.data.id))
+      assert.ok((await request(orgListings)).data.listings.some((i: any) => i.id === social.data.id))
       assert.equal(
         (await request(root + '/applications/' + merchant.data.id + '/withdraw', owner.cookie, {})).status,
         200

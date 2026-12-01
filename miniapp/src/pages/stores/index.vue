@@ -207,7 +207,7 @@ function publish() {
         <view v-if="!loading && canBindStore" class="card store-empty">
           <UiIcon name="entry-services" :size="28" />
           <text>还没有绑定门店</text>
-          <button class="text-button" @tap="go('publisher-tools')">独立机构管理</button>
+          <text class="sub">绑定门店后，可在门店设置中申请资质</text>
         </view>
       </template>
       <template v-else-if="selected?.enabled && selected.ready && !error">

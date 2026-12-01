@@ -39,10 +39,6 @@ const tools = [
       <view class="row-copy"><text>招聘岗位管理</text><text v-if="jobSummary" class="sub">{{ jobSummary }}</text></view>
       <UiIcon name="right" :size="12" />
     </button>
-    <button id="manage-independent" class="settings-row" @tap="go('publisher-tools')">
-      <view class="row-icon mint"><UiIcon name="entry-education" :size="17" /></view>
-      <text class="row-copy">独立机构管理</text><UiIcon name="right" :size="12" />
-    </button>
   </view>
 </template>
 

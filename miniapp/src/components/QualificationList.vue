@@ -12,14 +12,12 @@ import UiIcon from './UiIcon.vue'
 
 const props = defineProps<{
   records: InstitutionApplication[]
-  store?: BoundStore
-  hasBoundStore: boolean
+  store: BoundStore
   busy: boolean
 }>()
 const emit = defineEmits<{
   apply: [type: QualificationType]
   withdraw: [record: InstitutionApplication]
-  openStore: [type: QualificationType]
 }>()
 
 const rows = computed(() => qualificationIds.map(type => {
@@ -27,21 +25,17 @@ const rows = computed(() => qualificationIds.map(type => {
   const history = props.records.filter(record => record.type === type)
   const active = history.find(record => record.status === 'approved' || record.status === 'pending')
   const record = active ?? history[0]
-  const needsStore = !props.store && qualifications[type].site
-  let action = record ? '重新认证' : '去认证'
-  if (needsStore) action = props.hasBoundStore ? '到门店办理' : '先绑定门店'
-  return { type, active, record, needsStore, action }
+  return { type, active, record, action: record ? '重新认证' : '去认证' }
 }))
 
 function apply(row: (typeof rows.value)[number]) {
-  if (props.busy || row.active || props.store?.enabled === false) return
-  if (row.needsStore) emit('openStore', row.type)
-  else emit('apply', row.type)
+  if (props.busy || row.active || !props.store.enabled) return
+  emit('apply', row.type)
 }
 </script>
 
 <template>
-  <view v-if="store && !store.enabled" class="qualification-notice">门店已停用，恢复营业后可申请资质。</view>
+  <view v-if="!store.enabled" class="qualification-notice">门店已停用，恢复营业后可申请资质。</view>
   <view class="qualification-list">
     <view
       v-for="row in rows"
@@ -69,7 +63,7 @@ function apply(row: (typeof rows.value)[number]) {
         :id="'apply-' + row.type"
         class="apply-action"
         :aria-label="qualifications[row.type].label + '，' + row.action"
-        :disabled="busy || store?.enabled === false"
+        :disabled="busy || !store.enabled"
         @tap.stop="apply(row)"
       >{{ row.action }}</button>
     </view>
