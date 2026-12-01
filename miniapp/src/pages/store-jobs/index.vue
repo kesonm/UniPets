@@ -13,6 +13,7 @@ import { postPhotoLimitMb, readPhoto } from '../../lib/photo'
 
 type Store = {name:string;address:string;phone:string;cityCode:string|null;enabled:boolean}
 const storeId = ref('')
+const openWriteOnLoad = ref(false)
 const endpoint = computed(() => '/h5/jobs/mine/'+storeId.value)
 const store = ref<Store>()
 const jobs = ref<StoreJob[]>([])
@@ -33,7 +34,10 @@ const hasMore = ref(false)
 const paging = ref(false)
 let revision = 0
 
-onLoad(options => { storeId.value = options?.storeId || '' })
+onLoad(options => {
+  storeId.value = options?.storeId || ''
+  openWriteOnLoad.value = options?.mode === 'write'
+})
 
 async function loadJobs(next: number) {
   const current = ++revision
@@ -50,6 +54,10 @@ const {loading,error,refresh} = pageLoad(async () => {
   if (!user.value) return
   if (!storeId.value) throw new Error('请从「我的 → 宠物门店」打开招聘管理')
   await loadJobs(1)
+  if (openWriteOnLoad.value && storeReady.value) {
+    openWriteOnLoad.value = false
+    startJob()
+  }
 }, () => {
   revision++
   store.value = undefined

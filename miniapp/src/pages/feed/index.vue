@@ -48,6 +48,7 @@ const mineTab = ref('published'),
   body = ref(''),
   reply = ref('')
 const storeId = ref('')
+const initialStoreId = ref('')
 const stores = ref<{id:string;label:string}[]>([])
 const editingStore = ref(false)
 const selectedPet = computed(() => pets.value.find(pet => pet.id === petId.value))
@@ -66,6 +67,8 @@ watch(petId, () => {
 })
 onLoad((q) => {
   id.value = q?.id || ''
+  initialStoreId.value = q?.storeId || ''
+  if (initialStoreId.value) storeId.value = initialStoreId.value
   mode.value = q?.mode || (id.value ? 'detail' : 'all')
   if (mode.value === 'write') uni.setNavigationBarTitle({ title: '发动态' })
   if (q?.tab === 'favorites') mineTab.value = 'favorites'
@@ -94,6 +97,9 @@ async function load() {
   if (mode.value === 'write' && user.value) {
     const [p, a, options] = await Promise.all([listPets(), api<{ assets: Asset[] }>('/assets?kind=photo'), publishingStoreOptions()])
     stores.value = options
+    if (!storeId.value && initialStoreId.value && options.some(option => option.id === initialStoreId.value)) {
+      storeId.value = initialStoreId.value
+    }
     if (!options.some(option => option.id === storeId.value)) storeId.value = ''
     pets.value = p
     assets.value = a.assets

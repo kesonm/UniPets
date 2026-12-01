@@ -74,7 +74,7 @@ function save() {
   </view>
 </template>
 <style scoped>
-.profile-editor { min-height:100vh; padding:20px 19px calc(24px + env(safe-area-inset-bottom,0px)); background:#fff; }
+.profile-editor { padding:18px 15px; border:1px solid var(--border); border-radius:16px; background:var(--paper); }
 .editor-title,.field-title,.editor-caption { display:block; }
 .editor-title { font-size:21px; font-weight:700; }
 .editor-caption { margin-top:5px; color:var(--muted); font-size:12px; line-height:1.6; }

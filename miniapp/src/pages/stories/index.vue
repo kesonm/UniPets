@@ -27,6 +27,7 @@ const fav = ref<StorySummary[]>([]),
   scenes = ref<string[]>(['']),
   cover = ref('')
 const storeId = ref('')
+const initialStoreId = ref('')
 const stores = ref<{id:string;label:string}[]>([])
 const assets = ref<Asset[]>([]),
   photos = computed(() => [
@@ -35,6 +36,7 @@ const assets = ref<Asset[]>([]),
   ])
 const list = computed(() => (mode.value === 'all' ? stories.value : showFav.value ? fav.value : mine.value))
 onLoad((o) => {
+  initialStoreId.value = o?.storeId || ''
   id.value = o?.id || ''
   mode.value = o?.mode || (id.value ? 'read' : 'all')
   if (mode.value === 'mine' || mode.value === 'write') {
@@ -79,7 +81,7 @@ async function load() {
       title.value = draft?.title || ''
       scenes.value = draft?.scenes || ['']
       cover.value = draft?.coverAssetId || ''
-      storeId.value = draft?.storeId || ''
+      storeId.value = draft ? draft.storeId || '' : initialStoreId.value
       loadedDraft = !!petId.value
     }
     if (!options.some(option => option.id === storeId.value)) storeId.value = ''

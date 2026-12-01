@@ -118,7 +118,8 @@ const entries = computed(() => qualificationIds.map(type => {
 }))
 function openQualification(type: QualificationType) {
   if (!user.value) { nextQualification.value = type; loginDialog.value = true; return }
-  go('qualification', {type})
+  const grant = currentQualification(applications.value, type)
+  go('qualification', grant?.status === 'approved' && grant.available ? {id: grant.id} : {type})
 }
 function closeLogin() {
   loginDialog.value = false
