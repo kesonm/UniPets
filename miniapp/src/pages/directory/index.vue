@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { institutionContent } from '../../../../shared/institutions.mjs'
 import { institutionImage } from '../../lib/institutions'
-import { onLoad } from '@dcloudio/uni-app'
+import { onHide, onLoad, onPageScroll } from '@dcloudio/uni-app'
 import { businessModules, isBusinessModule, type Listing } from '../../../../src/h5/business'
 import { transportRouteFor } from '../../../../src/h5/transport-routes'
 import type { H5Event, H5EventRegistration, H5TrainingCourse } from '../../../../src/h5/types'
@@ -20,6 +20,9 @@ import BrowseToolbar from '../../components/BrowseToolbar.vue'
 import ChoiceField from '../../components/ChoiceField.vue'
 import AdoptionPanel from '../../components/AdoptionPanel.vue'
 import DirectoryListing from '../../components/DirectoryListing.vue'
+import FloatingDeskPet from '../../components/FloatingDeskPet.vue'
+import MedicalChannel from '../../components/MedicalChannel.vue'
+import MedicalProjectDetail from '../../components/MedicalProjectDetail.vue'
 import LoginCard from '../../components/LoginCard.vue'
 import StoreLink from '../../components/StoreLink.vue'
 import LoadState from '../../components/LoadState.vue'
@@ -52,9 +55,16 @@ const pets = ref<Pet[]>([]),
 const category = ref('')
 const forwarding = ref(false)
 const browse = computed(() => !id.value && !['events','training'].includes(section.value))
-const customChannel = computed(() => browse.value && section.value === 'travel')
+const medicalList = computed(() => browse.value && section.value === 'medical')
+const medicalProject = computed(() => item.value?.module === 'medical' && item.value.kind !== 'product' ? item.value : null)
+const medicalPetExpanded = ref(false)
+function dockMedicalPet() { medicalPetExpanded.value = false }
+onPageScroll(dockMedicalPet)
+onHide(dockMedicalPet)
+const customChannel = computed(() => browse.value && (section.value === 'travel' || medicalList.value))
 const searchPlaceholder = computed(() => {
   if (section.value === 'shop') return '搜索商品或商家'
+  if (section.value === 'medical') return '搜项目或医院'
   if (section.value === 'travel') return '搜索宠物专线、出游活动或攻略'
   return '搜索名称、机构或地点'
 })
@@ -117,7 +127,7 @@ async function load() {
     const district = selectedLocation.value?.district.id
     const listings = section.value === 'shop'
       ? (await api<{ listings: Listing[] }>('/h5/catalog?kind=product' + (district ? '&district=' + encodeURIComponent(district) : ''))).listings
-      : await searchListings(section.value, query.value, district, {category: category.value})
+      : await searchListings(section.value, query.value, district, {category: category.value, local: medicalList.value})
     if (current === listRequest) items.value = listings
   }
   if (user.value && id.value && needsPet.value) {
@@ -179,15 +189,15 @@ const institutionStart = computed(() => {
 function previewPhoto(current:string) { uni.previewImage({current,urls:institutionPhotos.value}) }
 </script>
 <template>
-  <view v-if="!forwarding" class="screen menu-screen" :class="browse ? 'channel-bg-' + section : ''" :style="layout">
+  <view v-if="!forwarding" class="screen menu-screen" :class="section === 'medical' ? 'medical-screen' : browse ? 'channel-bg-' + section : ''" :style="layout">
     <BrowseToolbar v-if="browse" v-model="q"
       :placeholder="searchPlaceholder" @search="search" />
-    <BrowseToolbar v-else :title="names[section]" />
+    <BrowseToolbar v-else :title="section === 'medical' ? '项目详情' : names[section]" />
     <view v-if="browse && categories.length && !customChannel" class="browse-filters">
       <ChoiceField :model-value="category" :options="categories" appearance="filter" @update:model-value="chooseCategory" />
       <BrowseLocation @change="refresh" />
     </view>
-    <LoadState v-if="section !== 'shop' || id" :loading="loading" :error="error" @retry="refresh" />
+    <LoadState v-if="!medicalList && (section !== 'shop' || id)" :loading="loading" :error="error" @retry="refresh" />
     <text v-if="actionError" class="error">{{ actionError }}</text>
     <template v-if="!id">
       <template v-if="section === 'events'">
@@ -209,6 +219,17 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
       </template>
       <ShopShelf v-else-if="section === 'shop'" :listings="items" :query="query" filter
         :loading="loading" :error="error" @location-change="refresh" @retry="refresh" />
+      <MedicalChannel
+        v-else-if="medicalList"
+        :items="items"
+        :category="category"
+        :query="query"
+        :loading="loading"
+        :error="error"
+        @update:category="chooseCategory"
+        @location-change="refresh"
+        @retry="refresh"
+      />
       <TravelChannel
         v-else-if="section === 'travel'"
         :items="items"
@@ -226,7 +247,9 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
       </view>
     </template>
     <template v-if="event || item">
-      <view class="card">
+      <MedicalProjectDetail v-if="medicalProject" :item="medicalProject" :photos="institutionPhotos" :start="institutionStart"
+        @preview="previewPhoto" @call="callInstitution" @copy="copyLink" />
+      <view v-else class="card">
         <text class="title">{{ event?.title || item?.title }}</text>
         <button v-if="item?.qualificationId" class="text-button" @tap="go('qualification',{id:item.qualificationId})">{{ item.provider }} · 机构主页 ›</button>
         <button v-else-if="item?.institutionId && !item.storeId" class="text-button" @tap="go('institution',{id:item.institutionId})">查看认证机构主页 ›</button>
@@ -281,9 +304,19 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
         <button @tap="go('orders')">查看购物车</button>
       </view>
     </template>
+    <FloatingDeskPet :docked="medicalList && !medicalPetExpanded" @expand="medicalPetExpanded = true" />
   </view>
 </template>
 <style scoped>
+.medical-screen {
+  min-height: 100vh;
+  background: #fff;
+  --browse-search-bg: #f3f7f4;
+  --browse-search-border: #e0e9e3;
+  --browse-search-button: #216b4d;
+  --browse-search-ink: #fff;
+  --browse-location-ink: #296348;
+}
 .channel-bg-travel { background: linear-gradient(180deg, #ebf4fc 0%, var(--canvas) 220px); }
 .institution-photo { display:block; width:100%; height:auto; margin:8px 0; border-radius:10px; }
 .product-detail-cover { display: block; width: 100%; height: min(83vw,360px); margin: 10px 0; border-radius: 12px; background: var(--canvas); }

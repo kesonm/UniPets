@@ -2,7 +2,7 @@
 import { changeBrowseLocation, openMapPicker, saveBrowseLocation, selectedLocation } from '../lib/location'
 import UiIcon from './UiIcon.vue'
 
-const props = defineProps<{ placeholder?: string; nearby?: boolean }>()
+const props = withDefaults(defineProps<{ placeholder?: string; nearby?: boolean }>(), { nearby: undefined })
 const emit = defineEmits<{ change: []; 'update:nearby': [value: boolean] }>()
 
 async function choose() {
@@ -38,5 +38,5 @@ async function choose() {
 </template>
 
 <style scoped>
-.browse-location { color: var(--gold-ink); }
+.browse-location { color: var(--browse-location-ink, var(--gold-ink)); }
 </style>

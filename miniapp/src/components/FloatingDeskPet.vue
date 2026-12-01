@@ -5,6 +5,9 @@ import { companionAction, companionBubble, tapCompanion } from '../lib/companion
 import { currentDeskPet, deskPetEnabled, deskPetPosition, saveDeskPetPosition } from '../lib/desk-pet'
 import DeskPetStage from './DeskPetStage.vue'
 
+defineProps<{ docked?: boolean }>()
+const emit = defineEmits<{ expand: [] }>()
+
 const PET_SIZE = 84
 const MARGIN_X = 8
 const TAB_ROUTES = new Set([
@@ -141,8 +144,12 @@ watch(
 </script>
 
 <template>
+  <button v-if="visible && docked" class="desk-pet-dock" aria-label="展开桌宠" @tap="emit('expand')">
+    <image v-if="currentDeskPet.avatar" class="dock-avatar" :src="currentDeskPet.avatar" mode="aspectFit" />
+    <DeskPetStage v-else :pet="currentDeskPet" :size="20" paused />
+  </button>
   <view
-    v-if="visible"
+    v-else-if="visible"
     class="floating-desk-pet"
     :class="{ dragging }"
     :style="wrapStyle"
@@ -159,6 +166,23 @@ watch(
 </template>
 
 <style scoped>
+.desk-pet-dock {
+  position: fixed;
+  z-index: 60;
+  right: 0;
+  bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid #dce7df;
+  border-right: 0;
+  border-radius: 12px 0 0 12px;
+  background: #f4f8f5;
+}
+.dock-avatar { width: 20px; height: 24px; }
 .floating-desk-pet {
   position: fixed;
   left: 0;

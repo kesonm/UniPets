@@ -52,9 +52,9 @@ function back() {
   gap: 6px;
   min-width: 0;
   padding: 2px 3px 2px 9px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--browse-search-border, var(--border));
   border-radius: 22px;
-  background: var(--paper);
+  background: var(--browse-search-bg, var(--paper));
 }
 .browse-search input {
   flex: 1;
@@ -73,7 +73,8 @@ function back() {
   padding: 3px 8px;
   border: 0;
   border-radius: 18px;
-  background: var(--yellow);
+  background: var(--browse-search-button, var(--yellow));
+  color: var(--browse-search-ink, #33290d);
   font-size: 12px;
 }
 .browse-title { flex: 1; min-width: 0; padding-right: 3px; text-align: center; font-weight: 650; }
