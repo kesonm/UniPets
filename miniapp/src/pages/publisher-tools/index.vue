@@ -75,6 +75,7 @@ const applicationType = computed(() => {
 })
 const initial = computed(() => records.value.find(record => record.type === applicationType.value))
 const editing = computed(() => independentForm.value || !!applicationType.value)
+const publishing = computed(() => !!subject.value && tab.value === 'publish' && !editing.value)
 onLoad((o) => {
   if (o?.storeId) linkedSubject = 'store:' + o.storeId
   else if (o?.orgId) linkedSubject = 'org:' + o.orgId
@@ -179,7 +180,7 @@ function withdraw(a: InstitutionApplication) {
 }
 </script>
 <template>
-  <view class="screen workspace" :class="{ wizard: editing }">
+  <view class="screen workspace" :class="{ wizard: editing, publishing }">
     <LoginCard v-if="!user" />
     <InstitutionApplicationForm
       v-else-if="editing"
@@ -216,23 +217,20 @@ function withdraw(a: InstitutionApplication) {
           @open-store="openStoreQualifications"
         />
         <template v-else>
-          <view v-if="subject.kind === 'org' || tab === 'publish'" class="subject-head">
-            <view
-              ><text class="sub">发布主体</text><text class="heading">{{ subject.name }}</text></view
-            >
-            <button v-if="subject.kind === 'org'" class="small" @tap="chooseSubject">机构列表</button>
-          </view>
-          <view v-if="subject.kind === 'org'" class="workspace-tabs"
-            ><button
-              v-for="t in tabs"
-              :key="t.id"
-              :id="'tab-' + t.id"
-              :class="{ current: tab === t.id }"
-              @tap="selectTab(t.id)"
-            >
-              {{ t.name }}
-            </button></view
-          >
+          <template v-if="subject.kind === 'org'">
+            <text v-if="tab === 'profile'" class="heading org-name">{{ subject.name }}</text>
+            <view class="workspace-tabs">
+              <button
+                v-for="t in tabs"
+                :key="t.id"
+                :id="'tab-' + t.id"
+                class="workspace-tab"
+                :class="{ current: tab === t.id }"
+                @tap="selectTab(t.id)"
+              >{{ t.name }}</button>
+              <button class="org-switch" @tap="chooseSubject">机构列表</button>
+            </view>
+          </template>
           <PublicationMenu v-if="tab === 'publish'" :subject="subject" :grants="approved" @qualify="selectTab('apply')" />
           <template v-if="tab === 'profile'"
             ><PublisherProfileEditor :subject="subject" /><button
@@ -247,28 +245,22 @@ function withdraw(a: InstitutionApplication) {
         <text v-if="actionError" class="error">{{ actionError }}</text>
       </template>
     </template>
-    <FloatingDeskPet v-if="!editing" />
+    <FloatingDeskPet v-if="!editing && !publishing" />
   </view>
 </template>
 <style scoped>
 .workspace.wizard {
   padding: 0;
 }
-.subject-head,
+.workspace.publishing {
+  padding-top: 8px;
+  padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+}
 .subject-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-}
-.subject-head {
-  padding: 10px 3px 16px;
-}
-.subject-head .heading,
-.subject-head .sub {
-  display: block;
-}
-.subject-row {
   width: 100%;
   padding: 14px 0;
   border: 0;
@@ -286,11 +278,13 @@ function withdraw(a: InstitutionApplication) {
 }
 .workspace-tabs {
   display: flex;
-  gap: 8px;
-  margin: 0 0 16px;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 12px;
 }
-.workspace-tabs button {
+.workspace-tab {
   flex: 1;
+  padding: 8px 2px;
   border: 0;
   border-radius: 20px;
   background: #fff;
@@ -299,7 +293,14 @@ function withdraw(a: InstitutionApplication) {
   background: #ffe05c;
   font-weight: 700;
 }
-.workspace .heading {
-  margin: 0;
+.org-switch {
+  flex: none;
+  padding: 8px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--gold-ink);
+}
+.org-name {
+  margin: 0 0 10px;
 }
 </style>
