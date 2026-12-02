@@ -7,9 +7,9 @@ import { businessModules, isBusinessModule, type Listing } from '../../../../src
 import { transportRouteFor } from '../../../../src/h5/transport-routes'
 import type { H5Event, H5EventRegistration, H5TrainingCourse } from '../../../../src/h5/types'
 import type { Pet } from '../../../../src/lib/types'
-import { api, user, go, productCover, toast } from '../../lib/client'
+import { api, user, go, toast } from '../../lib/client'
 import { listPets } from '../../lib/pets'
-import { addProduct, money } from '../../lib/cart'
+import { money } from '../../lib/cart'
 import { recordInstitutionVisit } from '../../lib/home'
 import { searchListings } from '../../lib/directory'
 import { pageLoad, submitAction } from '../../lib/page'
@@ -17,13 +17,16 @@ import { selectedLocation } from '../../lib/location'
 import { useMenuLayout } from '../../lib/tab-page'
 import BrowseLocation from '../../components/BrowseLocation.vue'
 import BrowseToolbar from '../../components/BrowseToolbar.vue'
+import CharityChannel from '../../components/CharityChannel.vue'
 import ChoiceField from '../../components/ChoiceField.vue'
 import AdoptionPanel from '../../components/AdoptionPanel.vue'
 import DirectoryListing from '../../components/DirectoryListing.vue'
+import EducationChannel from '../../components/EducationChannel.vue'
+import LoginCard from '../../components/LoginCard.vue'
 import FloatingDeskPet from '../../components/FloatingDeskPet.vue'
 import MedicalChannel from '../../components/MedicalChannel.vue'
 import MedicalProjectDetail from '../../components/MedicalProjectDetail.vue'
-import LoginCard from '../../components/LoginCard.vue'
+import ProductDetail from '../../components/ProductDetail.vue'
 import StoreLink from '../../components/StoreLink.vue'
 import LoadState from '../../components/LoadState.vue'
 import PetPicker from '../../components/PetPicker.vue'
@@ -61,11 +64,13 @@ const medicalPetExpanded = ref(false)
 function dockMedicalPet() { medicalPetExpanded.value = false }
 onPageScroll(dockMedicalPet)
 onHide(dockMedicalPet)
-const customChannel = computed(() => browse.value && (section.value === 'travel' || medicalList.value))
+const customChannel = computed(() => browse.value && ['charity', 'medical', 'travel', 'education'].includes(section.value))
 const searchPlaceholder = computed(() => {
   if (section.value === 'shop') return '搜索商品或商家'
+  if (section.value === 'charity') return '搜索领养毛孩子、救助进展或公益活动'
   if (section.value === 'medical') return '搜项目或医院'
   if (section.value === 'travel') return '搜索宠物专线、出游活动或攻略'
+  if (section.value === 'education') return '搜索训练课、宠主课堂或职业班'
   return '搜索名称、机构或地点'
 })
 const freightRoute = computed(() => item.value ? transportRouteFor(item.value) : null)
@@ -87,7 +92,7 @@ onLoad((o) => {
     uni.redirectTo({ url: '/pages/services/index' + (id.value ? '?id=' + encodeURIComponent(id.value) : '') })
     return
   }
-  if ((section.value === 'immortality' || section.value === 'travel') && !id.value) {
+  if ((section.value === 'immortality' || section.value === 'travel' || section.value === 'charity' || section.value === 'education') && !id.value) {
     forwarding.value = true
     uni.redirectTo({
       url: '/pages/' + section.value + '/index',
@@ -166,14 +171,6 @@ function join() {
     toast(event.value ? '报名成功' : '参与记录已保存')
   })
 }
-function add() {
-  return run(async () => {
-    if (item.value) {
-      addProduct(item.value)
-      toast('已加入购物车')
-    }
-  })
-}
 function copyLink() {
   if (item.value?.externalUrl) uni.setClipboardData({ data: item.value.externalUrl })
 }
@@ -192,7 +189,7 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
   <view v-if="!forwarding" class="screen menu-screen" :class="section === 'medical' ? 'medical-screen' : browse ? 'channel-bg-' + section : ''" :style="layout">
     <BrowseToolbar v-if="browse" v-model="q"
       :placeholder="searchPlaceholder" @search="search" />
-    <BrowseToolbar v-else :title="section === 'medical' ? '项目详情' : names[section]" />
+    <BrowseToolbar v-else :title="item?.kind === 'product' ? '商品详情' : section === 'medical' ? '项目详情' : names[section]" />
     <view v-if="browse && categories.length && !customChannel" class="browse-filters">
       <ChoiceField :model-value="category" :options="categories" appearance="filter" @update:model-value="chooseCategory" />
       <BrowseLocation @change="refresh" />
@@ -219,6 +216,15 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
       </template>
       <ShopShelf v-else-if="section === 'shop'" :listings="items" :query="query" filter
         :loading="loading" :error="error" @location-change="refresh" @retry="refresh" />
+      <CharityChannel
+        v-else-if="section === 'charity'"
+        :items="items"
+        :category="category"
+        :loading="loading"
+        :error="error"
+        @update:category="chooseCategory"
+        @location-change="refresh"
+      />
       <MedicalChannel
         v-else-if="medicalList"
         :items="items"
@@ -239,6 +245,15 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
         @update:category="chooseCategory"
         @location-change="refresh"
       />
+      <EducationChannel
+        v-else-if="section === 'education'"
+        :items="items"
+        :category="category"
+        :loading="loading"
+        :error="error"
+        @update:category="chooseCategory"
+        @location-change="refresh"
+      />
       <view v-else-if="!loading && !error && items.length" class="browse-grid">
         <DirectoryListing v-for="entry in items" :key="entry.id" :listing="entry" />
       </view>
@@ -246,16 +261,20 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
         当前分类暂无已发布的项目
       </view>
     </template>
-    <template v-if="event || item">
+    <template v-else-if="item?.kind === 'product'">
+      <button v-if="item.qualificationId" class="text-button" @tap="go('qualification',{id:item.qualificationId})">查看机构主页 ›</button>
+      <button v-else-if="item.institutionId && !item.storeId" class="text-button" @tap="go('institution',{id:item.institutionId})">查看认证机构主页 ›</button>
+      <ProductDetail :item="item" />
+    </template>
+    <template v-else-if="event || item">
       <MedicalProjectDetail v-if="medicalProject" :item="medicalProject" :photos="institutionPhotos" :start="institutionStart"
         @preview="previewPhoto" @call="callInstitution" @copy="copyLink" />
       <view v-else class="card">
         <text class="title">{{ event?.title || item?.title }}</text>
         <button v-if="item?.qualificationId" class="text-button" @tap="go('qualification',{id:item.qualificationId})">{{ item.provider }} · 机构主页 ›</button>
-        <button v-else-if="item?.institutionId && !item.storeId" class="text-button" @tap="go('institution',{id:item.institutionId})">查看认证机构主页 ›</button>
-        <StoreLink v-if="item?.storeId" :store-id="item.storeId" :name="item.provider" />
-        <text v-else-if="!item?.institutionId" class="sub">{{ event?.organizer || item?.provider }}</text>
-        <image v-if="item?.kind==='product' && item.hasCover && !item.institutionImageCount" class="product-detail-cover" :src="productCover(item.id)" mode="aspectFill" />
+        <button v-else-if="item?.institutionId && !item.storeId" class="text-button" @tap="go('institution',{id:item.institutionId})">{{ item.provider }} · 机构主页 ›</button>
+        <StoreLink v-else-if="item?.storeId" :store-id="item.storeId" :name="item.provider" />
+        <text v-else class="sub">{{ event?.organizer || item?.provider }}</text>
         <text v-if="event" class="line">
           {{ event.city }} · {{ event.venue }} · {{ date(event.startsAt) }}
         </text>
@@ -269,12 +288,11 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
         <image v-for="url in institutionPhotos" :key="url" class="institution-photo" :src="url" mode="widthFix" @tap="previewPhoto(url)" />
         <text class="body">{{ event?.rules || item?.description }}</text>
         <text v-if="item?.priceCents" class="heading">{{ money(item.priceCents) }}</text>
-        <text v-if="item?.kind==='product' && item.stock===0" class="sub">暂无库存</text>
         <button v-if="item?.institutionPhone" class="small" @tap="callInstitution">电话咨询</button>
         <button v-if="item?.externalUrl" class="small" @tap="copyLink">复制官方链接</button>
       </view>
       <AdoptionPanel v-if="item?.institutionContent === 'adoption'" :id="item.id" :updated="adoptionRefresh" />
-      <LoginCard v-if="!user && (event || participate || (item?.kind === 'product' && item.stock))" />
+      <LoginCard v-if="!user && (event || participate)" />
       <view v-if="user && (event || participate)" class="card">
         <PetPicker v-if="needsPet" v-model="petId" :pets="pets" />
         <template v-if="item">
@@ -299,25 +317,23 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
         </view>
         <text v-for="r in registrations" :key="r.petId" class="line">{{ r.petName }} 已报名</text>
       </view>
-      <view v-if="user && item?.kind === 'product'" class="actions">
-        <button v-if="item.stock" class="primary" :disabled="busy" @tap="add">加入购物车</button>
-        <button @tap="go('orders')">查看购物车</button>
-      </view>
     </template>
     <FloatingDeskPet :docked="medicalList && !medicalPetExpanded" @expand="medicalPetExpanded = true" />
   </view>
 </template>
 <style scoped>
+.channel-bg-charity { background: linear-gradient(180deg, #fdf0ea 0%, var(--canvas) 220px); }
 .medical-screen {
   min-height: 100vh;
-  background: #fff;
-  --browse-search-bg: #f3f7f4;
-  --browse-search-border: #e0e9e3;
-  --browse-search-button: #216b4d;
+  background: linear-gradient(180deg, #ebf6f1 0%, #f4f8f6 180px, #f6f8f7 100%);
+  --browse-search-bg: #ffffff;
+  --browse-search-border: #d8e8e0;
+  --browse-search-button: #1b7653;
   --browse-search-ink: #fff;
-  --browse-location-ink: #296348;
+  --browse-location-ink: #1d6a4c;
 }
 .channel-bg-travel { background: linear-gradient(180deg, #ebf4fc 0%, var(--canvas) 220px); }
+.channel-bg-education { background: linear-gradient(180deg, var(--accent-soft) 0%, var(--canvas) 220px); }
+.channel-bg-shop { background: linear-gradient(180deg, var(--accent-wash) 0%, var(--canvas) 200px); }
 .institution-photo { display:block; width:100%; height:auto; margin:8px 0; border-radius:10px; }
-.product-detail-cover { display: block; width: 100%; height: min(83vw,360px); margin: 10px 0; border-radius: 12px; background: var(--canvas); }
 </style>

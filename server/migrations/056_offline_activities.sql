@@ -1,0 +1,60 @@
+CREATE TABLE IF NOT EXISTS h5_offline_activities (
+  id CHAR(36) PRIMARY KEY,
+  qualification_id CHAR(36) NOT NULL,
+  user_id CHAR(36) NOT NULL,
+  title VARCHAR(120) NOT NULL,
+  description TEXT NOT NULL,
+  starts_at DATETIME(3) NOT NULL,
+  ends_at DATETIME(3) NOT NULL,
+  signup_deadline DATETIME(3) NOT NULL,
+  district_code VARCHAR(32) NOT NULL DEFAULT '',
+  city_code VARCHAR(32) NOT NULL DEFAULT '',
+  city_name VARCHAR(60) NOT NULL DEFAULT '',
+  venue VARCHAR(160) NOT NULL,
+  latitude DECIMAL(10, 7) NULL,
+  longitude DECIMAL(10, 7) NULL,
+  capacity INT UNSIGNED NOT NULL DEFAULT 30,
+  price_cents INT UNSIGNED NOT NULL DEFAULT 0,
+  pet_policy ENUM('required', 'optional', 'none') NOT NULL DEFAULT 'optional',
+  allowed_species ENUM('all', 'dog', 'cat') NOT NULL DEFAULT 'all',
+  safety_tags JSON NOT NULL,
+  contact_phone VARCHAR(32) NOT NULL DEFAULT '',
+  published TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  INDEX idx_offline_act_browse (published, city_code, starts_at),
+  INDEX idx_offline_act_qual (qualification_id, starts_at),
+  CONSTRAINT fk_offline_act_qual FOREIGN KEY (qualification_id) REFERENCES h5_institution_applications(id) ON DELETE CASCADE,
+  CONSTRAINT fk_offline_act_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS h5_offline_activity_images (
+  activity_id CHAR(36) NOT NULL,
+  position TINYINT UNSIGNED NOT NULL,
+  image MEDIUMBLOB NOT NULL,
+  PRIMARY KEY (activity_id, position),
+  CONSTRAINT fk_offline_act_img FOREIGN KEY (activity_id) REFERENCES h5_offline_activities(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS h5_offline_activity_signups (
+  id CHAR(36) PRIMARY KEY,
+  activity_id CHAR(36) NOT NULL,
+  user_id CHAR(36) NOT NULL,
+  pet_id CHAR(36) NULL,
+  pet_name VARCHAR(60) NOT NULL DEFAULT '',
+  pet_species VARCHAR(20) NOT NULL DEFAULT '',
+  pet_breed VARCHAR(60) NOT NULL DEFAULT '',
+  contact_phone VARCHAR(32) NOT NULL,
+  attendee_count TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  note VARCHAR(300) NOT NULL DEFAULT '',
+  checkin_code VARCHAR(24) NOT NULL,
+  paid_cents INT UNSIGNED NOT NULL DEFAULT 0,
+  status ENUM('confirmed', 'cancelled') NOT NULL DEFAULT 'confirmed',
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  UNIQUE KEY uq_offline_act_signup (activity_id, user_id),
+  INDEX idx_offline_act_user (user_id, status, updated_at),
+  CONSTRAINT fk_offline_signup_act FOREIGN KEY (activity_id) REFERENCES h5_offline_activities(id) ON DELETE CASCADE,
+  CONSTRAINT fk_offline_signup_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_offline_signup_pet FOREIGN KEY (pet_id) REFERENCES pets(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

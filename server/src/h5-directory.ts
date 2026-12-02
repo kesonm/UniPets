@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { Router, type Request, type Response } from 'express'
-import type { RowDataPacket } from 'mysql2/promise'
+import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { z } from 'zod'
 import { institutionContent, type ContentType } from '../../shared/institutions.mjs'
 import { applicationFrom, approvedApplication, catalogInstitutionId, catalogQualificationId } from './institution-access.js'
@@ -100,11 +100,75 @@ h5DirectoryRouter.get('/catalog', async (req, res) => {
   res.json({listings:(filter.page ? listings.slice(0,20) : listings).map(publicListing),hasMore:!!filter.page && listings.length>20})
 })
 
+async function productReviewSummary(itemId: string) {
+  const counts = await rows<{ rating: 'good' | 'bad'; total: number }>(
+    'SELECT rating, COUNT(*) AS total FROM h5_product_reviews WHERE item_id=? GROUP BY rating',
+    [itemId],
+  )
+  const good = Number(counts.find(c => c.rating === 'good')?.total ?? 0)
+  const bad = Number(counts.find(c => c.rating === 'bad')?.total ?? 0)
+  const total = good + bad
+  return {
+    total,
+    good,
+    bad,
+    goodRate: total > 0 ? Math.round((good / total) * 100) : null,
+  }
+}
+
 h5DirectoryRouter.get('/catalog/:id', async (req, res) => {
+  const itemId = uuid.parse(req.params.id)
   const [listing] = await rows<CatalogItem>(
-    `SELECT ${fields} ${from} WHERE i.id=? AND ${catalogVisible}`, [uuid.parse(req.params.id)])
+    `SELECT ${fields}, ${salesCount} ${from} WHERE i.id=? AND ${catalogVisible}`, [itemId])
   if (!listing) throw new HttpError(404, '项目未发布或已下架')
-  res.json({listing:publicListing(listing)})
+  if (listing.kind !== 'product') {
+    res.json({ listing: publicListing(listing) })
+    return
+  }
+  const [skus, imageCounts, reviewSummary] = await Promise.all([
+    rows<{ id: string; name: string; priceCents: number; stock: number; position: number; hasImage: number }>(
+      `SELECT id, name, price_cents AS priceCents, stock, position, (image IS NOT NULL) AS hasImage
+       FROM h5_product_skus WHERE item_id=? ORDER BY position ASC, id ASC`,
+      [itemId],
+    ),
+    rows<{ slot: 'main' | 'detail'; total: number }>(
+      'SELECT slot, COUNT(*) AS total FROM h5_product_images WHERE item_id=? GROUP BY slot',
+      [itemId],
+    ),
+    productReviewSummary(itemId),
+  ])
+  const mainImageCount = Number(imageCounts.find(c => c.slot === 'main')?.total ?? 0)
+  const detailImageCount = Number(imageCounts.find(c => c.slot === 'detail')?.total ?? 0)
+  res.json({
+    listing: {
+      ...publicListing(listing),
+      salesCount: Number(listing.salesCount ?? 0),
+      mainImageCount: mainImageCount || Number(listing.institutionImageCount) || (listing.hasCover ? 1 : 0),
+      detailImageCount,
+      skus: skus.map(s => ({
+        id: s.id,
+        name: s.name,
+        priceCents: Number(s.priceCents),
+        stock: Number(s.stock),
+        position: Number(s.position),
+        hasImage: Boolean(s.hasImage),
+      })),
+      reviewSummary,
+    },
+  })
+})
+
+h5DirectoryRouter.get('/catalog/:id/skus/:skuId/image', async (req, res) => {
+  const itemId = uuid.parse(req.params.id)
+  const skuId = uuid.parse(req.params.skuId)
+  const [photo] = await rows<{ image: Buffer }>(
+    `SELECT k.image ${from}
+     JOIN h5_product_skus k ON k.item_id=i.id
+     WHERE i.id=? AND k.id=? AND i.kind='product' AND ${catalogVisible} AND k.image IS NOT NULL`,
+    [itemId, skuId],
+  )
+  if (!photo) throw new HttpError(404, '规格图片不存在')
+  res.type('webp').send(photo.image)
 })
 
 h5DirectoryRouter.get('/catalog/:id/cover', async (req,res) => {
@@ -112,6 +176,160 @@ h5DirectoryRouter.get('/catalog/:id/cover', async (req,res) => {
     JOIN h5_product_covers cover ON cover.item_id=i.id WHERE i.id=? AND i.kind='product' AND ${catalogVisible}`, [uuid.parse(req.params.id)])
   if (!cover) throw new HttpError(404,'商品图片不存在')
   res.type('webp').send(cover.image)
+})
+
+h5DirectoryRouter.get('/catalog/:id/images/:slot/:position', async (req, res) => {
+  const itemId = uuid.parse(req.params.id)
+  const slot = z.enum(['main', 'detail']).parse(req.params.slot)
+  const maxPos = slot === 'main' ? 5 : 10
+  const position = z.coerce.number().int().min(1).max(maxPos).parse(req.params.position)
+  const [photo] = await rows<{ image: Buffer }>(
+    `SELECT img.image ${from}
+     JOIN h5_product_images img ON img.item_id=i.id
+     WHERE i.id=? AND i.kind='product' AND ${catalogVisible} AND img.slot=? AND img.position=?`,
+    [itemId, slot, position],
+  )
+  if (photo) {
+    res.type('webp').send(photo.image)
+    return
+  }
+  if (slot === 'main' && position <= 3) {
+    const [institutionPhoto] = await rows<{image:Buffer}>(`SELECT photo.image ${from}
+      JOIN h5_institution_content_images photo ON photo.item_id=i.id
+      WHERE i.id=? AND i.kind='product' AND photo.position=? AND ${catalogVisible}`,[itemId,position])
+    if (institutionPhoto) return void res.type('webp').send(institutionPhoto.image)
+  }
+  if (slot === 'main' && position === 1) {
+    const [cover] = await rows<{ image: Buffer }>(
+      `SELECT cover.image ${from}
+       JOIN h5_product_covers cover ON cover.item_id=i.id
+       WHERE i.id=? AND i.kind='product' AND ${catalogVisible}`,
+      [itemId],
+    )
+    if (cover) {
+      res.type('webp').send(cover.image)
+      return
+    }
+  }
+  throw new HttpError(404, '商品图片不存在')
+})
+
+const reviewPageSize = 20
+
+h5DirectoryRouter.get('/catalog/:id/reviews', async (req, res) => {
+  const itemId = uuid.parse(req.params.id)
+  const query = z
+    .object({
+      rating: z.enum(['good', 'bad']).optional(),
+      page: z.coerce.number().int().min(1).max(500).default(1),
+    })
+    .parse(req.query)
+  const [product] = await rows<{ id: string }>(
+    `SELECT i.id ${from} WHERE i.id=? AND i.kind='product' AND ${catalogVisible}`,
+    [itemId],
+  )
+  if (!product) throw new HttpError(404, '商品未发布或已下架')
+
+  const [reviews, summary] = await Promise.all([
+    rows<{
+      id: string
+      itemId: string
+      userId: string
+      author: string
+      rating: 'good' | 'bad'
+      content: string
+      skuName: string | null
+      createdAt: Date
+    }>(
+      `SELECT r.id, r.item_id AS itemId, r.user_id AS userId, u.display_name AS author,
+        r.rating, r.content, r.sku_name AS skuName, r.created_at AS createdAt
+       FROM h5_product_reviews r
+       JOIN users u ON u.id=r.user_id
+       WHERE r.item_id=? ${query.rating ? 'AND r.rating=?' : ''}
+       ORDER BY r.created_at DESC, r.id DESC
+       LIMIT ? OFFSET ?`,
+      query.rating
+        ? [itemId, query.rating, reviewPageSize + 1, (query.page - 1) * reviewPageSize]
+        : [itemId, reviewPageSize + 1, (query.page - 1) * reviewPageSize],
+    ),
+    productReviewSummary(itemId),
+  ])
+
+  res.json({
+    reviews: reviews.slice(0, reviewPageSize).map(r => ({
+      ...r,
+      createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : String(r.createdAt),
+    })),
+    summary,
+    hasMore: reviews.length > reviewPageSize,
+  })
+})
+
+h5DirectoryRouter.post('/catalog/:id/reviews', requireAuth, async (req, res) => {
+  const itemId = uuid.parse(req.params.id)
+  const body = z
+    .object({
+      rating: z.enum(['good', 'bad']),
+      content: z.string().trim().min(1, '请填写评价内容').max(500, '评价内容最多 500 字'),
+      skuName: z.string().trim().max(80).nullable().optional(),
+    })
+    .strict()
+    .parse(req.body)
+
+  const [product] = await rows<{ id: string }>(
+    `SELECT i.id ${from} WHERE i.id=? AND i.kind='product' AND ${catalogVisible}`,
+    [itemId],
+  )
+  if (!product) throw new HttpError(404, '商品未发布或已下架')
+
+  const id = randomUUID()
+  await transaction(async conn => {
+    await conn.execute(
+      `INSERT INTO h5_product_reviews (id, item_id, user_id, rating, content, sku_name)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [id, itemId, req.user.id, body.rating, body.content, body.skuName || null],
+    )
+  })
+
+  const [[created], summary] = await Promise.all([
+    rows<{
+      id: string
+      itemId: string
+      userId: string
+      author: string
+      rating: 'good' | 'bad'
+      content: string
+      skuName: string | null
+      createdAt: Date
+    }>(
+      `SELECT r.id, r.item_id AS itemId, r.user_id AS userId, u.display_name AS author,
+        r.rating, r.content, r.sku_name AS skuName, r.created_at AS createdAt
+       FROM h5_product_reviews r JOIN users u ON u.id=r.user_id WHERE r.id=?`,
+      [id],
+    ),
+    productReviewSummary(itemId),
+  ])
+
+  res.status(201).json({
+    review: created
+      ? { ...created, createdAt: created.createdAt instanceof Date ? created.createdAt.toISOString() : String(created.createdAt) }
+      : null,
+    summary,
+  })
+})
+
+h5DirectoryRouter.delete('/catalog/:id/reviews/:reviewId', requireAuth, async (req, res) => {
+  const itemId = uuid.parse(req.params.id)
+  const reviewId = uuid.parse(req.params.reviewId)
+  const removed = await transaction(async conn => {
+    const [result] = await conn.execute<ResultSetHeader>(
+      'DELETE FROM h5_product_reviews WHERE id=? AND item_id=? AND user_id=?',
+      [reviewId, itemId, req.user.id],
+    )
+    return result.affectedRows > 0
+  })
+  if (!removed) throw new HttpError(404, '评价不存在或无权删除')
+  res.json({ summary: await productReviewSummary(itemId) })
 })
 
 export const engagementSelect = `SELECT r.id, r.item_id AS itemId, r.pet_id AS petId,

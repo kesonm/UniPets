@@ -1,7 +1,7 @@
 CREATE TEMPORARY TABLE qualification_moves (
   application_id CHAR(36) PRIMARY KEY, old_org CHAR(36) NOT NULL, new_org CHAR(36) NOT NULL,
   owner_id CHAR(36) NOT NULL, type VARCHAR(24) NOT NULL, old_site CHAR(36) NOT NULL, new_site CHAR(36) NULL
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 START TRANSACTION;
 

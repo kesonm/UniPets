@@ -37,6 +37,68 @@ export function servicePostImage(id: string, position = 1) {
 export function productCover(id: string) {
   return publicImage('/h5/catalog/'+id+'/cover')
 }
+export function productImage(id: string, slot: 'main' | 'detail', position: number) {
+  return publicImage(`/h5/catalog/${id}/images/${slot}/${position}`)
+}
+export function productSkuImage(id: string, skuId: string) {
+  return publicImage(`/h5/catalog/${id}/skus/${skuId}/image`)
+}
+export function storySceneImage(id: string, position: number) {
+  return publicImage(`/h5/stories/${id}/scenes/${position}/image`)
+}
+export function storyVideoUrl(id: string) {
+  return publicImage(`/h5/stories/${id}/video`)
+}
+export function storyAuthorAvatar(id: string) {
+  return publicImage(`/h5/stories/${id}/author-avatar`)
+}
+export function uploadStoryVideo(
+  storyId: string,
+  filePath: string,
+  duration?: number | null,
+  onProgress?: (percent: number) => void,
+): Promise<{ ok: boolean; size: number; duration: number | null }> {
+  const usedToken = token
+  return new Promise((resolve, reject) => {
+    const task = uni.uploadFile({
+      url: apiUrl(`/h5/stories/${encodeURIComponent(storyId)}/video`),
+      filePath,
+      name: 'video',
+      timeout: 120000,
+      header: {
+        'X-PetCloud-Client': 'miniprogram',
+        ...(usedToken ? { Authorization: 'Bearer ' + usedToken } : {}),
+      },
+      formData: duration && duration > 0 ? { duration: String(Math.round(duration)) } : {},
+      success(r) {
+        if (usedToken !== token) return reject(new Error('账号已切换，请重新打开页面'))
+        let parsed: Record<string, unknown> = {}
+        try {
+          parsed = typeof r.data === 'string' ? JSON.parse(r.data) : (r.data as Record<string, unknown>) || {}
+        } catch {
+          parsed = {}
+        }
+        if (r.statusCode >= 200 && r.statusCode < 300) {
+          resolve({
+            ok: Boolean(parsed.ok ?? true),
+            size: Number(parsed.size || 0),
+            duration: typeof parsed.duration === 'number' ? parsed.duration : null,
+          })
+          return
+        }
+        if (r.statusCode === 401 && usedToken) forget()
+        reject(new Error(typeof parsed.error === 'string' ? parsed.error : `视频上传失败（${r.statusCode}）`))
+      },
+      fail: () => reject(new Error('视频上传失败，请检查网络后重试')),
+    })
+    if (task && typeof task.onProgressUpdate === 'function' && onProgress) {
+      task.onProgressUpdate(e => onProgress(e.progress))
+    }
+  })
+}
+export function storeLogo(id: string, version?: string | null) {
+  return version ? publicImage('/h5/catalog/stores/'+encodeURIComponent(id)+'/logo?v='+encodeURIComponent(version)) : ''
+}
 export function message(error: unknown) {
   return error instanceof Error ? error.message : '操作失败，请重试'
 }
@@ -164,6 +226,15 @@ export function downloadAsset(id: string) {
 }
 export function downloadJobImage(storeId: string, jobId: string, position: number) {
   return downloadImage(`/h5/jobs/mine/${storeId}/${jobId}/images/${position}`, '招聘配图')
+}
+export function downloadDraftImage(draftId: string, position: number) {
+  return downloadImage(`/h5/catalog/store-drafts/${draftId}/images/${position}`, '草稿配图')
+}
+export function downloadDraftSlotImage(draftId: string, slot: 'main' | 'detail' | 'sku', position: number) {
+  return downloadImage(`/h5/catalog/store-drafts/${draftId}/images/${slot}/${position}`, '草稿配图')
+}
+export function downloadStorySceneImage(storyId: string, position: number) {
+  return downloadImage(`/h5/stories/${storyId}/scenes/${position}/image`, '分镜配图')
 }
 export function downloadAvatar(version: string) {
   return downloadImage('/auth/profile/avatar?v=' + encodeURIComponent(version), '头像')

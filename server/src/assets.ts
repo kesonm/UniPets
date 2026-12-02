@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, writeFile, unlink, copyFile, stat } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, unlink, copyFile, stat } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import path from 'node:path'
 import sharp from 'sharp'
@@ -29,13 +29,57 @@ export function storagePath(key: string) {
   if (!/^[a-f0-9-]+\.(png|mp4)$/.test(key)) throw new HttpError(400, '素材路径无效')
   return path.join(config.storage, key)
 }
+const thumbMemoryCache = new Map<string, Buffer>()
+const thumbInFlight = new Map<string, Promise<Buffer>>()
+const THUMB_MEM_MAX = 48
+
+function cacheThumbInMemory(cacheKey: string, buf: Buffer) {
+  if (thumbMemoryCache.has(cacheKey)) thumbMemoryCache.delete(cacheKey)
+  thumbMemoryCache.set(cacheKey, buf)
+  if (thumbMemoryCache.size > THUMB_MEM_MAX) {
+    const oldest = thumbMemoryCache.keys().next().value
+    if (oldest) thumbMemoryCache.delete(oldest)
+  }
+}
+
 export async function photoThumbnail(key: string|undefined, size: number) {
   if (!key) throw new HttpError(404, '暂无图片')
+  const source = storagePath(key)
+  const cacheKey = `${key}:${size}`
+  const memHit = thumbMemoryCache.get(cacheKey)
+  if (memHit) {
+    cacheThumbInMemory(cacheKey, memHit)
+    return memHit
+  }
+  const existing = thumbInFlight.get(cacheKey)
+  if (existing) return existing
+
+  const work = (async () => {
+    const thumbDir = path.join(config.storage, '.thumbs')
+    const thumbFile = path.join(thumbDir, `${key}.${size}.webp`)
+    try {
+      const diskHit = await readFile(thumbFile)
+      cacheThumbInMemory(cacheKey, diskHit)
+      return diskHit
+    } catch {
+      // Cache miss; generate thumbnail once and persist.
+    }
+    try {
+      const encoded = await sharp(source, {limitInputPixels:25_000_000}).rotate()
+        .resize({width:size,height:size,fit:'inside',withoutEnlargement:true}).webp({quality:82}).toBuffer()
+      cacheThumbInMemory(cacheKey, encoded)
+      void mkdir(thumbDir, { recursive: true }).then(() => writeFile(thumbFile, encoded)).catch(() => {})
+      return encoded
+    } catch {
+      throw new HttpError(404, '图片不存在')
+    }
+  })()
+
+  thumbInFlight.set(cacheKey, work)
   try {
-    return await sharp(storagePath(key), {limitInputPixels:25_000_000}).rotate()
-      .resize({width:size,height:size,fit:'inside',withoutEnlargement:true}).webp({quality:83}).toBuffer()
-  } catch {
-    throw new HttpError(404, '图片不存在')
+    return await work
+  } finally {
+    thumbInFlight.delete(cacheKey)
   }
 }
 export async function removeFile(key: string, videoKey?: string|null) {

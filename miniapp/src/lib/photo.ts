@@ -24,6 +24,32 @@ export function choosePhotoPath(sourceType: ('album'|'camera')[] = ['album', 'ca
   )
 }
 
+export function choosePhotoPaths(
+  count: number,
+  sourceType: ('album' | 'camera')[] = ['album', 'camera'],
+  limitMb = 8,
+): Promise<string[]> {
+  if (count <= 0) return Promise.resolve([])
+  return new Promise((resolve, reject) =>
+    uni.chooseImage({
+      count: Math.min(9, count),
+      sizeType: ['compressed'],
+      sourceType,
+      success: (r) => {
+        const files = Array.isArray(r.tempFiles) ? r.tempFiles : r.tempFiles ? [r.tempFiles] : []
+        const oversized = files.find(file => file && file.size > limitMb * 1024 * 1024)
+        if (oversized) return reject(new Error(`每张照片须在 ${limitMb} MB 以内`))
+        const paths = Array.isArray(r.tempFilePaths) ? r.tempFilePaths : r.tempFilePaths ? [r.tempFilePaths] : []
+        resolve(paths.slice(0, count))
+      },
+      fail: (e) =>
+        e.errMsg.includes('cancel')
+          ? resolve([])
+          : reject(new Error('无法读取照片，请检查相册权限')),
+    }),
+  )
+}
+
 export function readPhoto(filePath: string, limitMb = 8): Promise<string> {
   return new Promise((resolve, reject) =>
     uni.getFileSystemManager().readFile({

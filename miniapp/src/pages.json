@@ -58,6 +58,10 @@
       }
     },
     {
+      "path": "pages/institution-hub/index",
+      "style": { "navigationBarTitleText": "我要入驻", "navigationBarBackgroundColor": "#f6f8f2" }
+    },
+    {
       "path": "pages/qualification/index",
       "style": { "navigationBarTitleText": "机构资质", "navigationBarBackgroundColor": "#f6f8f2" }
     },
@@ -77,6 +81,28 @@
       "path": "pages/storefront/index",
       "style": {
         "navigationBarTitleText": "门店主页",
+        "navigationBarBackgroundColor": "#c2d7a7"
+      }
+    },
+    {
+      "path": "pages/store-map/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "门店位置",
+        "navigationBarBackgroundColor": "#f6f8f2"
+      }
+    },
+    {
+      "path": "pages/store-product/index",
+      "style": {
+        "navigationBarTitleText": "发布商品",
+        "navigationBarBackgroundColor": "#f6f8f2"
+      }
+    },
+    {
+      "path": "pages/store-drafts/index",
+      "style": {
+        "navigationBarTitleText": "草稿箱",
         "navigationBarBackgroundColor": "#f6f8f2"
       }
     },
@@ -103,13 +129,33 @@
     {
       "path": "pages/feed/index",
       "style": {
-        "navigationBarTitleText": "社区动态"
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "社区动态",
+        "navigationBarBackgroundColor": "#ffffff"
       }
     },
     {
       "path": "pages/stories/index",
       "style": {
-        "navigationBarTitleText": "宠物创作"
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "宠物创作",
+        "navigationBarBackgroundColor": "#ffffff"
+      }
+    },
+    {
+      "path": "pages/story-video/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "视频创作",
+        "navigationBarBackgroundColor": "#ffffff"
+      }
+    },
+    {
+      "path": "pages/story-article/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTitleText": "图文创作",
+        "navigationBarBackgroundColor": "#ffffff"
       }
     },
     {
@@ -124,7 +170,9 @@
       "style": {
         "navigationStyle": "custom",
         "navigationBarTitleText": "宠物周边服务",
-        "navigationBarBackgroundColor": "#f6f8f2"
+        "navigationBarTextStyle": "white",
+        "navigationBarBackgroundColor": "#5a3f28",
+        "backgroundColor": "#faf7f2"
       }
     },
     {
@@ -139,7 +187,18 @@
       "path": "pages/immortality/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarBackgroundColor": "#f6f8f2"
+        "navigationBarTextStyle": "white",
+        "navigationBarBackgroundColor": "#0b1121",
+        "backgroundColor": "#0b1121"
+      }
+    },
+    {
+      "path": "pages/immortality-list/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTextStyle": "white",
+        "navigationBarBackgroundColor": "#0b1121",
+        "backgroundColor": "#0b1121"
       }
     },
     {
@@ -157,6 +216,84 @@
         "navigationStyle": "custom",
         "navigationBarBackgroundColor": "#ebf4ee",
         "backgroundColor": "#f5f4ef"
+      }
+    },
+    {
+      "path": "pages/charity/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTextStyle": "black",
+        "navigationBarBackgroundColor": "#faf6f0",
+        "backgroundColor": "#faf6f0"
+      }
+    },
+    {
+      "path": "pages/charity-list/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarBackgroundColor": "#fceee7",
+        "backgroundColor": "#f8f4ef"
+      }
+    },
+    {
+      "path": "pages/education/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTextStyle": "white",
+        "navigationBarBackgroundColor": "#1b3154",
+        "backgroundColor": "#f6f4ee"
+      }
+    },
+    {
+      "path": "pages/education-stage/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTextStyle": "white",
+        "navigationBarBackgroundColor": "#1b3154",
+        "backgroundColor": "#f6f4ee"
+      }
+    },
+    {
+      "path": "pages/education-task/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTextStyle": "white",
+        "navigationBarBackgroundColor": "#1d3559",
+        "backgroundColor": "#f6f4ee"
+      }
+    },
+    {
+      "path": "pages/education-task-edit/index",
+      "style": {
+        "navigationBarTitleText": "发布学习任务",
+        "navigationBarBackgroundColor": "#f6f4ee",
+        "backgroundColor": "#f6f4ee"
+      }
+    },
+    {
+      "path": "pages/activities/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTextStyle": "white",
+        "navigationBarBackgroundColor": "#2d4c26",
+        "backgroundColor": "#f5f7f1"
+      }
+    },
+    {
+      "path": "pages/activity-detail/index",
+      "style": {
+        "navigationStyle": "custom",
+        "navigationBarTextStyle": "white",
+        "navigationBarBackgroundColor": "#2d4c26",
+        "backgroundColor": "#f5f7f1"
+      }
+    },
+    {
+      "path": "pages/activity-edit/index",
+      "style": {
+        "navigationBarTitleText": "发布线下活动",
+        "navigationBarBackgroundColor": "#f6f8f2",
+        "backgroundColor": "#f6f8f2"
       }
     },
     {
@@ -217,7 +354,7 @@
       },
       {
         "pagePath": "pages/pets/index",
-        "text": "宠物身份证",
+        "text": "宠物证",
         "iconPath": "static/icons/nav-identity.png",
         "selectedIconPath": "static/icons/nav-identity-selected.png"
       },

@@ -19,7 +19,11 @@ const entries = homeEntries.map(entry => {
   if (entry.id === 'stories') return { id: 'jobs', label: '宠物人才就业', tone: entry.tone } as const
   return entry
 })
-type Destination = (typeof entries)[number]['id'] | (typeof homeSlides)[number]['action']
+const slides = [
+  { title: '同城线下活动', line: '认证机构发起 · 携宠见面 · 扫码入场', cta: '查看同城活动', image: 'pet-hero.png', action: 'activities' as const },
+  ...homeSlides,
+]
+type Destination = (typeof entries)[number]['id'] | (typeof slides)[number]['action']
 type SearchKind = (typeof homeSearchKinds)[number]['id']
 
 const tabLayout = useTabPage('pages/home/index')
@@ -45,8 +49,15 @@ onShow(() => {
 })
 onHide(() => { active.value = false })
 
+const slideEyebrow: Record<string, string> = {
+  activities: '✦ 同城聚会 · 线下活动',
+  training: '✦ 宠物升学 · 职业考证',
+  immortality: '✦ 数字永生 · 云端纪念',
+  events: '✦ 萌宠赛事 · 赛程报名',
+}
+
 function openEntry(id: Destination) {
-  if (id === 'stories' || id === 'jobs' || id === 'immortality' || id === 'services' || id === 'travel') go(id)
+  if (id === 'stories' || id === 'jobs' || id === 'immortality' || id === 'services' || id === 'travel' || id === 'charity' || id === 'education' || id === 'activities') go(id)
   else go('directory', { module: id })
 }
 
@@ -114,31 +125,47 @@ watch([query, kind, () => browseDistrict.value?.id, retry], async ([term, target
       <view class="market-entrances-wrap">
         <view class="market-entrances" aria-label="宠物服务入口">
           <button v-for="entry in entries" :key="entry.id" :id="'entry-' + entry.id" class="market-entry" @tap="openEntry(entry.id)">
-            <view :class="['market-entry-icon', entry.tone]"><UiIcon :name="'entry-' + entry.id" :size="21" /></view>
-            <text>{{ entry.label }}</text>
+            <view class="market-entry-icon">
+              <image class="market-entry-art" :src="'/static/icons/home-grid-' + entry.id + '.jpg'" mode="aspectFit" aria-hidden="true" />
+            </view>
+            <text class="market-entry-label">{{ entry.label }}</text>
           </button>
         </view>
       </view>
-      <view class="market-promo" aria-label="轮播图">
-        <swiper class="market-swiper" :current="slide" circular @change="slide = $event.detail.current">
-          <swiper-item v-for="item in homeSlides" :key="item.action">
-            <view :class="['market-hero', 'hero-' + item.action]">
+      <view class="market-promo" aria-label="精选画报轮播">
+        <swiper
+          class="market-swiper"
+          :current="slide"
+          :autoplay="active && slides.length > 1"
+          :interval="5000"
+          :duration="500"
+          circular
+          previous-margin="22px"
+          next-margin="22px"
+          @change="slide = $event.detail.current"
+        >
+          <swiper-item v-for="(item, index) in slides" :key="item.action" class="market-slide-item">
+            <view
+              :class="['market-hero', 'hero-' + item.action, slide === index ? 'is-active' : 'is-side']"
+              @tap="openEntry(item.action)"
+            >
               <image class="market-hero-image" mode="aspectFill" :src="homeImage(item.image)" />
               <view class="market-hero-shade" />
               <view class="market-hero-copy">
-                <text class="market-hero-label">宠物数字永生•云上空间</text>
+                <text class="market-hero-label">{{ slideEyebrow[item.action] || '✦ 拼宠宠精选' }}</text>
                 <text class="market-hero-title">{{ item.title }}</text>
                 <text class="market-hero-line">{{ item.line }}</text>
-                <button class="market-hero-link" @tap="openEntry(item.action)">
-                  {{ item.cta }}<UiIcon :name="item.action === 'events' ? 'right' : 'right-light'" :size="11" />
-                </button>
+                <view class="market-hero-link">
+                  <text>{{ item.cta }}</text>
+                  <UiIcon :name="item.action === 'events' ? 'right' : 'right-light'" :size="10" />
+                </view>
               </view>
             </view>
           </swiper-item>
         </swiper>
         <view class="market-dots">
           <button
-            v-for="(item, index) in homeSlides"
+            v-for="(item, index) in slides"
             :key="item.action"
             :id="'slide-' + item.action"
             :aria-label="item.title"
@@ -157,7 +184,7 @@ watch([query, kind, () => browseDistrict.value?.id, retry], async ([term, target
       <button class="text-button" @tap="clearSearch">返回首页</button>
     </view>
 
-    <view v-if="!query" class="market-content">
+    <view v-if="!query" class="market-content market-content-flush">
       <HomeRecommendations :active="active" />
     </view>
     <view v-else-if="kind === 'feed'" class="market-content">
@@ -261,95 +288,142 @@ watch([query, kind, () => browseDistrict.value?.id, retry], async ([term, target
 .market-entrances {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px 2px;
-  padding: 13px 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: 17px;
+  gap: 10px 4px;
+  padding: 14px 8px 13px;
+  border: 1px solid rgba(215, 226, 205, 0.85);
+  border-radius: 20px;
   background: #fff;
+  box-shadow: 0 10px 26px -18px rgba(36, 58, 28, 0.18);
 }
 .market-entry {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
-  padding: 0;
+  padding: 2px 0;
   border: 0;
-  border-radius: 0;
+  border-radius: 14px;
   background: transparent;
-  color: #292620;
-  font-size: 12px;
-  font-weight: 680;
-  line-height: 1.5;
+  color: #263123;
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  transition: transform 0.16s ease;
 }
-.market-entry-icon { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 14px; }
-.market-entry-icon.gold { background: var(--accent); }
-.market-entry-icon.cyan { background: #d7f1f1; }
-.market-entry-icon.pink { background: #ffe2ed; }
-.market-entry-icon.violet { background: #e9dfff; }
-.market-entry-icon.coral { background: #ffe4d6; }
-.market-entry-icon.orange { background: #ffead5; }
-.market-entry-icon.green { background: #dff2df; }
-.market-entry-icon.blue { background: #e1edff; }
-.market-entry-icon.yellow { background: var(--accent-soft); }
-.market-promo { position: relative; margin: 12px 14px 0; }
-.market-swiper { height: 163px; border-radius: 19px; }
+.market-entry:active {
+  transform: scale(0.94);
+}
+.market-entry-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+}
+.market-entry-art {
+  display: block;
+  width: 52px;
+  height: 52px;
+}
+.market-entry-label {
+  letter-spacing: 0.15px;
+}
+.market-promo { position: relative; margin: 12px 0 0; }
+.market-swiper { height: 184px; }
+.market-slide-item {
+  display: flex;
+  align-items: center;
+  padding: 4px 5px 14px;
+  box-sizing: border-box;
+}
 .market-hero {
   position: relative;
   display: flex;
   align-items: center;
-  height: 100%;
+  width: 100%;
+  height: 164px;
   overflow: hidden;
-  border: 1px solid var(--accent-edge);
-  border-radius: 19px;
+  border: 1px solid rgba(197, 214, 181, 0.72);
+  border-radius: 20px;
   background: var(--accent-soft);
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.36s ease, box-shadow 0.36s ease;
+}
+.market-hero.is-active {
+  transform: scale(1);
+  opacity: 1;
+  box-shadow: 0 14px 26px -14px rgba(34, 54, 28, 0.34);
+}
+.market-hero.is-side {
+  transform: scale(0.92);
+  opacity: 0.74;
 }
 .market-hero-image, .market-hero-shade { position: absolute; inset: 0; width: 100%; height: 100%; }
-.market-hero-shade { background: linear-gradient(90deg, #e6efdb 0%, #e6efdbc9 41%, #e6efdb00 64%); }
-.hero-training .market-hero-shade { background: linear-gradient(90deg, #e6efdbee 0%, #e6efdbb8 42%, #e6efdb00 68%); }
-.hero-events { color: var(--accent-wash); }
-.hero-events .market-hero-shade { background: linear-gradient(90deg, #172718ee, #17271861 65%, transparent); }
-.market-hero-copy { position: relative; max-width: 63%; padding: 11px 0 10px 15px; }
+.market-hero-shade { background: linear-gradient(95deg, rgba(244, 248, 238, 0.96) 0%, rgba(235, 244, 224, 0.84) 44%, rgba(235, 244, 224, 0) 70%); }
+.hero-training .market-hero-shade { background: linear-gradient(95deg, rgba(247, 245, 236, 0.96) 0%, rgba(240, 244, 228, 0.82) 44%, rgba(240, 244, 228, 0) 70%); }
+.hero-events { color: #f7faf3; border-color: rgba(255, 255, 255, 0.14); }
+.hero-events .market-hero-shade { background: linear-gradient(95deg, rgba(20, 38, 25, 0.92) 0%, rgba(20, 38, 25, 0.56) 54%, rgba(20, 38, 25, 0.04) 82%); }
+.market-hero-copy { position: relative; z-index: 2; max-width: 66%; padding: 12px 0 12px 16px; }
 .market-hero-label, .market-hero-title, .market-hero-line { display: block; }
-.market-hero-label { font-size: 10px; font-weight: 650; letter-spacing: .035em; }
-.market-hero-title { margin: 6px 0 4px; font-size: 6vw; font-weight: 850; letter-spacing: -.04em; line-height: 1.15; }
-.market-hero-line { margin-bottom: 11px; font-size: 11px; line-height: 1.35; }
+.market-hero-label {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(53, 78, 44, 0.1);
+  color: #354e2c;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+.hero-events .market-hero-label {
+  background: rgba(255, 255, 255, 0.16);
+  color: #e4f2d4;
+}
+.market-hero-title { margin: 7px 0 4px; font-size: 20px; font-weight: 850; letter-spacing: -0.02em; line-height: 1.18; }
+.market-hero-line { margin-bottom: 12px; font-size: 11px; line-height: 1.4; opacity: 0.84; }
 .market-hero-link {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 5px 11px;
-  border: 0;
+  gap: 4px;
+  padding: 5px 12px;
   border-radius: 999px;
-  background: var(--accent-ink);
-  color: var(--paper);
+  background: #2f4b25;
+  color: #fff;
   font-size: 11px;
-  font-weight: 720;
+  font-weight: 700;
+  box-shadow: 0 6px 14px -8px rgba(34, 56, 26, 0.6);
 }
-.hero-events .market-hero-link { background: var(--accent); color: var(--ink); }
+.hero-events .market-hero-link { background: #c5df9f; color: #1f3318; }
 .market-dots {
-  position: absolute;
-  right: 9px;
-  bottom: 8px;
   display: flex;
-  gap: 1px;
-  padding: 1px 4px;
-  border-radius: 20px;
-  background: #3b2a1e65;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: -2px;
 }
 .market-dots button {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
+  width: auto;
+  height: 14px;
+  padding: 0 2px;
   border: 0;
   background: transparent;
 }
-.market-dots button view { width: 4px; height: 4px; border-radius: 5px; background: #ffffffaa; }
-.market-dots button view.active { width: 12px; border-radius: 0; background: #fff; }
+.market-dots button view {
+  width: 6px;
+  height: 5px;
+  border-radius: 999px;
+  background: #cfd9c7;
+  transition: width 0.25s ease, background-color 0.25s ease;
+}
+.market-dots button view.active {
+  width: 18px;
+  background: #3d5d31;
+}
 .market-content { padding: 14px 14px 0; }
+.market-content.market-content-flush { padding: 14px 0 0; }
 .market-search-tabs { display: flex; align-items: center; justify-content: space-between; padding: 2px 14px 0; }
 .market-result { display: block; width: 100%; text-align: left; }
 @media (min-width: 517px) { .market-hero-title { font-size: 31px; } }

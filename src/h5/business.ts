@@ -33,6 +33,35 @@ export const listingKindNames: Record<ListingKind,string> = {
   article:'详情',appointment:'预约',enrollment:'报名',product:'选购',group:'社群',link:'官方入口',
 }
 
+export interface ProductSku {
+  id: string
+  name: string
+  priceCents: number
+  stock: number
+  position: number
+  hasImage?: boolean | number
+}
+
+export type ProductReviewRating = 'good' | 'bad'
+
+export interface ProductReview {
+  id: string
+  itemId: string
+  userId: string
+  author: string
+  rating: ProductReviewRating
+  content: string
+  skuName: string | null
+  createdAt: string
+}
+
+export interface ProductReviewSummary {
+  total: number
+  good: number
+  bad: number
+  goodRate: number | null
+}
+
 export interface Listing {
   adoptionStatus?: import('../../shared/institutions.mjs').AdoptionStatus|null
   qualificationId?: string|null
@@ -59,6 +88,10 @@ export interface Listing {
   priceCents: number|null
   stock: number|null
   hasCover?: boolean|number
+  mainImageCount?: number
+  detailImageCount?: number
+  skus?: ProductSku[]
+  reviewSummary?: ProductReviewSummary
   salesCount?: number
   externalUrl: string|null
 }
@@ -88,7 +121,7 @@ export interface H5Order {
   createdAt: string
   supportMessage: string|null
   supportResolved: boolean|null
-  items: {itemId:string; title:string; provider:string; unitCents:number; quantity:number}[]
+  items: {itemId:string; skuId?:string|null; skuName?:string|null; title:string; provider:string; unitCents:number; quantity:number}[]
 }
 
 export interface HealthRecord {
@@ -122,11 +155,45 @@ export interface PetRecords {
   tributes: Tribute[]
 }
 
+export type StoryCategory = 'daily' | 'storybook' | 'guide' | 'funny'
+export type StoryMediaType = 'article' | 'video'
+export const storyCategories: readonly { id: StoryCategory; label: string; shortLabel: string }[] = [
+  { id: 'daily', label: '萌宠日常', shortLabel: '日常' },
+  { id: 'storybook', label: '绘本故事', shortLabel: '绘本' },
+  { id: 'guide', label: '养宠干货', shortLabel: '干货' },
+  { id: 'funny', label: '搞笑剧场', shortLabel: '搞笑' },
+]
+export function storyCategoryLabel(id?: string | null) {
+  return storyCategories.find(item => item.id === id)?.label ?? '萌宠日常'
+}
+export function formatVideoDuration(seconds?: number | null) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0))
+  if (!total) return ''
+  const mins = Math.floor(total / 60)
+  const secs = total % 60
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+}
+
+export interface StoryComment {
+  id: string
+  userId: string
+  author: string
+  body: string
+  createdAt: string
+}
+
 export interface StorySummary {
   storeId?: string|null
   storeName?: string|null
+  storeLogoVersion?: string|null
+  locationLabel?: string|null
+  authorHasAvatar?: boolean|number
   id: string
   title: string
+  category?: StoryCategory
+  mediaType?: StoryMediaType
+  hasVideo?: boolean|number
+  videoDuration?: number|null
   petName: string
   author: string
   hasCover: boolean|number
@@ -134,9 +201,14 @@ export interface StorySummary {
   publishedAt: string|null
   sceneCount: number
   likes: number
+  favorites?: number
+  commentCount?: number
 }
 
-export interface StoryDetail extends StorySummary { scenes: string[] }
+export interface StoryDetail extends StorySummary {
+  scenes: string[]
+  sceneImagePositions?: number[]
+}
 export interface PersonalStory extends StoryDetail { petId: string; coverAssetId: string|null; updatedAt: string }
 
 export const currencyNames = {points:'数字永生积分',coins:'云上游戏币'} as const

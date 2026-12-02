@@ -15,7 +15,7 @@ http://:8080 {
 	}
 	@miniCommunity {
 		header X-PetCloud-Client miniprogram
-		path /api/companion /api/companion/* /api/desktop/miniapp /api/desktop/miniapp/* /api/h5/posts /api/h5/posts/* /api/h5/events/* /api/h5/catalog/* /api/h5/jobs /api/h5/jobs/* /api/h5/engagements /api/h5/engagements/* /api/h5/orders /api/h5/orders/* /api/h5/stories /api/h5/stories/* /api/h5/my-stories /api/h5/my-story-reactions /api/h5/my-matches /api/h5/my-matches/* /api/h5/friend-requests /api/h5/friend-requests/* /api/h5/groups/* /api/h5/community-progress /api/h5/creator-account /api/h5/my-comments/*
+		path /api/companion /api/companion/* /api/desktop/miniapp /api/desktop/miniapp/* /api/h5/posts /api/h5/posts/* /api/h5/events/* /api/h5/catalog/* /api/h5/jobs /api/h5/jobs/* /api/h5/engagements /api/h5/engagements/* /api/h5/orders /api/h5/orders/* /api/h5/stories /api/h5/stories/* /api/h5/my-stories /api/h5/my-story-reactions /api/h5/my-matches /api/h5/my-matches/* /api/h5/friend-requests /api/h5/friend-requests/* /api/h5/groups/* /api/h5/community-progress /api/h5/creator-account /api/h5/my-comments/* /api/h5/education /api/h5/education/* /api/h5/activities /api/h5/activities/*
 	}
 	handle @miniCommunity {
 		reverse_proxy api:3008
@@ -34,7 +34,7 @@ http://:8080 {
 	}
 	@guest {
 		method GET HEAD
-		path /api/health /api/h5/demo-pets /api/h5/demo-pets/* /api/h5/posts /api/h5/posts/* /api/h5/events /api/h5/training /api/h5/catalog /api/h5/stories /api/h5/matches /api/h5/creators
+		path /api/health /api/h5/demo-pets /api/h5/demo-pets/* /api/h5/posts /api/h5/posts/* /api/h5/events /api/h5/training /api/h5/catalog /api/h5/stories /api/h5/matches /api/h5/creators /api/h5/education/tasks /api/h5/activities
 	}
 	@eventDetail {
 		method GET HEAD
@@ -42,11 +42,11 @@ http://:8080 {
 	}
 	@postImage {
 		method GET HEAD
-		path_regexp "^/api/h5/((jobs|catalog/service-posts)/[0-9a-fA-F-]{36}/images/[1-3]|catalog/[0-9a-fA-F-]{36}/cover)$"
+		path_regexp "^/api/h5/((jobs|catalog/service-posts|activities)/[0-9a-fA-F-]{36}/images/[1-3]|catalog/[0-9a-fA-F-]{36}/(cover|images/(main/[1-5]|detail/([1-9]|10))|skus/[0-9a-fA-F-]{36}/image)|catalog/stores/[0-9a-fA-F-]{36}/logo|education/tasks/[0-9a-fA-F-]{36}/cover)$"
 	}
 	@publishedDetail {
 		method GET HEAD
-		path_regexp "^/api/h5/((catalog|creators)/[0-9a-fA-F-]{36}|stories/[0-9a-fA-F-]{36}(/cover)?)$"
+		path_regexp "^/api/h5/((catalog|creators|activities)/[0-9a-fA-F-]{36}|education/tasks/[0-9a-fA-F-]{36}|stories/[0-9a-fA-F-]{36}(/cover|/video|/author-avatar|/comments|/scenes/[1-8]/image)?)$"
 	}
 	handle @account {
 		reverse_proxy api:3008

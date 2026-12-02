@@ -8,11 +8,14 @@ import LoginCard from '../../components/LoginCard.vue'
 import PostPhotoPicker from '../../components/PostPhotoPicker.vue'
 import UiIcon from '../../components/UiIcon.vue'
 import { api, confirm, downloadJobImage, message, toast, user } from '../../lib/client'
+import { deleteStoreDraft, getStoreDraft, restoreDraftImages, saveStoreDraft } from '../../lib/drafts'
 import { pageLoad, submitAction } from '../../lib/page'
 import { postPhotoLimitMb, readPhoto } from '../../lib/photo'
 
 type Store = {name:string;address:string;phone:string;cityCode:string|null;enabled:boolean}
 const storeId = ref('')
+const draftId = ref('')
+const draftHydrated = ref(false)
 const openWriteOnLoad = ref(false)
 const endpoint = computed(() => '/h5/jobs/mine/'+storeId.value)
 const store = ref<Store>()
@@ -27,6 +30,9 @@ const photos = ref<string[]>([])
 const choosingPhoto = ref(false)
 const storeReady = computed(() => Boolean(store.value?.enabled && store.value.address.trim() &&
   jobCityLabel(store.value.cityCode) && servicePhone(store.value.phone)))
+const hasJobDraft = computed(() => Boolean(
+  form.title.trim() || form.category.trim() || form.employmentType || form.salary.trim() || form.description.trim() || photos.value.length,
+))
 const canSubmit = computed(() => storeReady.value && form.title.trim() && form.category.trim() &&
   form.employmentType && form.salary.trim() && form.description.trim())
 const page = ref(1)
@@ -36,7 +42,8 @@ let revision = 0
 
 onLoad(options => {
   storeId.value = options?.storeId || ''
-  openWriteOnLoad.value = options?.mode === 'write'
+  draftId.value = options?.draftId || ''
+  openWriteOnLoad.value = Boolean(options?.draftId || options?.mode === 'write')
 })
 
 async function loadJobs(next: number) {
@@ -53,10 +60,24 @@ async function loadJobs(next: number) {
 const {loading,error,refresh} = pageLoad(async () => {
   if (!user.value) return
   if (!storeId.value) throw new Error('请从「我的 → 宠物门店」打开招聘管理')
+  if (showForm.value && store.value) return
   await loadJobs(1)
-  if (openWriteOnLoad.value && storeReady.value) {
-    openWriteOnLoad.value = false
-    startJob()
+  if (draftId.value && !draftHydrated.value && storeReady.value) {
+    const draft = await getStoreDraft(draftId.value)
+    if (draft.kind === 'job') {
+      const p = draft.payload
+      form.title = typeof p.title === 'string' ? p.title : ''
+      form.category = typeof p.category === 'string' ? p.category : ''
+      form.employmentType = typeof p.employmentType === 'string' ? p.employmentType : ''
+      form.salary = typeof p.salary === 'string' ? p.salary : ''
+      form.description = typeof p.description === 'string' ? p.description : ''
+      photos.value = draft.imageCount > 0 ? await restoreDraftImages(draft.id, draft.imageCount) : []
+      showForm.value = true
+    }
+    draftHydrated.value = true
+  } else if (openWriteOnLoad.value && !draftHydrated.value && storeReady.value) {
+    showForm.value = true
+    draftHydrated.value = true
   }
 }, () => {
   revision++
@@ -64,6 +85,7 @@ const {loading,error,refresh} = pageLoad(async () => {
   jobs.value = []
   hasMore.value = false
   showForm.value = false
+  draftHydrated.value = false
   photos.value = []
   Object.assign(form,emptyForm())
 })
@@ -71,6 +93,7 @@ const {loading,error,refresh} = pageLoad(async () => {
 const {run,busy,error:actionError} = submitAction()
 
 function startJob() {
+  draftId.value = ''
   Object.assign(form,emptyForm())
   photos.value = []
   actionError.value = ''
@@ -89,6 +112,34 @@ function viewPhotos(job: StoreJob) {
   })
 }
 
+function saveJobDraft() {
+  if (choosingPhoto.value || !storeId.value) return
+  if (!hasJobDraft.value) {
+    toast('请先填写部分岗位信息再存草稿')
+    return
+  }
+  void run(async () => {
+    const typeLabel = form.employmentType === 'part-time' ? '兼职' : form.employmentType === 'full-time' ? '长期' : ''
+    const saved = await saveStoreDraft({
+      draftId: draftId.value || undefined,
+      storeId: storeId.value,
+      kind: 'job',
+      title: form.title || '未命名招聘岗位',
+      excerpt: [form.category.trim(), typeLabel, form.salary.trim(), form.description.trim()].filter(Boolean).join(' · '),
+      payload: {
+        title: form.title,
+        category: form.category,
+        employmentType: form.employmentType,
+        salary: form.salary,
+        description: form.description,
+      },
+      photoPaths: photos.value,
+    })
+    draftId.value = saved.id
+    toast('已保存到草稿箱')
+  })
+}
+
 function submit() {
   if (!canSubmit.value || choosingPhoto.value) return
   void run(async () => {
@@ -100,6 +151,10 @@ function submit() {
     if (!owner || user.value?.id !== owner) return
     await api(endpoint.value,'POST',{...payload,images},35000)
     if (user.value?.id !== owner) return
+    if (draftId.value) {
+      await deleteStoreDraft(draftId.value).catch(() => {})
+      draftId.value = ''
+    }
     Object.assign(form,emptyForm())
     photos.value = []
     showForm.value = false
@@ -197,6 +252,7 @@ async function more() {
           <text v-if="actionError" class="error">{{ actionError }}</text>
           <view class="job-form-actions">
             <button class="text-button job-form-cancel" :disabled="busy || choosingPhoto" @tap="showForm=false">取消</button>
+            <button id="save-job-draft" class="job-form-draft" :disabled="busy || choosingPhoto || !hasJobDraft" @tap="saveJobDraft">存草稿</button>
             <button id="submit-store-job" class="primary" :disabled="busy || choosingPhoto || !canSubmit" :loading="busy" @tap="submit">提交审核</button>
           </view>
         </view>
@@ -283,9 +339,10 @@ page { background: #fff; }
   font-weight: 700;
 }
 .job-form-photos { margin-top: 8px; }
-.job-form-actions { display: grid; grid-template-columns: minmax(64px,1fr) minmax(0,3fr); gap: 10px; margin-top: 14px; }
+.job-form-actions { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.6fr); gap: 8px; margin-top: 14px; }
 .job-form-actions button { min-height: 44px; border-radius: 22px; }
-.job-form-actions .job-form-cancel { color: var(--muted); }
+.job-form-actions .job-form-cancel { padding: 0 10px; color: var(--muted); }
+.job-form-actions .job-form-draft { border: 1px solid var(--border); background: #fff; color: #4e4637; font-weight: 750; }
 
 .recruiting-job { padding: 13px 0; border-bottom: 1px solid var(--border); }
 .recruiting-job .heading { margin: 0; font-size: 16px; overflow-wrap: anywhere; }

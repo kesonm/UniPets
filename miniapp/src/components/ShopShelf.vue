@@ -87,14 +87,26 @@ watch(selectedLocation, location => {
 </script>
 
 <template>
-  <view v-if="filter" class="browse-filters market-filters">
-    <ChoiceField id="shop-sort-filter" :model-value="order" :options="sortOptions" appearance="filter" @update:model-value="chooseOrder" />
-    <ChoiceField v-model="category" :options="categoryOptions" appearance="filter" />
-    <BrowseLocation v-model:nearby="nearby" @change="emit('location-change')" />
-    <button class="text-button market-cart" @tap="go('orders')">
-      <UiIcon name="nav-cart" :size="14" />购物车
-    </button>
-  </view>
+  <template v-if="filter">
+    <scroll-view scroll-x class="market-cats-scroll" :show-scrollbar="false">
+      <view class="market-cats">
+        <button
+          v-for="item in categoryOptions"
+          :key="item.id"
+          class="market-cat-pill"
+          :class="{ active: category === item.id }"
+          @tap="category = item.id"
+        >{{ item.label }}</button>
+      </view>
+    </scroll-view>
+    <view class="browse-filters market-filters">
+      <ChoiceField id="shop-sort-filter" :model-value="order" :options="sortOptions" appearance="filter" @update:model-value="chooseOrder" />
+      <BrowseLocation v-model:nearby="nearby" @change="emit('location-change')" />
+      <button class="text-button market-cart" @tap="go('orders')">
+        <UiIcon name="nav-cart" :size="14" />购物车
+      </button>
+    </view>
+  </template>
   <LoadState v-if="loading || error" :loading="!!loading" :error="error || ''" @retry="emit('retry')" />
   <view v-else-if="listings.length" class="product-grid" :class="{ 'market-grid': filter }">
     <view v-for="product in listings" :key="product.id" class="product-card">
@@ -120,6 +132,26 @@ watch(selectedLocation, location => {
 </template>
 
 <style scoped>
+.market-cats-scroll { width: 100%; margin-bottom: 8px; }
+.market-cats { display: flex; gap: 7px; padding-bottom: 2px; }
+.market-cat-pill {
+  flex: none;
+  min-height: 30px;
+  margin: 0;
+  padding: 5px 12px;
+  border: 1px solid var(--accent-edge);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.market-cat-pill.active {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+  color: var(--paper);
+}
 .market-filters { gap: 7px; }
 .market-cart { flex: none; margin-left: auto; padding: 0 2px; white-space: nowrap; font-size: 12px; }
 .product-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

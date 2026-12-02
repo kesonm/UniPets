@@ -9,36 +9,80 @@ const tabs = z.enum(['published','likes','favorites','receivedLikes'])
 type Tab = z.infer<typeof tabs>
 const pageSize = 20
 const publicStory = 's.published_at IS NOT NULL AND s.hidden_at IS NULL'
-const postFields = `'post' AS kind,p.id,p.title,p.hidden_at IS NULL AS visible`
-const storyFields = `'story' AS kind,s.id,s.title,s.hidden_at IS NULL AS visible`
-const serviceFields = `'service' AS kind,i.id,i.title,COALESCE((${servicePostVisible}),FALSE) AS visible`
+
+const postJoins = `LEFT JOIN pets pet ON pet.id=p.pet_id
+  LEFT JOIN users u ON u.id=p.user_id
+  LEFT JOIN h5_stores st ON st.id=p.store_id AND st.enabled=TRUE`
+const storyJoins = `LEFT JOIN pets pet ON pet.id=s.pet_id
+  LEFT JOIN users u ON u.id=s.user_id
+  LEFT JOIN h5_stores st ON st.id=s.store_id AND st.enabled=TRUE`
+
+const postFields = `'post' AS kind,p.id,p.title,p.hidden_at IS NULL AS visible,
+  (p.asset_id IS NOT NULL) AS hasImage,u.display_name AS author,pet.name AS petName,
+  IF(st.id IS NOT NULL,p.store_id,NULL) AS storeId,st.name AS storeName,
+  (SELECT COUNT(*) FROM h5_reactions lr WHERE lr.post_id=p.id AND lr.kind='like') AS likes,
+  NULL AS priceCents,p.created_at AS createdAt`
+
+const storyFields = `'story' AS kind,s.id,s.title,s.hidden_at IS NULL AS visible,
+  (EXISTS(SELECT 1 FROM assets a WHERE a.id=s.cover_asset_id AND a.kind='photo' AND a.pet_id=s.pet_id AND a.user_id=s.user_id)
+    OR EXISTS(SELECT 1 FROM h5_story_scene_images img WHERE img.story_id=s.id)) AS hasImage,
+  u.display_name AS author,pet.name AS petName,
+  IF(st.id IS NOT NULL,s.store_id,NULL) AS storeId,st.name AS storeName,
+  (SELECT COUNT(*) FROM h5_story_reactions lr WHERE lr.story_id=s.id AND lr.kind='like') AS likes,
+  NULL AS priceCents,s.published_at AS createdAt`
+
+const serviceFields = `'service' AS kind,i.id,i.title,COALESCE((${servicePostVisible}),FALSE) AS visible,
+  EXISTS(SELECT 1 FROM h5_service_post_images img WHERE img.item_id=i.id) AS hasImage,
+  store.name AS author,NULL AS petName,store.id AS storeId,store.name AS storeName,
+  (SELECT COUNT(*) FROM h5_service_likes lr WHERE lr.item_id=i.id) AS likes,
+  i.price_cents AS priceCents,i.updated_at AS createdAt`
+
+const postGroupedFields = `'post' AS kind,p.id,p.title,TRUE AS visible,
+  (p.asset_id IS NOT NULL) AS hasImage,ANY_VALUE(u.display_name) AS author,ANY_VALUE(pet.name) AS petName,
+  IF(ANY_VALUE(st.id) IS NOT NULL,p.store_id,NULL) AS storeId,ANY_VALUE(st.name) AS storeName,
+  (SELECT COUNT(*) FROM h5_reactions lr WHERE lr.post_id=p.id AND lr.kind='like') AS likes,
+  NULL AS priceCents,p.created_at AS createdAt`
+
+const storyGroupedFields = `'story' AS kind,s.id,s.title,TRUE AS visible,
+  (EXISTS(SELECT 1 FROM assets a WHERE a.id=s.cover_asset_id AND a.kind='photo' AND a.pet_id=s.pet_id AND a.user_id=s.user_id)
+    OR EXISTS(SELECT 1 FROM h5_story_scene_images img WHERE img.story_id=s.id)) AS hasImage,
+  ANY_VALUE(u.display_name) AS author,ANY_VALUE(pet.name) AS petName,
+  IF(ANY_VALUE(st.id) IS NOT NULL,s.store_id,NULL) AS storeId,ANY_VALUE(st.name) AS storeName,
+  (SELECT COUNT(*) FROM h5_story_reactions lr WHERE lr.story_id=s.id AND lr.kind='like') AS likes,
+  NULL AS priceCents,s.published_at AS createdAt`
+
+const serviceGroupedFields = `'service' AS kind,i.id,i.title,TRUE AS visible,
+  EXISTS(SELECT 1 FROM h5_service_post_images img WHERE img.item_id=i.id) AS hasImage,
+  ANY_VALUE(store.name) AS author,NULL AS petName,ANY_VALUE(store.id) AS storeId,ANY_VALUE(store.name) AS storeName,
+  (SELECT COUNT(*) FROM h5_service_likes lr WHERE lr.item_id=i.id) AS likes,
+  i.price_cents AS priceCents,i.updated_at AS createdAt`
 
 function activity(tab: Tab, owner: string) {
   if (tab === 'published') return {
-    sql:`SELECT ${postFields},p.created_at AS activityAt FROM h5_posts p WHERE p.user_id=?
-      UNION ALL SELECT ${storyFields},s.published_at AS activityAt FROM h5_stories s
+    sql:`SELECT ${postFields},p.created_at AS activityAt FROM h5_posts p ${postJoins} WHERE p.user_id=?
+      UNION ALL SELECT ${storyFields},s.published_at AS activityAt FROM h5_stories s ${storyJoins}
         WHERE s.user_id=? AND s.published_at IS NOT NULL
       UNION ALL SELECT ${serviceFields},i.updated_at AS activityAt FROM h5_catalog_items i ${catalogStore}
         WHERE i.publisher_user_id=? AND ${servicePostScope}`,
     values:[owner,owner,owner],
   }
   if (tab === 'receivedLikes') return {
-    sql:`SELECT 'post' AS kind,p.id,p.title,TRUE AS visible,p.created_at AS activityAt,COUNT(*) AS receivedLikes
-      FROM h5_posts p JOIN h5_reactions r ON r.post_id=p.id AND r.kind='like' AND r.user_id<>p.user_id
+    sql:`SELECT ${postGroupedFields},p.created_at AS activityAt,COUNT(*) AS receivedLikes
+      FROM h5_posts p ${postJoins} JOIN h5_reactions r ON r.post_id=p.id AND r.kind='like' AND r.user_id<>p.user_id
       WHERE p.user_id=? AND p.hidden_at IS NULL GROUP BY p.id
-      UNION ALL SELECT 'story',s.id,s.title,TRUE,s.published_at,COUNT(*)
-      FROM h5_stories s JOIN h5_story_reactions r ON r.story_id=s.id AND r.kind='like' AND r.user_id<>s.user_id
+      UNION ALL SELECT ${storyGroupedFields},s.published_at AS activityAt,COUNT(*) AS receivedLikes
+      FROM h5_stories s ${storyJoins} JOIN h5_story_reactions r ON r.story_id=s.id AND r.kind='like' AND r.user_id<>s.user_id
       WHERE s.user_id=? AND ${publicStory} GROUP BY s.id
-      UNION ALL SELECT 'service',i.id,i.title,TRUE,i.updated_at,COUNT(*)
+      UNION ALL SELECT ${serviceGroupedFields},i.updated_at AS activityAt,COUNT(*) AS receivedLikes
       FROM h5_catalog_items i ${catalogStore} JOIN h5_service_likes r ON r.item_id=i.id AND r.user_id<>i.publisher_user_id
       WHERE i.publisher_user_id=? AND ${servicePostVisible} GROUP BY i.id`,
     values:[owner,owner,owner],
   }
   const kind = tab === 'likes' ? 'like' : 'favorite'
   const reactions = `SELECT ${postFields},r.created_at AS activityAt
-    FROM h5_reactions r JOIN h5_posts p ON p.id=r.post_id WHERE r.user_id=? AND r.kind=? AND p.hidden_at IS NULL
+    FROM h5_reactions r JOIN h5_posts p ON p.id=r.post_id ${postJoins} WHERE r.user_id=? AND r.kind=? AND p.hidden_at IS NULL
     UNION ALL SELECT ${storyFields},s.published_at AS activityAt FROM h5_story_reactions r
-      JOIN h5_stories s ON s.id=r.story_id WHERE r.user_id=? AND r.kind=? AND ${publicStory}`
+      JOIN h5_stories s ON s.id=r.story_id ${storyJoins} WHERE r.user_id=? AND r.kind=? AND ${publicStory}`
   const values = [owner,kind,owner,kind]
   return tab === 'likes' ? {
     sql:`${reactions} UNION ALL SELECT ${serviceFields},i.updated_at AS activityAt

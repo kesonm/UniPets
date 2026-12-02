@@ -2,19 +2,25 @@
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import type { PersonalContentItem, PersonalContentTab } from '../../../../src/h5/types'
-import { api, go, user } from '../../lib/client'
+import { money } from '../../lib/cart'
+import { api, go, publicImage, servicePostImage, user } from '../../lib/client'
 import { pageLoad, submitAction } from '../../lib/page'
 import LoadState from '../../components/LoadState.vue'
 import LoginCard from '../../components/LoginCard.vue'
+import StoreLink from '../../components/StoreLink.vue'
 import UiIcon from '../../components/UiIcon.vue'
 
 const labels = {
-  published:{title:'我的发布',empty:'暂无发布'},
-  likes:{title:'我的点赞',empty:'暂无点赞'},
-  favorites:{title:'我的收藏',empty:'暂无收藏'},
-  receivedLikes:{title:'收到的赞',empty:'你的内容暂未收到点赞'},
+  published: { title: '我的发布', empty: '暂无发布' },
+  likes: { title: '我的点赞', empty: '暂无点赞' },
+  favorites: { title: '我的收藏', empty: '暂无收藏' },
+  receivedLikes: { title: '收到的赞', empty: '你的内容暂未收到点赞' },
 }
-const kindLabels = {post:'动态',service:'服务帖',story:'宠物故事'}
+const kindMeta = {
+  post: { label: '动态', icon: 'picture' },
+  service: { label: '服务', icon: 'entry-services' },
+  story: { label: '创作', icon: 'entry-stories' },
+}
 const tab = ref<PersonalContentTab>('published')
 const items = ref<PersonalContentItem[]>([])
 const page = ref(1)
@@ -22,59 +28,294 @@ const more = ref(false)
 let version = 0
 
 onLoad(options => {
-  if (options?.tab === 'likes' || options?.tab === 'favorites' || options?.tab === 'receivedLikes') tab.value = options.tab
-  uni.setNavigationBarTitle({title:labels[tab.value].title})
+  if (options?.tab === 'likes' || options?.tab === 'favorites' || options?.tab === 'receivedLikes') {
+    tab.value = options.tab
+  }
+  uni.setNavigationBarTitle({ title: labels[tab.value].title })
 })
 
 async function fetchPage(number: number) {
   const current = ++version
   if (!user.value) return
-  const result = await api<{items:PersonalContentItem[];hasMore:boolean}>('/h5/posts/mine?tab='+tab.value+'&page='+number)
+  const result = await api<{ items: PersonalContentItem[]; hasMore: boolean }>(
+    '/h5/posts/mine?tab=' + tab.value + '&page=' + number,
+  )
   if (current !== version) return
-  const existing = new Set(items.value.map(item => item.kind+'/'+item.id))
-  items.value = number === 1 ? result.items : items.value.concat(result.items.filter(item => !existing.has(item.kind+'/'+item.id)))
+  const existing = new Set(items.value.map(item => item.kind + '/' + item.id))
+  items.value =
+    number === 1
+      ? result.items
+      : items.value.concat(result.items.filter(item => !existing.has(item.kind + '/' + item.id)))
   more.value = result.hasMore
   page.value = number
 }
-const {loading,error,refresh} = pageLoad(() => fetchPage(1), () => {
-  items.value = []
-  more.value = false
-  page.value = 1
-  version++
-})
-const {run,busy,error:actionError} = submitAction()
+
+const { loading, error, refresh } = pageLoad(
+  () => fetchPage(1),
+  () => {
+    items.value = []
+    more.value = false
+    page.value = 1
+    version++
+  },
+)
+const { run, busy, error: actionError } = submitAction()
+
+function coverUrl(item: PersonalContentItem) {
+  if (!item.hasImage || !item.visible) return ''
+  if (item.kind === 'post') return publicImage('/h5/posts/' + item.id + '/image')
+  if (item.kind === 'story') return publicImage('/h5/stories/' + item.id + '/cover')
+  return servicePostImage(item.id)
+}
+
+function when(value?: string | null) {
+  if (!value) return ''
+  const date = new Date(value)
+  const elapsed = Date.now() - date.getTime()
+  if (!Number.isFinite(elapsed)) return ''
+  if (elapsed < 3_600_000) return ' · 刚刚'
+  if (elapsed < 86_400_000) return ' · ' + Math.floor(elapsed / 3_600_000) + ' 小时前'
+  const chinaDate = new Date(date.getTime() + 8 * 3_600_000)
+  return ' · ' + (chinaDate.getUTCMonth() + 1) + '月' + chinaDate.getUTCDate() + '日'
+}
 
 function open(item: PersonalContentItem) {
-  if (item.kind === 'post') return go('feed',{id:item.id,mode:item.visible ? 'detail' : 'private'})
-  if (item.visible) go(item.kind === 'story' ? 'stories' : 'services',{id:item.id})
+  if (item.kind === 'post') return go('feed', { id: item.id, mode: item.visible ? 'detail' : 'private' })
+  if (item.visible) go(item.kind === 'story' ? 'stories' : 'services', { id: item.id })
+}
+
+function unlike(item: PersonalContentItem) {
+  if (tab.value !== 'likes' || busy.value) return
+  void run(async () => {
+    if (item.kind === 'post') {
+      await api('/h5/posts/' + item.id + '/reaction', 'PUT', { kind: 'like', active: false })
+    } else if (item.kind === 'story') {
+      await api('/h5/stories/' + item.id + '/reaction', 'PUT', { kind: 'like', active: false })
+    } else {
+      await api('/h5/catalog/service-posts/' + item.id + '/like', 'PUT', { active: false })
+    }
+    items.value = items.value.filter(entry => !(entry.kind === item.kind && entry.id === item.id))
+  })
 }
 </script>
 
 <template>
-  <view class="screen">
+  <view class="screen my-content-page">
     <LoginCard v-if="!user" />
     <template v-else>
-      <LoadState :loading="loading" :error="error" @retry="refresh" />
-      <button v-for="item in items" :key="item.kind+'/'+item.id" class="card personal-item"
-        :disabled="!item.visible && item.kind !== 'post'" @tap="open(item)">
-        <view class="personal-copy">
-          <text class="sub">{{ kindLabels[item.kind] }}{{ item.visible ? '' : item.kind === 'service' ? ' · 已下架' : ' · 已隐藏' }}</text>
-          <text class="personal-title">{{ item.title }}</text>
+      <LoadState :loading="loading && !items.length" :error="error" @retry="refresh" />
+
+      <view v-if="items.length" class="post-grid">
+        <view v-for="item in items" :key="item.kind + '/' + item.id" class="post">
+          <button
+            class="post-open"
+            :disabled="!item.visible && item.kind !== 'post'"
+            :aria-label="'查看' + kindMeta[item.kind].label + ' ' + item.title"
+            @tap="open(item)"
+          >
+            <view :class="['post-cover', item.kind + '-cover']">
+              <image v-if="coverUrl(item)" :src="coverUrl(item)" mode="aspectFill" lazy-load />
+              <UiIcon v-else :name="kindMeta[item.kind].icon" :size="26" />
+              <text v-if="!item.visible" class="post-badge">
+                {{ item.kind === 'service' ? '已下架' : '已隐藏' }}
+              </text>
+              <text v-else-if="item.kind !== 'post'" :class="['post-badge', item.kind]">
+                {{ kindMeta[item.kind].label }}
+              </text>
+            </view>
+            <text class="post-title">{{ item.title }}</text>
+          </button>
+
+          <view class="post-footer">
+            <view class="post-author">
+              <UiIcon :name="item.kind === 'service' ? 'location' : 'post-author'" :size="11" />
+              <text>
+                {{ item.petName || item.author || kindMeta[item.kind].label }}<text class="post-date">{{ when(item.createdAt || item.activityAt) }}</text>
+              </text>
+            </view>
+
+            <button
+              v-if="tab === 'likes'"
+              class="post-like"
+              :disabled="busy"
+              :aria-label="'取消点赞 ' + item.title"
+              @tap.stop="unlike(item)"
+            >
+              <UiIcon name="star-active" :size="12" />
+              <text>{{ item.likes ?? 1 }}</text>
+            </button>
+            <text v-else-if="tab === 'receivedLikes'" class="post-received">
+              获赞 {{ item.receivedLikes ?? 0 }}
+            </text>
+            <text v-else-if="item.priceCents" class="post-amount">{{ money(item.priceCents) }}</text>
+            <view v-else-if="item.likes !== undefined" class="post-like-static">
+              <UiIcon name="star" :size="11" />
+              <text>{{ item.likes }}</text>
+            </view>
+          </view>
+
+          <view v-if="item.storeId" class="post-store">
+            <StoreLink :store-id="item.storeId" :name="item.storeName || item.author" />
+          </view>
         </view>
-        <text v-if="tab === 'receivedLikes'" class="received-count">获赞 {{ item.receivedLikes }}</text>
-        <UiIcon v-if="item.visible || item.kind === 'post'" name="right" :size="13" />
-      </button>
-      <view v-if="!loading && !error && !items.length" class="card empty-card">{{ labels[tab].empty }}</view>
+      </view>
+
+      <view v-else-if="!loading && !error" class="my-content-empty">{{ labels[tab].empty }}</view>
       <text v-if="actionError" class="error">{{ actionError }}</text>
-      <button v-if="more" class="personal-more" :disabled="loading || busy" @tap="run(() => fetchPage(page+1))">加载更多</button>
+      <button v-if="more" class="personal-more" :disabled="loading || busy" @tap="run(() => fetchPage(page + 1))">
+        加载更多
+      </button>
     </template>
   </view>
 </template>
 
 <style scoped>
-.personal-item { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; }
-.personal-copy { flex: 1; min-width: 0; }
-.personal-title { display: block; margin-top: 4px; overflow-wrap: anywhere; font-size: 15px; font-weight: 700; }
-.received-count { flex: none; color: var(--accent-ink); font-size: 12px; }
-.personal-more { width: 100%; }
+.my-content-page {
+  padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+}
+.post-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.post {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: #fff;
+}
+.post-open {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+  background: transparent;
+  color: var(--ink);
+}
+.post-cover {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 1.28;
+  overflow: hidden;
+  background: var(--accent-soft);
+}
+.post-cover > image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.service-cover {
+  background: #edf6e9;
+}
+.story-cover {
+  background: #eef3fb;
+}
+.post-badge {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(38, 51, 36, 0.64);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.post-badge.service {
+  background: rgba(34, 110, 74, 0.85);
+}
+.post-badge.story {
+  background: rgba(54, 92, 168, 0.85);
+}
+.post-title {
+  display: -webkit-box;
+  margin: 8px 9px 4px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.38;
+  word-break: break-word;
+}
+.post-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 9px 8px;
+}
+.post-author {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: #706b62;
+  font-size: 11px;
+}
+.post-author > text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.post-date {
+  color: #9b9589;
+}
+.post-like {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  min-height: 22px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+.post-like-static {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  color: #8c867b;
+  font-size: 11px;
+}
+.post-received {
+  flex: none;
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 750;
+}
+.post-amount {
+  flex: none;
+  color: #b84920;
+  font-size: 12px;
+  font-weight: 800;
+}
+.post-store {
+  padding: 0 9px 7px;
+}
+.my-content-empty {
+  padding: 56px 16px;
+  color: var(--muted);
+  font-size: 13.5px;
+  text-align: center;
+}
+.personal-more {
+  width: 100%;
+  margin-top: 10px;
+}
 </style>

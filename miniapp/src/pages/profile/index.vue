@@ -514,6 +514,9 @@ function signOut() {
       <button id="profile-privacy-guide" class="privacy-link" @tap="openPrivacyGuide">
         <text>小程序用户隐私保护指引</text><UiIcon name="right" :size="13" />
       </button>
+      <button id="profile-institution-hub" class="privacy-link privacy-link-divider" @tap="go('institution-hub')">
+        <text>机构入驻与管理</text><UiIcon name="right" :size="13" />
+      </button>
       <button id="profile-logout" class="privacy-link logout-link" :disabled="busy || signingOut" @tap="signOut">退出登录</button>
       <text v-if="logoutError" class="error" role="status">{{ logoutError }}</text>
     </view>
@@ -977,5 +980,6 @@ function signOut() {
 
 .privacy-card { padding-block: 12px 4px; }
 .privacy-link { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 7px 0; border: 0; border-radius: 0; background: transparent; text-align: left; }
+.privacy-link-divider { border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
 .logout-link { border-top: 1px solid var(--border); color: #a03b2d; }
 </style>

@@ -58,7 +58,7 @@ export function catalogValues(item: CatalogInput & {storeId?: string|null}) {
 }
 
 export async function createCatalogItem(
-  item: CatalogInput & {storeId?: string|null; publisherId?: string},
+  item: CatalogInput & {storeId?: string|null; storeCategory?: string|null; publisherId?: string},
   connection: Pick<typeof db,'execute'> = db,
 ) {
   const required = item.kind === 'product' ? 'petStore' : item.module === 'services' ? 'serviceAgency' : null
@@ -67,8 +67,8 @@ export async function createCatalogItem(
   const id = randomUUID()
   await connection.execute(`INSERT INTO h5_catalog_items
     (id,module,category,kind,title,provider,description,area,venue,starts_at,closes_at,price_cents,
-      stock,external_url,published,store_id,publisher_user_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    [id,...catalogValues(item),item.publisherId ?? null])
+      stock,external_url,published,store_id,publisher_user_id,store_category) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [id,...catalogValues(item),item.publisherId ?? null,item.storeCategory ?? null])
   if (grant) await connection.execute('UPDATE h5_catalog_items SET institution_application_id=? WHERE id=?', [grant,id])
   return id
 }

@@ -65,18 +65,42 @@ export interface BoundStore {
   ready: boolean
   cityCode: string | null
   location: ServiceCoordinates | null
+  logoVersion?: string | null
 }
 
 export type StoreContentKind = 'product'|'service'|'job'|'post'|'story'|'catalog'
+export type StoreDraftKind = 'product'|'service'|'job'|'post'|'story'
+export type StoreDraftCounts = Record<StoreDraftKind | 'all', number>
+export interface StoreDraftSummary {
+  id: string
+  storeId: string
+  kind: StoreDraftKind
+  title: string
+  excerpt: string
+  imageCount: number
+  mainImageCount?: number
+  detailImageCount?: number
+  updatedAt: string
+}
+export interface StoreDraftDetail extends StoreDraftSummary {
+  payload: Record<string, unknown>
+}
 export interface StoreContent {
   id: string
   kind: StoreContentKind
   title: string
   excerpt: string|null
   module: string|null
+  category?: string|null
+  storeCategory?: string|null
+  employmentType?: 'full-time'|'part-time'|null
   hasCover: boolean|number
   priceCents: number|null
   activityAt: string
+}
+export interface StoreProductCategoryGroup {
+  subcategories: string[]
+  hasUncategorized: boolean
 }
 export interface PublicStore {
   id: string
@@ -84,6 +108,8 @@ export interface PublicStore {
   address: string
   phone: string
   cityCode: string|null
+  logoVersion?: string|null
+  location?: ServiceCoordinates|null
 }
 export interface CartProductStore {
   itemId: string
@@ -98,6 +124,7 @@ export interface MerchantStoreProfile {
   phone: string
   location: ServiceCoordinates
   cityCode?: string
+  logoImage?: string
 }
 
 export type PersonalContentTab = 'published' | 'likes' | 'favorites' | 'receivedLikes'
@@ -109,6 +136,14 @@ export interface PersonalContentItem {
   visible: boolean | number
   activityAt: string
   receivedLikes?: number
+  hasImage?: boolean | number
+  author?: string | null
+  petName?: string | null
+  storeId?: string | null
+  storeName?: string | null
+  likes?: number
+  priceCents?: number | null
+  createdAt?: string | null
 }
 
 export type Recommendation = { kind: 'post'; post: H5Post } | { kind: 'service'; post: ServicePost }

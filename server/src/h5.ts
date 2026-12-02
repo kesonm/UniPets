@@ -25,6 +25,9 @@ import { institutionsRouter } from './h5-institutions.js'
 import { h5MyContentRouter } from './h5-my-content.js'
 import { h5JobsRouter } from './h5-jobs.js'
 import { h5StorefrontRouter, requirePublishingStore } from './h5-storefront.js'
+import { h5StoreDraftsRouter } from './h5-store-drafts.js'
+import { h5EducationRouter } from './h5-education.js'
+import { h5ActivitiesRouter } from './h5-activities.js'
 import { additionalRecommendationPosts, recommendedPosts, type PublicPost } from './h5-recommendations.js'
 import { getRecommendationLabelSettings } from './recommendation-labels.js'
 import { districtAreaIds, districtInput, districtRouter, knownDistrictInput, withDistrict } from './districts.js'
@@ -32,8 +35,8 @@ import { districtAreaIds, districtInput, districtRouter, knownDistrictInput, wit
 export const h5Router = Router()
 h5Router.use('/catalog/institutions', institutionsRouter)
 h5Router.use('/operations',h5OperationsRouter)
-h5Router.use(districtRouter,h5ServicePostsRouter,h5StoreBindingRouter,h5MyContentRouter,h5JobsRouter,h5StorefrontRouter,
-  h5ProgramsRouter,h5DirectoryRouter,h5OrdersRouter,h5PetRecordsRouter,h5StoriesRouter,h5SocialPagesRouter)
+h5Router.use(districtRouter,h5ServicePostsRouter,h5StoreBindingRouter,h5MyContentRouter,h5JobsRouter,h5StorefrontRouter,h5StoreDraftsRouter,
+  h5EducationRouter,h5ActivitiesRouter,h5ProgramsRouter,h5DirectoryRouter,h5OrdersRouter,h5PetRecordsRouter,h5StoriesRouter,h5SocialPagesRouter)
 const uuid = z.string().uuid()
 const area = z.string().refine(id => h5Areas.some(item => item.id === id), '请选择已有商圈')
 const postArea = z.union([area, knownDistrictInput])

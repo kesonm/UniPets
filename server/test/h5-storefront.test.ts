@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import test from 'node:test'
+import sharp from 'sharp'
 import { createApp } from '../src/app.js'
 import { config } from '../src/config.js'
 import { db } from '../src/db.js'
@@ -98,6 +99,22 @@ test('storefronts and cart metadata use explicit store ownership and public cont
     ]))
     assert.equal(storefront.data.items.length,6)
     assert.deepEqual((await request(path+'?kind=job')).data.items.map((item:{id:string})=>item.id),[job])
+    assert.equal((await request(path+'?kind=job')).data.items[0].employmentType,'full-time')
+    const logoPng = await sharp({create:{width:320,height:320,channels:3,background:'#ffdc36'}}).png().toBuffer()
+    const logoUpdate = await request('/h5/catalog/stores/mine/'+main,{
+      name:'同名门店',address:'测试地址',phone:'0791-00000000',
+      location:{latitude:28.68,longitude:115.86},cityCode:'360100',
+      logoImage:'data:image/png;base64,'+logoPng.toString('base64'),
+    },owner.cookie,'PUT')
+    assert.equal(logoUpdate.status,200)
+    const withLogo = await request(path)
+    assert.match(withLogo.data.store.logoVersion,/^[a-f0-9]{16}$/)
+    const logoRes = await fetch(origin+'/h5/catalog/stores/'+main+'/logo?v='+withLogo.data.store.logoVersion)
+    assert.equal(logoRes.status,200)
+    assert.match(logoRes.headers.get('content-type') ?? '',/^image\/webp\b/)
+    const logoMeta = await sharp(Buffer.from(await logoRes.arrayBuffer())).metadata()
+    assert.equal(logoMeta.width,256)
+    assert.equal(logoMeta.height,256)
     assert.equal((await request('/h5/catalog/'+product)).data.listing.storeId,main)
     assert.equal((await request('/h5/catalog/service-posts/'+service)).data.post.storeId,main)
     const metadata = await request('/h5/catalog/cart-stores?ids='+[product,branchProduct,standalone,hidden].join(','))

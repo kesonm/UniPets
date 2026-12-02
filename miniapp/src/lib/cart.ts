@@ -1,13 +1,18 @@
 import { ref, watch } from 'vue'
-import type { Listing } from '../../../src/h5/business'
+import type { Listing, ProductSku } from '../../../src/h5/business'
 import type { CartProductStore } from '../../../src/h5/types'
 import { api, user } from './client'
-type CheckoutLine = { itemId: string; unitCents: number; quantity: number }
+type CheckoutLine = { itemId: string; skuId?: string | null; unitCents: number; quantity: number }
 export type CartLine = CheckoutLine & {
+  skuName?: string | null
+  skuHasImage?: boolean
   title: string
   hasCover?: Listing['hasCover']
   storeId?: string|null
   storeName?: string|null
+}
+export function cartLineKey(line: Pick<CheckoutLine, 'itemId' | 'skuId'>) {
+  return line.skuId ? `${line.itemId}:${line.skuId}` : line.itemId
 }
 type Cart = { items: CartLine[]; requestKey: string; checkoutKeys?: Record<string, string> }
 const fresh = (): Cart => ({ items: [], requestKey: '' })
@@ -35,22 +40,28 @@ function save() {
   if (storage) uni.setStorageSync(storage, cart.value)
   refreshBadge()
 }
-export function quantity(id: string, n: number) {
-  const line = cart.value.items.find((i) => i.itemId === id)
+export function quantity(lineKey: string, n: number) {
+  const line = cart.value.items.find((i) => cartLineKey(i) === lineKey)
   if (!line || !Number.isInteger(n) || n > 99) return
   if (n > 0) line.quantity = n
-  else cart.value.items = cart.value.items.filter((i) => i.itemId !== id)
+  else cart.value.items = cart.value.items.filter((i) => cartLineKey(i) !== lineKey)
   cart.value.requestKey = ''
   save()
 }
-export function addProduct(p: Listing) {
+export function addProduct(p: Listing, sku?: ProductSku) {
   if (!user.value) throw new Error('请先微信登录')
-  if (!p.priceCents || !p.stock) throw new Error('商品暂不可购买')
-  const prior = cart.value.items.find((i) => i.itemId === p.id)
+  const unitCents = sku ? sku.priceCents : p.priceCents
+  const stock = sku ? sku.stock : p.stock
+  if (!unitCents || !stock) throw new Error('商品暂不可购买')
+  const skuId = sku?.id || null
+  const skuName = sku?.name || null
+  const skuHasImage = Boolean(sku?.id && sku.hasImage)
+  const key = cartLineKey({ itemId: p.id, skuId })
+  const prior = cart.value.items.find((i) => cartLineKey(i) === key)
   const store = p.storeId === undefined ? {} : {storeId:p.storeId,storeName:p.storeId ? p.provider : null}
-  const details = {title:p.title,unitCents:p.priceCents,hasCover:p.hasCover,...store}
+  const details = {title:p.title,unitCents,skuId,skuName,skuHasImage,hasCover:p.hasCover,...store}
   if (prior) {
-    if (prior.quantity >= Math.min(99, p.stock)) throw new Error('已达到可购买数量')
+    if (prior.quantity >= Math.min(99, stock)) throw new Error('已达到可购买数量')
     Object.assign(prior,details)
     prior.quantity++
   } else cart.value.items.push({itemId:p.id,quantity:1,...details})
@@ -77,7 +88,7 @@ export async function refreshCartStores() {
   }
 }
 function checkoutSnapshot(items: readonly CheckoutLine[]) {
-  return JSON.stringify(items.map(item => [item.itemId, item.quantity, item.unitCents]).sort())
+  return JSON.stringify(items.map(item => [cartLineKey(item), item.quantity, item.unitCents]).sort())
 }
 
 export async function checkout(items: readonly CheckoutLine[]) {
@@ -86,10 +97,10 @@ export async function checkout(items: readonly CheckoutLine[]) {
   if (!items.length) throw new Error('请选择要结算的商品')
   if (items.length > 40) throw new Error('每次最多结算 40 种商品，请分批结算')
   const state = cart.value
-  const current = new Map(state.items.map(item => [item.itemId, item]))
-  const selected = new Map(items.map(item => [item.itemId, item]))
+  const current = new Map(state.items.map(item => [cartLineKey(item), item]))
+  const selected = new Map(items.map(item => [cartLineKey(item), item]))
   if (selected.size !== items.length || items.some(item => {
-    const line = current.get(item.itemId)
+    const line = current.get(cartLineKey(item))
     return line?.quantity !== item.quantity || line.unitCents !== item.unitCents
   })) throw new Error('购物车已更新，请重新确认')
 
@@ -109,10 +120,16 @@ export async function checkout(items: readonly CheckoutLine[]) {
   save()
   checkoutInProgress = true
   try {
-    await api('/h5/orders', 'POST', { requestKey, items })
+    const payloadItems = items.map(({ itemId, skuId, quantity, unitCents }) => ({
+      itemId,
+      ...(skuId ? { skuId } : {}),
+      quantity,
+      unitCents,
+    }))
+    await api('/h5/orders', 'POST', { requestKey, items: payloadItems })
     if (cart.value === state) {
       state.items = state.items.filter(line => {
-        const ordered = selected.get(line.itemId)
+        const ordered = selected.get(cartLineKey(line))
         if (!ordered) return true
         line.quantity -= ordered.quantity
         return line.quantity > 0

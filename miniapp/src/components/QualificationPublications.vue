@@ -3,6 +3,7 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import type { Listing } from '../../../src/h5/business'
 import type { StoreContent } from '../../../src/h5/types'
 import { money } from '../lib/cart'
+import { activityImage, formatActivityFee, formatActivityRange, listActivities, type OfflineActivity } from '../lib/activities'
 import { api, go, message, productCover, publicImage } from '../lib/client'
 import type { HomeSection, RetailFormat } from '../lib/qualification-home'
 import DirectoryListing from './DirectoryListing.vue'
@@ -10,11 +11,19 @@ import UiIcon from './UiIcon.vue'
 
 const props = defineProps<{ id: string; storeId: string | null; section: HomeSection; revision: number }>()
 const pages: Record<RetailFormat, string> = {product: 'directory', post: 'feed', job: 'jobs', story: 'stories'}
-type Entry = { id: string; listing: Listing; retail?: undefined } | { id: string; retail: StoreContent; listing?: undefined }
+type Entry =
+  | { id: string; listing: Listing; retail?: undefined; activity?: undefined }
+  | { id: string; retail: StoreContent; listing?: undefined; activity?: undefined }
+  | { id: string; activity: OfflineActivity; listing?: undefined; retail?: undefined }
 const entries = ref<Entry[]>([]), loading = ref(false), error = ref(''), more = ref(false)
 let page = 1, sequence = 0
 
 async function fetchPage(number: number): Promise<{ entries: Entry[]; hasMore: boolean }> {
+  if (props.section.id === 'offlineActivity') {
+    if (number > 1) return { entries: [], hasMore: false }
+    const result = await listActivities({ qualificationId: props.id })
+    return { entries: result.activities.map(activity => ({ id: activity.id, activity })), hasMore: false }
+  }
   if (props.section.retail && props.storeId) {
     const result = await api<{items: StoreContent[]; hasMore: boolean}>(
       '/h5/catalog/storefront/' + encodeURIComponent(props.storeId) + '?kind=' + props.section.retail + '&page=' + number)
@@ -58,6 +67,16 @@ function open(item: StoreContent) {
   <view v-if="entries.length" class="browse-grid">
     <template v-for="entry in entries" :key="entry.id">
       <DirectoryListing v-if="entry.listing" :listing="entry.listing" />
+      <button v-else-if="entry.activity" class="browse-card retail-item" @tap="go('activity-detail', { id: entry.activity.id })">
+        <image v-if="entry.activity.imageCount" class="browse-card-cover" :src="activityImage(entry.activity.id, 1)" mode="aspectFill" lazy-load />
+        <view v-else class="browse-card-cover fallback"><UiIcon name="account-appointments" :size="26" /></view>
+        <view class="browse-card-copy">
+          <text class="browse-card-title">{{ entry.activity.title }}</text>
+          <text class="browse-card-meta">
+            {{ formatActivityFee(entry.activity.priceCents) }} · {{ formatActivityRange(entry.activity.startsAt, entry.activity.endsAt) }}
+          </text>
+        </view>
+      </button>
       <button v-else-if="entry.retail" class="browse-card retail-item" @tap="open(entry.retail)">
         <image v-if="entry.retail.hasCover" class="browse-card-cover" :src="cover(entry.retail)" mode="aspectFill" lazy-load />
         <view v-else class="browse-card-cover fallback"><UiIcon :name="section.icon" :size="26" /></view>

@@ -27,7 +27,7 @@ export const petSchema = z.object({
   gender: z.enum(['unknown','male','female']).default('unknown'), notes: z.string().max(2000).default(''),
   avatarAssetId: uuid.nullable().default(null),
 })
-const petSelect = "p.id,p.name,p.species,p.breed,DATE_FORMAT(p.birthday,'%Y-%m-%d') AS birthday,p.gender,p.notes,p.avatar_asset_id AS avatarAssetId,p.created_at AS createdAt,(SELECT identity_number FROM pet_identities WHERE pet_id=p.id) AS identityNumber,(SELECT COUNT(*) FROM assets a WHERE a.pet_id=p.id) AS assetCount,(SELECT COUNT(*) FROM memories m WHERE m.pet_id=p.id) AS memoryCount"
+const petSelect = "p.id,p.name,p.species,p.breed,DATE_FORMAT(p.birthday,'%Y-%m-%d') AS birthday,p.gender,p.notes,p.avatar_asset_id AS avatarAssetId,p.created_at AS createdAt,(SELECT identity_number FROM pet_identities WHERE pet_id=p.id) AS identityNumber,(SELECT COUNT(*) FROM assets a WHERE a.pet_id=p.id AND a.purpose='album') AS assetCount,(SELECT COUNT(*) FROM memories m WHERE m.pet_id=p.id) AS memoryCount"
 const listPets = (userId: string) => rows(`SELECT ${petSelect} FROM pets p WHERE p.user_id=? ORDER BY p.created_at DESC`, [userId])
 const identityPetQuery = 'SELECT p.species,i.identity_number AS identityNumber FROM pets p LEFT JOIN pet_identities i ON i.pet_id=p.id WHERE p.id=? AND p.user_id=?'
 type IdentityPet = { species:z.infer<typeof petSchema>['species']; identityNumber:string|null }
@@ -37,7 +37,7 @@ export const apiRouter = Router()
 // 暂停 AI 生图和动作生成，保留历史接口实现及素材读取。
 // apiRouter.use(generationRouter)
 apiRouter.get('/dashboard', async (req, res) => {
-  const [stats] = await rows(`SELECT (SELECT COUNT(*) FROM pets WHERE user_id=?) AS pets,(SELECT COUNT(*) FROM assets WHERE user_id=?) AS assets,(SELECT COUNT(*) FROM assets WHERE user_id=? AND kind='sprite') AS sprites,(SELECT COALESCE(SUM(byte_size),0) FROM assets WHERE user_id=?) AS storageBytes,(SELECT COUNT(*) FROM memories WHERE user_id=?) AS memories`, Array(5).fill(req.user.id))
+  const [stats] = await rows(`SELECT (SELECT COUNT(*) FROM pets WHERE user_id=?) AS pets,(SELECT COUNT(*) FROM assets WHERE user_id=? AND purpose='album') AS assets,(SELECT COUNT(*) FROM assets WHERE user_id=? AND kind='sprite') AS sprites,(SELECT COALESCE(SUM(byte_size),0) FROM assets WHERE user_id=?) AS storageBytes,(SELECT COUNT(*) FROM memories WHERE user_id=?) AS memories`, Array(5).fill(req.user.id))
   const generationEnabled = res.locals.generationEnabled === true
   const toolsReady = generationEnabled && Boolean(config.videoKey) && await checkVideoTools()
   res.json({ stats, generationEnabled: toolsReady, model: config.videoModel, videoFps: VIDEO_FPS, videoMatting: generationEnabled && supportsForegroundRemoval(), generationReason: !generationEnabled ? 'AI 生图和动作生成已暂停' : !config.videoKey ? '请配置 Uniwork 视频服务密钥' : !toolsReady ? '请在后端安装 FFmpeg 和 FFprobe 后重启服务' : '' })
@@ -139,7 +139,13 @@ apiRouter.delete('/pets/:id', async (req, res) => {
 apiRouter.get('/assets', async (req, res) => {
   const petId = req.query.petId ? uuid.parse(req.query.petId) : null
   const kind = req.query.kind ? z.enum(['photo','sprite']).parse(req.query.kind) : null
-  res.json({ assets: await rows(`SELECT ${assetSelect} FROM assets WHERE user_id=?${petId ? ' AND pet_id=?' : ''}${kind ? ' AND kind=?' : ''} ORDER BY created_at DESC,id DESC LIMIT 500`, [req.user.id,...(petId ? [petId] : []),...(kind ? [kind] : [])]) })
+  const includePostAssets = req.query.includePostAssets === '1'
+  res.json({
+    assets: await rows(
+      `SELECT ${assetSelect} FROM assets WHERE user_id=?${includePostAssets ? '' : " AND purpose='album'"}${petId ? ' AND pet_id=?' : ''}${kind ? ' AND kind=?' : ''} ORDER BY created_at DESC,id DESC LIMIT 500`,
+      [req.user.id, ...(petId ? [petId] : []), ...(kind ? [kind] : [])],
+    ),
+  })
 })
 apiRouter.post('/assets', async (req, res) => {
   const data = z.object({ petId: uuid, name: z.string().trim().min(1).max(150), image: z.string().max(12 * 1024 * 1024) }).parse(req.body)

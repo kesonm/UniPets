@@ -4,6 +4,7 @@ import { onLoad } from '@dcloudio/uni-app'
 import { type ServiceCategory } from '../../../../shared/h5-discovery.mjs'
 import type { BoundStore } from '../../../../src/h5/types'
 import { api, toast, user } from '../../lib/client'
+import { deleteStoreDraft, getStoreDraft, restoreDraftImages, saveStoreDraft } from '../../lib/drafts'
 import { pageLoad, submitAction } from '../../lib/page'
 import { postPhotoLimitMb, readPhoto } from '../../lib/photo'
 import ChoiceField from '../../components/ChoiceField.vue'
@@ -14,6 +15,8 @@ import PostPhotoPicker from '../../components/PostPhotoPicker.vue'
 const stores = ref<BoundStore[]>([])
 const endpoint = '/h5/catalog/stores'
 const storeId = ref('')
+const draftId = ref('')
+const draftHydrated = ref(false)
 const selected = computed(() => stores.value.find(store => store.id === storeId.value))
 const categories = ref<ServiceCategory[]>([])
 const category = ref('')
@@ -22,12 +25,14 @@ const description = ref('')
 const price = ref('')
 const photos = ref<string[]>([])
 const choosingPhoto = ref(false)
+const hasServiceDraft = computed(() => Boolean(title.value.trim() || description.value.trim() || price.value.trim() || photos.value.length))
 const {run,busy,error:actionError} = submitAction()
 let revision = 0
 const {loading,error,refresh} = pageLoad(async () => {
   const current = ++revision
   const owner = user.value?.id
   if (!owner || !storeId.value) return
+  if (storeId.value && draftHydrated.value && selected.value) return
   const {stores:owned} = await api<{stores:BoundStore[]}>(endpoint+'/mine')
   if (current !== revision || owner !== user.value?.id) return
   stores.value = owned
@@ -35,7 +40,22 @@ const {loading,error,refresh} = pageLoad(async () => {
     const result = await api<{items:ServiceCategory[]}>('/h5/catalog/service-categories')
     if (current !== revision) return
     categories.value = result.items
+    if (draftId.value && !draftHydrated.value) {
+      const draft = await getStoreDraft(draftId.value)
+      if (current !== revision) return
+      if (draft.kind === 'service') {
+        const p = draft.payload
+        if (typeof p.category === 'string' && categories.value.some(item => item.id === p.category)) category.value = p.category
+        if (typeof p.title === 'string') title.value = p.title
+        if (typeof p.description === 'string') description.value = p.description
+        if (typeof p.price === 'string') price.value = p.price
+        if (draft.imageCount > 0) {
+          photos.value = await restoreDraftImages(draft.id, draft.imageCount)
+        }
+      }
+    }
     if (!categories.value.some(item => item.id === category.value)) category.value = categories.value[0]?.id ?? ''
+    draftHydrated.value = true
   }
 }, () => {
   revision++
@@ -46,6 +66,7 @@ const {loading,error,refresh} = pageLoad(async () => {
   description.value = ''
   price.value = ''
   photos.value = []
+  draftHydrated.value = false
 })
 
 onLoad(options => {
@@ -54,8 +75,38 @@ onLoad(options => {
     uni.redirectTo({url:'/pages/qualification/index?type=petStore'})
     return
   }
-  if (storeId.value) uni.setNavigationBarTitle({title:'发布服务帖'})
+  draftId.value = options?.draftId ?? ''
+  if (storeId.value) uni.setNavigationBarTitle({title: draftId.value ? '编辑服务草稿' : '发布服务帖'})
 })
+
+function saveServiceDraft() {
+  if (choosingPhoto.value || !storeId.value) return
+  if (!hasServiceDraft.value) {
+    toast('请先填写部分服务信息再存草稿')
+    return
+  }
+  return run(async () => {
+    const saved = await saveStoreDraft({
+      draftId: draftId.value || undefined,
+      storeId: storeId.value,
+      kind: 'service',
+      title: title.value || '未命名服务帖',
+      excerpt: [
+        price.value.trim() ? `¥${price.value.trim()}` : '',
+        description.value.trim(),
+      ].filter(Boolean).join(' · '),
+      payload: {
+        category: category.value,
+        title: title.value,
+        description: description.value,
+        price: price.value,
+      },
+      photoPaths: photos.value,
+    })
+    draftId.value = saved.id
+    toast('已保存到草稿箱')
+  })
+}
 
 function publish() {
   if (choosingPhoto.value) return
@@ -72,6 +123,7 @@ function publish() {
       priceCents:amount ? Math.round(Number(amount)*100) : null,
       images,
     },35000)
+    if (draftId.value) await deleteStoreDraft(draftId.value).catch(() => {})
     toast('服务帖已发布')
     uni.redirectTo({url:'/pages/services/index?id='+id})
   })
@@ -96,8 +148,9 @@ function publish() {
           <input v-model="price" :always-embed="true" type="digit" maxlength="9" placeholder="填写价格" />
           <PostPhotoPicker v-model="photos" v-model:choosing="choosingPhoto" label="服务配图" :disabled="busy || loading" />
           <text v-if="actionError" class="error">{{ actionError }}</text>
-          <view class="actions">
-            <button id="publish-service-post" class="primary" :disabled="busy || loading || choosingPhoto || !category || !title.trim() || !description.trim()" @tap="publish">发布服务帖</button>
+          <view class="actions service-submit-row">
+            <button id="save-service-draft" class="service-draft-btn" :disabled="busy || loading || choosingPhoto || !hasServiceDraft" @tap="saveServiceDraft">存草稿</button>
+            <button id="publish-service-post" class="primary service-publish-btn" :disabled="busy || loading || choosingPhoto || !category || !title.trim() || !description.trim()" @tap="publish">发布服务帖</button>
           </view>
         </view>
       </template>
@@ -105,3 +158,9 @@ function publish() {
     </template>
   </view>
 </template>
+
+<style scoped>
+.service-submit-row { flex-wrap: nowrap; gap: 10px; margin-top: 14px; }
+.service-draft-btn { flex: 1; min-height: 44px; border-radius: 12px; }
+.service-publish-btn { flex: 1.8; min-height: 44px; border-radius: 12px; }
+</style>

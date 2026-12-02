@@ -2,8 +2,8 @@
 import { ref, computed, watch } from 'vue'
 import { onHide, onShow } from '@dcloudio/uni-app'
 import type { H5Order } from '../../../../src/h5/business'
-import { api, user, go, confirm, toast, productCover } from '../../lib/client'
-import { cart, orderPanel, quantity, checkout, money, statusName, refreshCartStores, type CartLine } from '../../lib/cart'
+import { api, user, go, confirm, toast, productCover, productSkuImage } from '../../lib/client'
+import { cart, cartLineKey, orderPanel, quantity, checkout, money, statusName, refreshCartStores, type CartLine } from '../../lib/cart'
 import { pageLoad, submitAction } from '../../lib/page'
 import { useTabPage } from '../../lib/tab-page'
 import LoginCard from '../../components/LoginCard.vue'
@@ -15,7 +15,7 @@ const orders = ref<H5Order[]>([]),
   text = ref('')
 const selected = ref(new Set<string>())
 const coverErrors = ref(new Set<string>())
-const selectedItems = computed(() => cart.value.items.filter(item => selected.value.has(item.itemId)))
+const selectedItems = computed(() => cart.value.items.filter(item => selected.value.has(cartLineKey(item))))
 const allSelected = computed(() => cart.value.items.length > 0 && selectedItems.value.length === cart.value.items.length)
 const total = computed(() => selectedItems.value.reduce((sum, item) => sum + item.unitCents * item.quantity, 0))
 type CartGroup = {storeId: string|null; label: string; items: CartLine[]}
@@ -31,13 +31,13 @@ const groups = computed(() => {
     group.items.push(item)
   }
   return [...grouped.values()].map(group => {
-    const count = group.items.filter(item => selected.value.has(item.itemId)).length
+    const count = group.items.filter(item => selected.value.has(cartLineKey(item))).length
     return {...group,checked:count === group.items.length,partial:count > 0 && count < group.items.length}
   })
 })
 
-watch(() => cart.value.items.map(item => item.itemId), ids => {
-  selected.value = new Set(ids.filter(id => selected.value.has(id)))
+watch(() => cart.value.items.map(item => cartLineKey(item)), keys => {
+  selected.value = new Set(keys.filter(key => selected.value.has(key)))
 })
 
 async function load() {
@@ -63,12 +63,13 @@ function toggleSelected(id: string) {
   else selected.value.add(id)
 }
 function toggleAll() {
-  selected.value = new Set(allSelected.value ? [] : cart.value.items.map(item => item.itemId))
+  selected.value = new Set(allSelected.value ? [] : cart.value.items.map(item => cartLineKey(item)))
 }
 function toggleGroup(group: CartGroup & {checked:boolean}) {
   for (const item of group.items) {
-    if (group.checked) selected.value.delete(item.itemId)
-    else selected.value.add(item.itemId)
+    const key = cartLineKey(item)
+    if (group.checked) selected.value.delete(key)
+    else selected.value.add(key)
   }
 }
 function openSupport(order: H5Order) {
@@ -77,7 +78,12 @@ function openSupport(order: H5Order) {
 }
 function order() {
   return run(async () => {
-    const items = selectedItems.value.map(({ itemId, quantity, unitCents }) => ({ itemId, quantity, unitCents }))
+    const items = selectedItems.value.map(({ itemId, skuId, quantity, unitCents }) => ({
+      itemId,
+      ...(skuId ? { skuId } : {}),
+      quantity,
+      unitCents,
+    }))
     const state = cart.value
     const owner = user.value?.id
     if (!items.length || !owner) return
@@ -133,26 +139,29 @@ function help(id: string) {
             </button>
             <text v-else class="cart-store-name">{{ group.label }}</text>
           </view>
-          <view v-for="i in group.items" :key="i.itemId" class="cart-item">
-            <button class="cart-checkbox" :aria-label="'勾选' + i.title" :aria-pressed="selected.has(i.itemId)" :disabled="busy"
-              @tap="toggleSelected(i.itemId)">
-              <text :class="['cart-checkmark', { checked: selected.has(i.itemId) }]">{{ selected.has(i.itemId) ? '✓' : '' }}</text>
+          <view v-for="i in group.items" :key="cartLineKey(i)" class="cart-item">
+            <button class="cart-checkbox" :aria-label="'勾选' + i.title" :aria-pressed="selected.has(cartLineKey(i))" :disabled="busy"
+              @tap="toggleSelected(cartLineKey(i))">
+              <text :class="['cart-checkmark', { checked: selected.has(cartLineKey(i)) }]">{{ selected.has(cartLineKey(i)) ? '✓' : '' }}</text>
             </button>
             <button class="cart-photo" :aria-label="'查看' + i.title" @tap="product(i.itemId)">
-              <image v-if="i.hasCover !== false && i.hasCover !== 0 && !coverErrors.has(i.itemId)"
+              <image v-if="i.skuId && i.skuHasImage && !coverErrors.has(cartLineKey(i))"
+                :src="productSkuImage(i.itemId, i.skuId)" mode="aspectFill" lazy-load @error="coverErrors.add(cartLineKey(i))" />
+              <image v-else-if="i.hasCover !== false && i.hasCover !== 0 && !coverErrors.has(i.itemId)"
                 :src="productCover(i.itemId)" mode="aspectFill" lazy-load @error="coverErrors.add(i.itemId)" />
               <UiIcon v-else name="entry-shop" :size="23" />
             </button>
             <view class="cart-item-details">
               <text class="cart-item-title" @tap="product(i.itemId)">{{ i.title }}</text>
+              <text v-if="i.skuName" class="cart-sku-tag">{{ i.skuName }}</text>
               <view class="cart-item-meta">
                 <text class="cart-price">{{ money(i.unitCents) }}</text>
                 <view class="cart-stepper" role="group" :aria-label="i.title + '数量'">
                   <button class="cart-minus" :aria-label="i.quantity === 1 ? '移除' + i.title : '减少数量'" :disabled="busy"
-                    @tap="quantity(i.itemId, i.quantity - 1)">−</button>
+                    @tap="quantity(cartLineKey(i), i.quantity - 1)">−</button>
                   <text class="cart-quantity">{{ i.quantity }}</text>
                   <button class="cart-plus" aria-label="增加数量" :disabled="busy || i.quantity >= 99"
-                    @tap="quantity(i.itemId, i.quantity + 1)">＋</button>
+                    @tap="quantity(cartLineKey(i), i.quantity + 1)">＋</button>
                 </view>
               </view>
             </view>
@@ -180,7 +189,9 @@ function help(id: string) {
           <text>{{ statusName[o.status] }}</text>
           <text>{{ money(o.totalCents) }}</text>
         </view>
-        <text v-for="i in o.items" :key="i.itemId" class="line">{{ i.title }} × {{ i.quantity }}</text>
+        <text v-for="i in o.items" :key="i.itemId + ':' + (i.skuId || '')" class="line">
+          {{ i.title }}{{ i.skuName ? '（' + i.skuName + '）' : '' }} × {{ i.quantity }}
+        </text>
         <text v-if="o.supportMessage" class="sub">
           售后{{ o.supportResolved ? '已处理' : '处理中' }} · {{ o.supportMessage }}
         </text>
@@ -203,7 +214,7 @@ function help(id: string) {
 .cart-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; margin-bottom: 9px; }
 .cart-toolbar .cart-action { min-height: 34px; padding: 5px 7px; font-size: 12px; }
 .cart-empty-title { color: var(--ink); font-weight: 800; }
-.screen.tab-screen.cart-with-checkout { padding-bottom: calc(144px + env(safe-area-inset-bottom, 0px)); }
+.screen.tab-screen.cart-with-checkout { padding-bottom: calc(158px + env(safe-area-inset-bottom, 0px)); }
 .cart-list {
   overflow: hidden;
   border: 1px solid var(--border);
@@ -221,6 +232,16 @@ button.cart-store-name { min-height:40px; padding:0; color:var(--ink); }
   align-items: center;
   gap: 7px;
   padding: 12px 10px 12px 3px;
+}
+.cart-sku-tag {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--accent-wash);
+  color: #6b6355;
+  font-size: 11px;
+  font-weight: 650;
 }
 .cart-item + .cart-item { border-top: 1px solid var(--border); }
 .cart-checkbox, .cart-photo, .cart-stepper button {
@@ -282,7 +303,7 @@ button.cart-store-name { min-height:40px; padding:0; color:var(--ink); }
   position: fixed;
   z-index: 29;
   right: 0;
-  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(78px + env(safe-area-inset-bottom, 0px));
   left: 0;
   display: flex;
   align-items: center;
