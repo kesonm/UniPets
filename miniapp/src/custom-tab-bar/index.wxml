@@ -8,7 +8,7 @@
     data-page="{{item.page}}"
     bindtap="navigate"
   >
-    <view class="tab-icon {{item.icon === 'identity' ? 'identity' : ''}}">
+    <view class="tab-icon">
       <image class="tab-glyph" src="/static/icons/nav-{{item.icon}}{{item.page === activePage ? '-selected' : ''}}.png" mode="aspectFit" />
       <text wx:if="{{item.icon === 'cart' && cartCount}}" class="tab-badge">{{cartCount > 99 ? '99+' : cartCount}}</text>
     </view>

@@ -40,7 +40,6 @@
   border-radius: 15px;
 }
 .tab-glyph { width: 21px; height: 21px; filter: hue-rotate(48deg) saturate(.65); }
-.tab-icon.identity { width: 43px; background: var(--accent-wash, #f2f6ec); }
 .tab-link.selected { color: var(--accent-ink, #354e2c); font-weight: 850; }
 .tab-link.selected .tab-icon { background: var(--accent, #b4cf95); }
 .tab-badge {
