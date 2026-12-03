@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { institutionContent, institutionPermissions, type InstitutionApplication } from '../../../../shared/institutions.mjs'
+import { institutionContent, institutionPermissions } from '../../../../shared/institutions.mjs'
 import { areaLabel, type Listing } from '../../../../src/h5/business'
 import UiIcon from '../../components/UiIcon.vue'
-import { api, go, productCover, servicePostImage, user } from '../../lib/client'
-import { institutionImage, institutionsPath } from '../../lib/institutions'
+import { api, go, productCover, servicePostImage } from '../../lib/client'
+import { institutionImage } from '../../lib/institutions'
 import { openMapPicker, selectedLocation, type MapLocation } from '../../lib/location'
 import { pageLoad } from '../../lib/page'
+import { useApprovedPublisher } from '../../lib/qualifications'
 import { useMenuLayout } from '../../lib/tab-page'
 
 const notes = {
@@ -31,22 +32,7 @@ onLoad(options => {
   if (match) contentType.value = match
 })
 
-const workspace = ref<{ owner: string; items: InstitutionApplication[] }>()
-const publisher = computed(() => {
-  const mine = workspace.value
-  if (!mine || mine.owner !== user.value?.id) return
-  return mine.items.find(grant => grant.status === 'approved' && grant.available &&
-    institutionPermissions[grant.type]?.includes(contentType.value))
-})
-let permissionRequest = 0
-pageLoad(async () => {
-  const current = ++permissionRequest
-  const owner = user.value?.id
-  workspace.value = undefined
-  if (!owner) return
-  const { items } = await api<{ items: InstitutionApplication[] }>(institutionsPath + '/workspace')
-  if (current === permissionRequest && owner === user.value?.id) workspace.value = { owner, items }
-})
+const publisher = useApprovedPublisher(grant => institutionPermissions[grant.type]?.includes(contentType.value))
 
 function openPublisher() {
   if (publisher.value) go('institution-publish', { id: publisher.value.id, type: contentType.value })

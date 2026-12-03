@@ -7,6 +7,7 @@ import type { H5Comment, ServicePost } from '../../../../src/h5/types'
 import { api, go, message, toast, user } from '../../lib/client'
 import { openMapPicker, saveBrowseLocation, selectedLocation } from '../../lib/location'
 import { pageLoad, submitAction } from '../../lib/page'
+import { useApprovedPublisher } from '../../lib/qualifications'
 import { useMenuLayout } from '../../lib/tab-page'
 import BrowseLocation from '../../components/BrowseLocation.vue'
 import BrowseToolbar from '../../components/BrowseToolbar.vue'
@@ -14,6 +15,7 @@ import LoadState from '../../components/LoadState.vue'
 import LoginCard from '../../components/LoginCard.vue'
 import LoginDialog from '../../components/LoginDialog.vue'
 import ServicePostCard from '../../components/ServicePostCard.vue'
+import UiIcon from '../../components/UiIcon.vue'
 
 const layout = useMenuLayout()
 const endpoint = '/h5/catalog/service-posts'
@@ -64,6 +66,13 @@ onLoad(options => {
 onShow(() => {
   if (!id.value) void loadCategories()
 })
+
+const publisher = useApprovedPublisher(grant => grant.type === 'serviceAgency' && !!grant.storeId, () => !id.value)
+
+function openPublisher() {
+  const storeId = publisher.value?.storeId
+  if (storeId) go('stores', { storeId, ...(category.value ? { category: category.value } : {}) })
+}
 
 async function loadCategories() {
   categoryError.value = ''
@@ -237,7 +246,7 @@ function comment() {
 
 <template>
   <!-- 列表模式：暖阳奶油生活馆 -->
-  <view v-if="!id" class="salon-page" :style="layout">
+  <view v-if="!id" class="salon-page" :class="{ 'with-publish': !!publisher }" :style="layout">
     <view class="salon-hero">
       <image class="salon-hero-bg" src="/static/services-hero.jpg" mode="aspectFill" />
       <view class="salon-hero-veil" />
@@ -343,6 +352,10 @@ function comment() {
       </template>
     </view>
 
+    <button v-if="publisher" id="service-publish" class="salon-publish" hover-class="salon-publish-pressed" @tap="openPublisher">
+      <UiIcon name="plus" :size="15" />
+      <text>发布服务帖</text>
+    </button>
     <LoginDialog v-if="loginDialog" @close="loginDialog = false" />
   </view>
 
@@ -386,6 +399,32 @@ function comment() {
 .salon-detail-page {
   background: #faf7f2;
 }
+
+.salon-page.with-publish {
+  padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+}
+.salon-publish {
+  position: fixed;
+  z-index: 61;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 20px;
+  border: 0;
+  border-radius: 999px;
+  background: #8a531f;
+  color: #fffaf2;
+  box-shadow: 0 4px 12px rgba(91, 55, 24, 0.22);
+  font-size: 15px;
+  font-weight: 650;
+}
+.salon-publish-pressed { background: #704319; }
 
 .salon-hero {
   position: relative;

@@ -28,6 +28,7 @@ const choosingPhoto = ref(false)
 const hasServiceDraft = computed(() => Boolean(title.value.trim() || description.value.trim() || price.value.trim() || photos.value.length))
 const {run,busy,error:actionError} = submitAction()
 let revision = 0
+let initialCategory = ''
 const {loading,error,refresh} = pageLoad(async () => {
   const current = ++revision
   const owner = user.value?.id
@@ -54,6 +55,7 @@ const {loading,error,refresh} = pageLoad(async () => {
         }
       }
     }
+    if (!draftId.value && !category.value) category.value = initialCategory
     if (!categories.value.some(item => item.id === category.value)) category.value = categories.value[0]?.id ?? ''
     draftHydrated.value = true
   }
@@ -76,6 +78,7 @@ onLoad(options => {
     return
   }
   draftId.value = options?.draftId ?? ''
+  initialCategory = options?.category ?? ''
   if (storeId.value) uni.setNavigationBarTitle({title: draftId.value ? '编辑服务草稿' : '发布服务帖'})
 })
 
@@ -125,7 +128,14 @@ function publish() {
     },35000)
     if (draftId.value) await deleteStoreDraft(draftId.value).catch(() => {})
     toast('服务帖已发布')
-    uni.redirectTo({url:'/pages/services/index?id='+id})
+    const showDetail = () => uni.redirectTo({ url: '/pages/services/index?id=' + encodeURIComponent(id) })
+    const pages = getCurrentPages<{ options?: { id?: string } }>()
+    const previous = pages[pages.length - 2]
+    if (previous?.route === 'pages/services/index' && !previous.options?.id) {
+      uni.navigateBack({ fail: showDetail })
+    } else {
+      showDetail()
+    }
   })
 }
 </script>

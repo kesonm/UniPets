@@ -1,6 +1,8 @@
+import { computed, shallowRef } from 'vue'
 import type { InstitutionApplication, QualificationType } from '../../../shared/institutions.mjs'
-import { publicImage } from './client'
+import { api, publicImage, user } from './client'
 import { institutionsPath } from './institutions'
+import { pageLoad } from './page'
 import type { ServiceCoordinates } from '../../../shared/h5-discovery.mjs'
 
 export interface QualificationPlace {
@@ -38,4 +40,22 @@ export const qualificationColors: Record<QualificationType, { tint: string; ink:
 // The API returns newest first. Prefer a current grant or submission over historical decisions.
 export function currentQualification(items: InstitutionApplication[], type: QualificationType) {
   return items.find(a => a.type === type && (a.status === 'approved' || a.status === 'pending')) ?? items.find(a => a.type === type)
+}
+
+export function useApprovedPublisher(matches: (grant: InstitutionApplication) => boolean, enabled = () => true) {
+  const workspace = shallowRef<{ owner: string; items: InstitutionApplication[] }>()
+  let revision = 0
+  pageLoad(async () => {
+    const current = ++revision
+    const owner = user.value?.id
+    workspace.value = undefined
+    if (!owner || !enabled()) return
+    const { items } = await api<{ items: InstitutionApplication[] }>(institutionsPath + '/workspace')
+    if (current === revision && owner === user.value?.id) workspace.value = { owner, items }
+  })
+  return computed(() => {
+    const mine = workspace.value
+    if (!mine || mine.owner !== user.value?.id || !enabled()) return
+    return mine.items.find(grant => grant.status === 'approved' && grant.available && matches(grant))
+  })
 }
