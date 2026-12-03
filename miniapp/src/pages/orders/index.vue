@@ -1,18 +1,12 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { onHide, onShow } from '@dcloudio/uni-app'
-import type { H5Order } from '../../../../src/h5/business'
-import { api, user, go, confirm, toast, productCover, productSkuImage } from '../../lib/client'
-import { cart, cartLineKey, orderPanel, quantity, checkout, money, statusName, refreshCartStores, type CartLine } from '../../lib/cart'
-import { pageLoad, submitAction } from '../../lib/page'
+import { onShow } from '@dcloudio/uni-app'
+import { user, go, confirm, toast, productCover, productSkuImage } from '../../lib/client'
+import { cart, cartLineKey, quantity, checkout, money, refreshCartStores, type CartLine } from '../../lib/cart'
+import { submitAction } from '../../lib/page'
 import { useTabPage } from '../../lib/tab-page'
-import LoginCard from '../../components/LoginCard.vue'
-import LoadState from '../../components/LoadState.vue'
 import UiIcon from '../../components/UiIcon.vue'
 const tabLayout = useTabPage('pages/orders/index')
-const orders = ref<H5Order[]>([]),
-  support = ref(''),
-  text = ref('')
 const selected = ref(new Set<string>())
 const coverErrors = ref(new Set<string>())
 const selectedItems = computed(() => cart.value.items.filter(item => selected.value.has(cartLineKey(item))))
@@ -40,22 +34,13 @@ watch(() => cart.value.items.map(item => cartLineKey(item)), keys => {
   selected.value = new Set(keys.filter(key => selected.value.has(key)))
 })
 
-async function load() {
-  const owner = user.value?.id
-  if (!owner) return
-  const result = await api<{ orders: H5Order[] }>('/h5/orders')
-  if (user.value?.id === owner) orders.value = result.orders
-}
-const { error, loading, refresh } = pageLoad(load, () => {
-  orders.value = []
-  support.value = ''
-  text.value = ''
+const { run, busy, error: actionError } = submitAction()
+watch(() => user.value?.id, () => {
   selected.value = new Set()
   coverErrors.value = new Set()
-})
-const { run, busy, error: actionError } = submitAction()
+  actionError.value = ''
+}, { flush: 'sync' })
 onShow(() => { void refreshCartStores().catch(() => {}) })
-onHide(() => { orderPanel.value = 'cart' })
 function shop() { go('directory', { module: 'shop' }) }
 function product(id: string) { go('directory', { module: 'shop', id }) }
 function toggleSelected(id: string) {
@@ -72,10 +57,6 @@ function toggleGroup(group: CartGroup & {checked:boolean}) {
     else selected.value.add(key)
   }
 }
-function openSupport(order: H5Order) {
-  support.value = order.id
-  text.value = order.supportMessage || ''
-}
 function order() {
   return run(async () => {
     const items = selectedItems.value.map(({ itemId, skuId, quantity, unitCents }) => ({
@@ -91,123 +72,75 @@ function order() {
     if (cart.value !== state || user.value?.id !== owner) return
     await checkout(items)
     if (cart.value !== state || user.value?.id !== owner) return
-    orderPanel.value = 'orders'
     toast('订单已提交')
-    await refresh()
-  })
-}
-function cancel(id: string) {
-  return run(async () => {
-    if (!(await confirm('取消订单', '确认取消这笔订单？'))) return
-    await api('/h5/orders/' + id + '/cancel', 'POST')
-    await load()
-  })
-}
-function help(id: string) {
-  return run(async () => {
-    await api('/h5/orders/' + id + '/support', 'PUT', { message: text.value })
-    support.value = ''
-    text.value = ''
-    await load()
-    toast('已提交售后')
+    const pages = getCurrentPages()
+    if (pages[pages.length - 1]?.route === 'pages/orders/index') go('order-list')
   })
 }
 </script>
 <template>
-  <view class="screen tab-screen" :class="{ 'cart-with-checkout': orderPanel === 'cart' && cart.items.length }" :style="tabLayout">
+  <view class="screen tab-screen" :class="{ 'cart-with-checkout': cart.items.length }" :style="tabLayout">
     <view class="tab-leading cart-toolbar">
-      <button v-if="orderPanel === 'cart'" class="text-button cart-action" @tap="shop"><UiIcon name="entry-shop" :size="14" />继续选购</button>
-      <button v-else class="text-button cart-action" @tap="orderPanel = 'cart'"><UiIcon name="nav-cart" :size="14" />返回购物车</button>
-      <button v-if="orderPanel === 'cart'" class="text-button cart-action" @tap="orderPanel = 'orders'"><UiIcon name="account-orders" :size="14" />订单与售后</button>
+      <button class="text-button cart-action" @tap="shop"><UiIcon name="entry-shop" :size="14" />继续选购</button>
+      <button id="cart-orders" class="text-button cart-action" @tap="go('order-list')"><UiIcon name="account-orders" :size="14" />订单与售后</button>
     </view>
     <text v-if="actionError" class="error">{{ actionError }}</text>
-    <template v-if="orderPanel === 'cart'">
-      <view v-if="!cart.items.length" class="card empty-card">
-        <UiIcon name="empty-cart" :size="25" />
-        <text class="cart-empty-title">购物车还是空的</text>
-        <button class="primary" @tap="shop">去商城</button>
-      </view>
-      <view v-else class="cart-groups">
-        <view v-for="group in groups" :key="group.storeId || 'other'" class="cart-list">
-          <view class="cart-store">
-            <button class="cart-checkbox cart-store-checkbox" :aria-label="'选择' + group.label + '的全部商品'"
-              :aria-pressed="group.checked" :disabled="busy" @tap="toggleGroup(group)">
-              <text :class="['cart-checkmark', {checked:group.checked,partial:group.partial}]">{{ group.checked ? '✓' : group.partial ? '−' : '' }}</text>
-            </button>
-            <button v-if="group.storeId" class="text-button cart-store-name" @tap="go('storefront',{id:group.storeId})">
-              <UiIcon name="entry-shop" :size="15" /><text>{{ group.label }}</text><UiIcon name="right" :size="12" />
-            </button>
-            <text v-else class="cart-store-name">{{ group.label }}</text>
-          </view>
-          <view v-for="i in group.items" :key="cartLineKey(i)" class="cart-item">
-            <button class="cart-checkbox" :aria-label="'勾选' + i.title" :aria-pressed="selected.has(cartLineKey(i))" :disabled="busy"
-              @tap="toggleSelected(cartLineKey(i))">
-              <text :class="['cart-checkmark', { checked: selected.has(cartLineKey(i)) }]">{{ selected.has(cartLineKey(i)) ? '✓' : '' }}</text>
-            </button>
-            <button class="cart-photo" :aria-label="'查看' + i.title" @tap="product(i.itemId)">
-              <image v-if="i.skuId && i.skuHasImage && !coverErrors.has(cartLineKey(i))"
-                :src="productSkuImage(i.itemId, i.skuId)" mode="aspectFill" lazy-load @error="coverErrors.add(cartLineKey(i))" />
-              <image v-else-if="i.hasCover !== false && i.hasCover !== 0 && !coverErrors.has(i.itemId)"
-                :src="productCover(i.itemId)" mode="aspectFill" lazy-load @error="coverErrors.add(i.itemId)" />
-              <UiIcon v-else name="entry-shop" :size="23" />
-            </button>
-            <view class="cart-item-details">
-              <text class="cart-item-title" @tap="product(i.itemId)">{{ i.title }}</text>
-              <text v-if="i.skuName" class="cart-sku-tag">{{ i.skuName }}</text>
-              <view class="cart-item-meta">
-                <text class="cart-price">{{ money(i.unitCents) }}</text>
-                <view class="cart-stepper" role="group" :aria-label="i.title + '数量'">
-                  <button class="cart-minus" :aria-label="i.quantity === 1 ? '移除' + i.title : '减少数量'" :disabled="busy"
-                    @tap="quantity(cartLineKey(i), i.quantity - 1)">−</button>
-                  <text class="cart-quantity">{{ i.quantity }}</text>
-                  <button class="cart-plus" aria-label="增加数量" :disabled="busy || i.quantity >= 99"
-                    @tap="quantity(cartLineKey(i), i.quantity + 1)">＋</button>
-                </view>
+    <view v-if="!cart.items.length" class="card empty-card">
+      <UiIcon name="empty-cart" :size="25" />
+      <text class="cart-empty-title">购物车还是空的</text>
+      <button class="primary" @tap="shop">去商城</button>
+    </view>
+    <view v-else class="cart-groups">
+      <view v-for="group in groups" :key="group.storeId || 'other'" class="cart-list">
+        <view class="cart-store">
+          <button class="cart-checkbox cart-store-checkbox" :aria-label="'选择' + group.label + '的全部商品'"
+            :aria-pressed="group.checked" :disabled="busy" @tap="toggleGroup(group)">
+            <text :class="['cart-checkmark', {checked:group.checked,partial:group.partial}]">{{ group.checked ? '✓' : group.partial ? '−' : '' }}</text>
+          </button>
+          <button v-if="group.storeId" class="text-button cart-store-name" @tap="go('storefront',{id:group.storeId})">
+            <UiIcon name="entry-shop" :size="15" /><text>{{ group.label }}</text><UiIcon name="right" :size="12" />
+          </button>
+          <text v-else class="cart-store-name">{{ group.label }}</text>
+        </view>
+        <view v-for="i in group.items" :key="cartLineKey(i)" class="cart-item">
+          <button class="cart-checkbox" :aria-label="'勾选' + i.title" :aria-pressed="selected.has(cartLineKey(i))" :disabled="busy"
+            @tap="toggleSelected(cartLineKey(i))">
+            <text :class="['cart-checkmark', { checked: selected.has(cartLineKey(i)) }]">{{ selected.has(cartLineKey(i)) ? '✓' : '' }}</text>
+          </button>
+          <button class="cart-photo" :aria-label="'查看' + i.title" @tap="product(i.itemId)">
+            <image v-if="i.skuId && i.skuHasImage && !coverErrors.has(cartLineKey(i))"
+              :src="productSkuImage(i.itemId, i.skuId)" mode="aspectFill" lazy-load @error="coverErrors.add(cartLineKey(i))" />
+            <image v-else-if="i.hasCover !== false && i.hasCover !== 0 && !coverErrors.has(i.itemId)"
+              :src="productCover(i.itemId)" mode="aspectFill" lazy-load @error="coverErrors.add(i.itemId)" />
+            <UiIcon v-else name="entry-shop" :size="23" />
+          </button>
+          <view class="cart-item-details">
+            <text class="cart-item-title" @tap="product(i.itemId)">{{ i.title }}</text>
+            <text v-if="i.skuName" class="cart-sku-tag">{{ i.skuName }}</text>
+            <view class="cart-item-meta">
+              <text class="cart-price">{{ money(i.unitCents) }}</text>
+              <view class="cart-stepper" role="group" :aria-label="i.title + '数量'">
+                <button class="cart-minus" :aria-label="i.quantity === 1 ? '移除' + i.title : '减少数量'" :disabled="busy"
+                  @tap="quantity(cartLineKey(i), i.quantity - 1)">−</button>
+                <text class="cart-quantity">{{ i.quantity }}</text>
+                <button class="cart-plus" aria-label="增加数量" :disabled="busy || i.quantity >= 99"
+                  @tap="quantity(cartLineKey(i), i.quantity + 1)">＋</button>
               </view>
             </view>
           </view>
         </view>
       </view>
-      <view v-if="cart.items.length" class="cart-summary">
-        <button class="cart-checkbox cart-select-all" :aria-pressed="allSelected" :disabled="busy" @tap="toggleAll">
-          <text :class="['cart-checkmark', { checked: allSelected }]">{{ allSelected ? '✓' : '' }}</text>
-          <text>全选</text>
-        </button>
-        <view class="cart-totals"><text>合计</text><text class="cart-total">{{ money(total) }}</text></view>
-        <button id="cart-checkout" class="primary cart-checkout" :disabled="busy || !selectedItems.length" @tap="order">
-          {{ selectedItems.length ? '结算（' + selectedItems.length + '）' : '结算' }}
-        </button>
-      </view>
-    </template>
-    <LoginCard v-else-if="!user" />
-    <template v-else>
-      <text class="heading">订单与售后</text>
-      <LoadState :loading="loading" :error="error" @retry="refresh" />
-      <text v-if="!loading && !error && !orders.length" class="empty">暂无订单</text>
-      <view v-for="o in orders" :key="o.id" class="card">
-        <view class="spread">
-          <text>{{ statusName[o.status] }}</text>
-          <text>{{ money(o.totalCents) }}</text>
-        </view>
-        <text v-for="i in o.items" :key="i.itemId + ':' + (i.skuId || '')" class="line">
-          {{ i.title }}{{ i.skuName ? '（' + i.skuName + '）' : '' }} × {{ i.quantity }}
-        </text>
-        <text v-if="o.supportMessage" class="sub">
-          售后{{ o.supportResolved ? '已处理' : '处理中' }} · {{ o.supportMessage }}
-        </text>
-        <view class="actions">
-          <button v-if="o.status === 'submitted'" class="small" :disabled="busy" @tap="cancel(o.id)">
-            取消订单
-          </button>
-          <button v-if="o.status !== 'cancelled'" class="small" @tap="openSupport(o)">售后</button>
-        </view>
-        <template v-if="support === o.id">
-          <text class="label">售后诉求</text>
-          <textarea v-model="text" maxlength="500" />
-          <button :disabled="busy || !text.trim()" @tap="help(o.id)">提交</button>
-        </template>
-      </view>
-    </template>
+    </view>
+    <view v-if="cart.items.length" class="cart-summary">
+      <button class="cart-checkbox cart-select-all" :aria-pressed="allSelected" :disabled="busy" @tap="toggleAll">
+        <text :class="['cart-checkmark', { checked: allSelected }]">{{ allSelected ? '✓' : '' }}</text>
+        <text>全选</text>
+      </button>
+      <view class="cart-totals"><text>合计</text><text class="cart-total">{{ money(total) }}</text></view>
+      <button id="cart-checkout" class="primary cart-checkout" :disabled="busy || !selectedItems.length" @tap="order">
+        {{ selectedItems.length ? '结算（' + selectedItems.length + '）' : '结算' }}
+      </button>
+    </view>
   </view>
 </template>
 <style scoped>

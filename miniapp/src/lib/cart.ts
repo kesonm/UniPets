@@ -17,7 +17,6 @@ export function cartLineKey(line: Pick<CheckoutLine, 'itemId' | 'skuId'>) {
 type Cart = { items: CartLine[]; requestKey: string; checkoutKeys?: Record<string, string> }
 const fresh = (): Cart => ({ items: [], requestKey: '' })
 export const cart = ref<Cart>(fresh())
-export const orderPanel = ref<'cart' | 'orders'>('cart')
 let storage = ''
 let checkoutInProgress = false
 function refreshBadge() {

@@ -310,6 +310,13 @@
       }
     },
     {
+      "path": "pages/order-list/index",
+      "style": {
+        "navigationBarTitleText": "我的订单",
+        "navigationBarBackgroundColor": "#f6f8f2"
+      }
+    },
+    {
       "path": "pages/activity/index",
       "style": {
         "navigationBarTitleText": "我的参与"

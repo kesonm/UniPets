@@ -6,7 +6,7 @@ import type { PersonalContentCounts, PersonalContentTab } from '../../../../src/
 import { api, go, user } from '../../lib/client'
 import { pageLoad } from '../../lib/page'
 import { useTabPage } from '../../lib/tab-page'
-import { orderPanel } from '../../lib/cart'
+import { orderShortcuts, type OrderFilter } from '../../lib/orders'
 import AccountAvatar from '../../components/AccountAvatar.vue'
 import LoginDialog from '../../components/LoginDialog.vue'
 import UiIcon from '../../components/UiIcon.vue'
@@ -36,12 +36,7 @@ const orderItems = computed(() => {
     else if (order.status === 'completed') totals.completed++
     if (order.status !== 'cancelled' && order.supportMessage && !order.supportResolved) totals.support++
   }
-  return [
-    { id: 'submitted', label: '待确认', icon: 'account-orders', count: totals.submitted },
-    { id: 'confirmed', label: '已确认', icon: 'account-appointments', count: totals.confirmed },
-    { id: 'completed', label: '已完成', count: totals.completed },
-    { id: 'support', label: '售后', icon: 'account-help', count: totals.support },
-  ]
+  return orderShortcuts.map(item => ({ ...item, count: totals[item.id] }))
 })
 
 const functionItems: FunctionItem[] = [
@@ -90,10 +85,8 @@ function openContent(tab: PersonalContentTab) {
   if (requireLogin()) go('my-content', { tab })
 }
 
-function openOrders() {
-  if (!requireLogin()) return
-  orderPanel.value = 'orders'
-  go('orders')
+function openOrders(filter: OrderFilter) {
+  if (requireLogin()) go('order-list', { filter })
 }
 
 function openInstitutionHub() {
@@ -161,13 +154,13 @@ onShareAppMessage(() => ({
       <view class="account-card account-orders">
         <view class="account-section-head">
           <text class="account-section-title">我的订单</text>
-          <button class="account-section-more" @tap="openOrders">
+          <button id="account-order-all" class="account-section-more" @tap="openOrders('all')">
             <text>{{ orders.length ? '全部 ' + orders.length + ' 笔' : '全部订单' }}</text>
             <UiIcon name="right" :size="11" />
           </button>
         </view>
         <view class="account-order-grid">
-          <button v-for="item in orderItems" :id="'account-order-' + item.id" :key="item.id" class="account-order-item" :aria-label="item.label + ' ' + item.count + ' 笔，查看订单'" @tap="openOrders">
+          <button v-for="item in orderItems" :id="'account-order-' + item.id" :key="item.id" class="account-order-item" :aria-label="item.label + ' ' + item.count + ' 笔，查看订单'" @tap="openOrders(item.id)">
             <view class="account-order-icon">
               <UiIcon v-if="item.icon" :name="item.icon" :size="22" />
               <text v-else class="account-order-done" aria-hidden="true">✓</text>
