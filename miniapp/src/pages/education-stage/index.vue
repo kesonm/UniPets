@@ -19,8 +19,11 @@ import { institutionImage } from '../../lib/institutions'
 import { pageLoad } from '../../lib/page'
 import { listPets } from '../../lib/pets'
 import { useMenuLayout } from '../../lib/tab-page'
+import { useApprovedPublishers } from '../../lib/qualifications'
+import ChannelPublisher from '../../components/ChannelPublisher.vue'
 
 const layout = useMenuLayout()
+const publishers = useApprovedPublishers()
 const track = ref<EducationTrack>('pet')
 const stage = ref<EducationStage>('kindergarten')
 const activePetId = ref('')
@@ -355,6 +358,7 @@ function progressPercent(task: EducationTask) {
         <text class="st-empty-sub">切换其他分类或机构筛选试试</text>
       </view>
     </view>
+    <ChannelPublisher id="education-publisher" channel="education" :publishers="publishers" :stage="stage" />
   </view>
 </template>
 

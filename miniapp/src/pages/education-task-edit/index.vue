@@ -2,13 +2,16 @@
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { go, message, toast, user } from '../../lib/client'
-import { createEducationTask, type EducationStage, type EducationTrack } from '../../lib/education'
+import { createEducationTask, stagesForTrack, type EducationStage, type EducationTrack } from '../../lib/education'
+import { useApprovedPublisher } from '../../lib/qualifications'
 import { choosePhotoPath, postPhotoLimitMb, readPhoto } from '../../lib/photo'
 import { submitAction } from '../../lib/page'
 
 const qualificationId = ref('')
 const track = ref<EducationTrack>('pet')
 const stage = ref<EducationStage>('kindergarten')
+const publisher = useApprovedPublisher(grant =>
+  grant.id === qualificationId.value && grant.type === (track.value === 'pet' ? 'petSchool' : 'training'))
 const title = ref('')
 const summary = ref('')
 const priceYuan = ref('198')
@@ -24,28 +27,12 @@ const steps = ref([
 
 onLoad(o => {
   qualificationId.value = o?.id || ''
-  if (o?.track === 'owner') {
-    track.value = 'owner'
-    stage.value = 'novice'
-  } else {
-    track.value = 'pet'
-    stage.value = 'kindergarten'
-  }
+  track.value = o?.track === 'owner' ? 'owner' : 'pet'
+  const stages = stagesForTrack(track.value)
+  stage.value = stages.find(item => item.id === o?.stage)?.id ?? stages[0].id
 })
 
-const stageChoices = computed<{ id: EducationStage; label: string }[]>(() =>
-  track.value === 'pet'
-    ? [
-      { id: 'kindergarten', label: '启蒙幼教' },
-      { id: 'primary', label: '行为小学' },
-      { id: 'advanced', label: '技能进阶' },
-    ]
-    : [
-      { id: 'novice', label: '新手必修' },
-      { id: 'homecare', label: '居家精修' },
-      { id: 'career', label: '职业考证' },
-    ],
-)
+const stageChoices = computed(() => stagesForTrack(track.value))
 
 const { run, busy, error } = submitAction()
 
@@ -114,6 +101,7 @@ function submit() {
   <view class="screen edit-screen">
     <view class="card">
       <text class="heading">{{ track === 'pet' ? '发布宠物升学训练任务' : '发布主人学习打卡任务' }}</text>
+      <text v-if="publisher" class="line">发布到 · {{ publisher.subjectName || publisher.name }}</text>
       <text class="sub">设置阶梯式练习或学习步骤，宠主按步打卡完成后自动点亮结业徽章。</text>
 
       <text class="label">适用阶段</text>

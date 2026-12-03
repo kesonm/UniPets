@@ -1,4 +1,6 @@
-import { institutionContent, type ContentType, type QualificationType } from '../../../shared/institutions.mjs'
+import { activityPublisherTypes, institutionContent, institutionPermissions, type ContentType, type InstitutionApplication, type QualificationType } from '../../../shared/institutions.mjs'
+import { go, user } from './client'
+import type { EducationStage } from './education'
 import pages from '../pages.json'
 
 export const hasStoreDrafts = pages.pages.some(page => page.path === 'pages/store-drafts/index')
@@ -13,6 +15,29 @@ export type PublicationAction = ContentType | keyof typeof actionLabels
 export function publicationLabel(action: PublicationAction) {
   if (action === 'goods') return '商品'
   return action in actionLabels ? actionLabels[action as keyof typeof actionLabels] : institutionContent[action as ContentType].label
+}
+
+export function canPublish(grant: InstitutionApplication, action: PublicationAction) {
+  if (grant.status !== 'approved' || !grant.available) return false
+  if (action === 'nearby') return grant.type === 'serviceAgency' && !!grant.storeId
+  if (action === 'job') return true
+  if (action === 'post' || action === 'story' || action === 'video') return grant.type === 'petStore' && !!grant.storeId
+  if (action === 'eduTask') return grant.type === 'petSchool' || grant.type === 'training'
+  if (action === 'offlineActivity') return activityPublisherTypes.has(grant.type)
+  return institutionPermissions[grant.type].includes(action)
+}
+
+export function openPublicationForm(grant: InstitutionApplication, action: PublicationAction, stage?: EducationStage) {
+  if (!user.value || !canPublish(grant, action)) return
+  const { storeId, id } = grant
+  if (storeId && action === 'nearby') go('stores', { storeId })
+  else if (storeId && action === 'goods' && hasStoreProductEditor) go('store-product', { storeId })
+  else if (action === 'job') go('store-jobs', { qualificationId: id, mode: 'write' })
+  else if (storeId && action === 'post') go('feed', { storeId, mode: 'write' })
+  else if (storeId && (action === 'story' || action === 'video')) go(action === 'video' ? 'story-video' : 'story-article', { storeId })
+  else if (action === 'eduTask') go('education-task-edit', { id, track: grant.type === 'petSchool' ? 'pet' : 'owner', ...(stage && { stage }) })
+  else if (action === 'offlineActivity') go('activity-edit', { id })
+  else go('institution-publish', { id, type: action })
 }
 
 export interface HomeSection {

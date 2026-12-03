@@ -13,10 +13,13 @@ import { money } from '../../lib/cart'
 import { recordInstitutionVisit } from '../../lib/home'
 import { searchListings } from '../../lib/directory'
 import { pageLoad, submitAction } from '../../lib/page'
+import { isPublicationChannel } from '../../lib/publication-channels'
+import { useApprovedPublishers } from '../../lib/qualifications'
 import { selectedLocation } from '../../lib/location'
 import { useMenuLayout } from '../../lib/tab-page'
 import BrowseLocation from '../../components/BrowseLocation.vue'
 import BrowseToolbar from '../../components/BrowseToolbar.vue'
+import ChannelPublisher from '../../components/ChannelPublisher.vue'
 import CharityChannel from '../../components/CharityChannel.vue'
 import ChoiceField from '../../components/ChoiceField.vue'
 import AdoptionPanel from '../../components/AdoptionPanel.vue'
@@ -58,6 +61,8 @@ const pets = ref<Pet[]>([]),
 const category = ref('')
 const forwarding = ref(false)
 const browse = computed(() => !id.value && !['events','training'].includes(section.value))
+const publicationChannel = computed(() => !forwarding.value && browse.value && isPublicationChannel(section.value) ? section.value : undefined)
+const publishers = useApprovedPublishers(() => !!publicationChannel.value)
 const medicalList = computed(() => browse.value && section.value === 'medical')
 const medicalProject = computed(() => item.value?.module === 'medical' && item.value.kind !== 'product' ? item.value : null)
 const medicalPetExpanded = ref(false)
@@ -318,6 +323,7 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
         <text v-for="r in registrations" :key="r.petId" class="line">{{ r.petName }} 已报名</text>
       </view>
     </template>
+    <ChannelPublisher v-if="publicationChannel" :id="publicationChannel + '-publisher'" :channel="publicationChannel" :publishers="publishers" />
     <FloatingDeskPet :docked="medicalList && !medicalPetExpanded" @expand="medicalPetExpanded = true" />
   </view>
 </template>

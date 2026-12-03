@@ -8,6 +8,8 @@ import { institutionImage } from '../../lib/institutions'
 import { openMapPicker, selectedLocation, type MapLocation } from '../../lib/location'
 import { pageLoad } from '../../lib/page'
 import { useMenuLayout } from '../../lib/tab-page'
+import { useApprovedPublishers } from '../../lib/qualifications'
+import ChannelPublisher from '../../components/ChannelPublisher.vue'
 import { travelListings, type TravelCategory } from '../../lib/travel'
 import RouteCityFilter from '../../components/RouteCityFilter.vue'
 
@@ -18,6 +20,7 @@ const metaMap: Record<TravelCategory, { title: string; note: string; badge: stri
 }
 
 const layout = useMenuLayout()
+const publishers = useApprovedPublishers()
 const category = ref<TravelCategory>('places')
 const keyword = ref('')
 const location = ref<MapLocation | null>(null)
@@ -160,6 +163,7 @@ function openItem(item: Listing) {
       <button v-if="isRouteList && (routeFilter.from || routeFilter.to || keyword)" class="tlist-retry" @tap="clearRouteFilter">查看全部专线</button>
       <button v-else-if="!isRouteList && location" class="tlist-retry" @tap="location = null; refresh()">查看全国</button>
     </view>
+    <ChannelPublisher id="travel-publisher" channel="travel" :publishers="publishers" />
   </view>
 </template>
 

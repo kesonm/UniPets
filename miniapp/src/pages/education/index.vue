@@ -15,8 +15,11 @@ import {
 import { pageLoad } from '../../lib/page'
 import { listPets } from '../../lib/pets'
 import { useMenuLayout } from '../../lib/tab-page'
+import { useApprovedPublishers } from '../../lib/qualifications'
+import ChannelPublisher from '../../components/ChannelPublisher.vue'
 
 const layout = useMenuLayout()
+const publishers = useApprovedPublishers()
 const track = ref<EducationTrack>('pet')
 
 const pets = ref<Pet[]>([])
@@ -242,6 +245,7 @@ function openStage(stage: EducationStage) {
         </view>
       </view>
     </view>
+    <ChannelPublisher id="education-publisher" channel="education" :publishers="publishers" />
   </view>
 </template>
 

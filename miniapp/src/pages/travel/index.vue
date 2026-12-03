@@ -7,11 +7,14 @@ import { go, productCover, servicePostImage } from '../../lib/client'
 import { institutionImage } from '../../lib/institutions'
 import { pageLoad } from '../../lib/page'
 import { useMenuLayout } from '../../lib/tab-page'
+import { useApprovedPublishers } from '../../lib/qualifications'
+import ChannelPublisher from '../../components/ChannelPublisher.vue'
 import { travelListings, type TravelCategory } from '../../lib/travel'
 import RouteCityFilter from '../../components/RouteCityFilter.vue'
 import DirectoryListing from '../../components/DirectoryListing.vue'
 
 const layout = useMenuLayout()
+const publishers = useApprovedPublishers()
 const pageVisible = ref(true)
 const searchOpen = ref(false)
 const input = ref('')
@@ -302,6 +305,7 @@ function priceText(cents: number | null) {
       </view>
     </view>
 
+    <ChannelPublisher id="travel-publisher" channel="travel" :publishers="publishers" />
   </view>
 </template>
 

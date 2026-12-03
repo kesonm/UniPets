@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { adoptionStatuses } from '../../../../shared/institutions.mjs'
 import { areaLabel, type Listing } from '../../../../src/h5/business'
-import CharityPublisher from '../../components/CharityPublisher.vue'
+import ChannelPublisher from '../../components/ChannelPublisher.vue'
 import { api, go, productCover, servicePostImage } from '../../lib/client'
 import { institutionImage } from '../../lib/institutions'
 import { openMapPicker, selectedLocation, type MapLocation } from '../../lib/location'
@@ -161,7 +161,7 @@ function openItem(item: Listing) {
       <text class="clist-state-text">当前地区暂无{{ currentMeta.title }}</text>
       <button v-if="location" class="clist-retry" @tap="location = null; refresh()">查看全国</button>
     </view>
-    <CharityPublisher id="charity-publisher" :publishers="publishers" />
+    <ChannelPublisher id="charity-publisher" channel="charity" :publishers="publishers" />
   </view>
 </template>
 
