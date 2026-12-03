@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { go, message, toast, user } from '../../lib/client'
 import { createEducationTask, type EducationStage, type EducationTrack } from '../../lib/education'
-import { choosePhotoPath, readPhoto } from '../../lib/photo'
+import { choosePhotoPath, postPhotoLimitMb, readPhoto } from '../../lib/photo'
 import { submitAction } from '../../lib/page'
 
 const qualificationId = ref('')
@@ -51,7 +51,7 @@ const { run, busy, error } = submitAction()
 
 async function pickCover() {
   try {
-    const path = await choosePhotoPath()
+    const path = await choosePhotoPath(undefined, postPhotoLimitMb)
     if (path) coverPath.value = path
   } catch (e) {
     toast(message(e))
@@ -87,7 +87,7 @@ function submit() {
     if (cleanTitle.length < 2) throw new Error('请填写课程标题（至少 2 个字）')
     if (cleanBadge.length < 2) throw new Error('请填写结业徽章名称')
     if (cleanSteps.length < 2) throw new Error('请至少填写 2 项有效教学任务')
-    const coverImage = coverPath.value ? await readPhoto(coverPath.value) : null
+    const coverImage = coverPath.value ? await readPhoto(coverPath.value, postPhotoLimitMb) : null
     const { id } = await createEducationTask({
       qualificationId: qualificationId.value,
       track: track.value,
@@ -127,7 +127,7 @@ function submit() {
         >{{ item.label }}</button>
       </view>
 
-      <text class="label">任务封面（选填）</text>
+      <text class="label">任务封面（选填，最多 {{ postPhotoLimitMb }} MB）</text>
       <button class="cover-box" @tap="pickCover">
         <image v-if="coverPath" class="cover-preview" :src="coverPath" mode="aspectFill" />
         <text v-else class="cover-placeholder">+ 上传任务封面图</text>

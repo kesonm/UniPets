@@ -181,6 +181,7 @@ export function formatTuition(priceCents: number) {
 }
 
 export function listEducationTasks(params: {
+  page?: number
   track?: EducationTrack
   stage?: EducationStage
   qualificationId?: string
@@ -191,7 +192,7 @@ export function listEducationTasks(params: {
     .filter(([, v]) => Boolean(v))
     .map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(String(v)))
     .join('&')
-  return api<{ tasks: EducationTask[]; earnedBadges: EarnedBadge[] }>('/h5/education/tasks' + (qs ? '?' + qs : ''))
+  return api<{ tasks: EducationTask[]; earnedBadges: EarnedBadge[]; hasMore: boolean }>('/h5/education/tasks' + (qs ? '?' + qs : ''))
 }
 
 export function getEducationTask(id: string, petId?: string) {

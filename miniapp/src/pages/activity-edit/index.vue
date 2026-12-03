@@ -12,7 +12,7 @@ import { api, go, message, toast, user } from '../../lib/client'
 import { institutionsPath } from '../../lib/institutions'
 import { openMapPicker, type MapLocation } from '../../lib/location'
 import { submitAction } from '../../lib/page'
-import { choosePhotoPath, readPhoto } from '../../lib/photo'
+import { choosePhotoPath, postPhotoLimitMb, readPhoto } from '../../lib/photo'
 import type { QualificationProfile } from '../../lib/qualifications'
 
 function defaultDate(daysOffset: number) {
@@ -62,7 +62,7 @@ const { run, busy, error } = submitAction()
 async function addPhoto() {
   if (photoPaths.value.length >= 3) return
   try {
-    const path = await choosePhotoPath()
+    const path = await choosePhotoPath(undefined, postPhotoLimitMb)
     if (path) photoPaths.value.push(path)
   } catch (e) {
     toast(message(e))
@@ -116,7 +116,7 @@ function submit() {
       throw new Error('活动结束时间必须晚于开始时间')
     }
 
-    const images = await Promise.all(photoPaths.value.map(p => readPhoto(p)))
+    const images = await Promise.all(photoPaths.value.map(p => readPhoto(p, postPhotoLimitMb)))
     const { id } = await createActivity({
       qualificationId: qualificationId.value,
       title: cleanTitle,
@@ -152,7 +152,7 @@ function submit() {
         {{ orgName ? `主办机构：${orgName} · ` : '' }}无需选择分类，请在活动介绍中写清楚活动主题、流程与亮点。
       </text>
 
-      <text class="label">活动配图 *（1–3 张，首张为封面）</text>
+      <text class="label">活动配图（1–3 张，每张最多 {{ postPhotoLimitMb }} MB，首张为封面）</text>
       <view class="photo-row">
         <view v-for="(p, idx) in photoPaths" :key="p + idx" class="photo-item">
           <image class="photo-img" :src="p" mode="aspectFill" />

@@ -132,7 +132,10 @@ export type PersonalContentCounts = Record<PersonalContentTab, number>
 export interface PersonalContentItem {
   id: string
   title: string
-  kind: 'post' | 'story' | 'service'
+  kind: 'post' | 'story' | 'service' | 'product' | 'catalog' | 'job' | 'task' | 'activity'
+  module?: import('./business').ListingModule | null
+  contentType?: import('../../shared/institutions.mjs').ContentType | null
+  qualificationId?: string | null
   visible: boolean | number
   activityAt: string
   receivedLikes?: number

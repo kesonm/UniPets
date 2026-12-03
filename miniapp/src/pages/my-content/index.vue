@@ -2,8 +2,12 @@
 import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import type { PersonalContentItem, PersonalContentTab } from '../../../../src/h5/types'
+import { institutionContent } from '../../../../shared/institutions.mjs'
+import { activityImage } from '../../lib/activities'
+import { educationTaskCover } from '../../lib/education'
+import { institutionImage } from '../../lib/institutions'
 import { money } from '../../lib/cart'
-import { api, go, publicImage, servicePostImage, user } from '../../lib/client'
+import { api, go, productCover, publicImage, servicePostImage, user } from '../../lib/client'
 import { pageLoad, submitAction } from '../../lib/page'
 import LoadState from '../../components/LoadState.vue'
 import LoginCard from '../../components/LoginCard.vue'
@@ -20,7 +24,13 @@ const kindMeta = {
   post: { label: '动态', icon: 'picture' },
   service: { label: '服务', icon: 'entry-services' },
   story: { label: '创作', icon: 'entry-stories' },
+  product: { label: '商品', icon: 'entry-shop' },
+  catalog: { label: '机构项目', icon: 'account-published' },
+  job: { label: '招聘', icon: 'entry-jobs' },
+  task: { label: '学习任务', icon: 'entry-education' },
+  activity: { label: '线下活动', icon: 'account-appointments' },
 }
+const kindLabel = (item: PersonalContentItem) => (item.contentType && institutionContent[item.contentType]?.label) || kindMeta[item.kind].label
 const tab = ref<PersonalContentTab>('published')
 const items = ref<PersonalContentItem[]>([])
 const page = ref(1)
@@ -65,6 +75,11 @@ function coverUrl(item: PersonalContentItem) {
   if (!item.hasImage || !item.visible) return ''
   if (item.kind === 'post') return publicImage('/h5/posts/' + item.id + '/image')
   if (item.kind === 'story') return publicImage('/h5/stories/' + item.id + '/cover')
+  if (item.kind === 'product') return productCover(item.id)
+  if (item.kind === 'catalog') return institutionImage(item.id, 1)
+  if (item.kind === 'job') return publicImage('/h5/jobs/' + item.id + '/images/1')
+  if (item.kind === 'activity') return activityImage(item.id, 1)
+  if (item.kind === 'task') return educationTaskCover(item.id)
   return servicePostImage(item.id)
 }
 
@@ -81,7 +96,10 @@ function when(value?: string | null) {
 
 function open(item: PersonalContentItem) {
   if (item.kind === 'post') return go('feed', { id: item.id, mode: item.visible ? 'detail' : 'private' })
-  if (item.visible) go(item.kind === 'story' ? 'stories' : 'services', { id: item.id })
+  if (!item.visible) return
+  if (item.kind === 'product' || item.kind === 'catalog') return go('directory', { id: item.id, module: item.module || 'shop' })
+  const pages = { story: 'stories', service: 'services', job: 'jobs', task: 'education-task', activity: 'activity-detail' }
+  go(pages[item.kind], { id: item.id })
 }
 
 function unlike(item: PersonalContentItem) {
@@ -110,17 +128,17 @@ function unlike(item: PersonalContentItem) {
           <button
             class="post-open"
             :disabled="!item.visible && item.kind !== 'post'"
-            :aria-label="'查看' + kindMeta[item.kind].label + ' ' + item.title"
+            :aria-label="'查看' + kindLabel(item) + ' ' + item.title"
             @tap="open(item)"
           >
             <view :class="['post-cover', item.kind + '-cover']">
               <image v-if="coverUrl(item)" :src="coverUrl(item)" mode="aspectFill" lazy-load />
               <UiIcon v-else :name="kindMeta[item.kind].icon" :size="26" />
               <text v-if="!item.visible" class="post-badge">
-                {{ item.kind === 'service' ? '已下架' : '已隐藏' }}
+                {{ item.kind === 'post' || item.kind === 'story' ? '已隐藏' : '已下架' }}
               </text>
               <text v-else-if="item.kind !== 'post'" :class="['post-badge', item.kind]">
-                {{ kindMeta[item.kind].label }}
+                {{ kindLabel(item) }}
               </text>
             </view>
             <text class="post-title">{{ item.title }}</text>
@@ -148,13 +166,16 @@ function unlike(item: PersonalContentItem) {
               获赞 {{ item.receivedLikes ?? 0 }}
             </text>
             <text v-else-if="item.priceCents" class="post-amount">{{ money(item.priceCents) }}</text>
-            <view v-else-if="item.likes !== undefined" class="post-like-static">
+            <view v-else-if="item.likes != null" class="post-like-static">
               <UiIcon name="star" :size="11" />
               <text>{{ item.likes }}</text>
             </view>
           </view>
 
-          <view v-if="item.storeId" class="post-store">
+          <view v-if="item.qualificationId && item.visible" class="post-store">
+            <button class="text-button" @tap="go('qualification', { id: item.qualificationId })">{{ item.author || '机构主页' }} ›</button>
+          </view>
+          <view v-else-if="item.storeId" class="post-store">
             <StoreLink :store-id="item.storeId" :name="item.storeName || item.author" />
           </view>
         </view>

@@ -4,8 +4,16 @@ import pages from '../pages.json'
 export const hasStoreDrafts = pages.pages.some(page => page.path === 'pages/store-drafts/index')
 export const hasStoreProductEditor = pages.pages.some(page => page.path === 'pages/store-product/index')
 
-export type RetailFormat = 'product' | 'post' | 'job' | 'story'
-export type PublicationAction = ContentType | 'nearby' | 'post' | 'job' | 'story' | 'eduTask' | 'offlineActivity'
+export type RetailFormat = 'product' | 'post' | 'story'
+const actionLabels = {
+  nearby: '周边服务', post: '门店动态', job: '招聘岗位', story: '图文创作',
+  video: '视频创作', eduTask: '学习任务', offlineActivity: '线下活动',
+}
+export type PublicationAction = ContentType | keyof typeof actionLabels
+export function publicationLabel(action: PublicationAction) {
+  if (action === 'goods') return '商品'
+  return action in actionLabels ? actionLabels[action as keyof typeof actionLabels] : institutionContent[action as ContentType].label
+}
 
 export interface HomeSection {
   id: PublicationAction
@@ -26,7 +34,7 @@ function catalog(label: string, icon: string, first: ContentType, ...rest: Conte
   return { id: first, label, icon, actions: [first, ...rest], catalogFilter: filter }
 }
 
-function retail(id: 'goods' | 'post' | 'job' | 'story', label: string, icon: string): HomeSection {
+function retail(id: 'goods' | 'post' | 'story', label: string, icon: string): HomeSection {
   return { id, label, icon, actions: [id], retail: id === 'goods' ? 'product' : id, catalogFilter: 'module=shop&kind=product' }
 }
 
@@ -40,51 +48,60 @@ function offlineActivitySection(): HomeSection {
   }
 }
 
+const hiring: HomeSection = { id: 'job', label: '招聘', icon: 'entry-jobs', actions: ['job'], catalogFilter: '' }
+
 export const qualificationSections: Record<QualificationType, HomeSection[]> = {
   petStore: [
     retail('goods', '商品', 'entry-shop'),
     retail('post', '动态', 'entry-friends'),
-    retail('job', '招聘', 'entry-jobs'),
-    retail('story', '创作', 'entry-stories'),
+    hiring,
+    { ...retail('story', '创作', 'entry-stories'), actions: ['story', 'video'] },
     offlineActivitySection(),
   ],
   serviceAgency: [
     { id: 'nearby', label: '周边服务', icon: 'entry-services', actions: ['nearby'], catalogFilter: 'module=services' },
     catalog('带宠出行', 'entry-travel', 'place', 'outing', 'guide'),
-    catalog('告别纪念', 'entry-immortality', 'farewell', 'storage'),
+    catalog('告别纪念', 'entry-immortality', 'farewell', 'storage', 'blessing'),
+    hiring,
     offlineActivitySection(),
   ],
   petHospital: [
     catalog('诊疗门诊', 'entry-medical', 'clinic', 'specialty'),
     catalog('老年照护', 'account-pets', 'senior'),
     catalog('临终关怀', 'entry-immortality', 'hospice'),
+    hiring,
   ],
   petClinic: [
     catalog('诊疗服务', 'entry-medical', 'clinic'),
     catalog('接诊安排', 'account-appointments', 'sessions'),
     catalog('老年照护', 'account-pets', 'senior'),
+    hiring,
   ],
   rescue: [
     catalog('领养', 'account-pets', 'adoption'),
     catalog('救助进展', 'account-published', 'rescueNews'),
     catalog('志愿活动', 'account-charity', 'volunteer'),
+    hiring,
     offlineActivitySection(),
   ],
   charity: [
     catalog('公益项目', 'entry-charity', 'project'),
     catalog('公益活动', 'account-appointments', 'volunteer'),
     catalog('项目进展', 'account-published', 'projectNews'),
+    hiring,
     offlineActivitySection(),
   ],
   petSchool: [
     { ...catalog('训练课程', 'entry-education', 'petClass'), actions: ['petClass', 'eduTask'] },
     catalog('招生信息', 'account-learning', 'admission'),
+    hiring,
     offlineActivitySection(),
   ],
   training: [
     { ...catalog('宠主课堂', 'entry-education', 'ownerClass'), actions: ['ownerClass', 'eduTask'] },
     catalog('职业培训', 'entry-jobs', 'careerClass'),
     catalog('开班信息', 'account-appointments', 'classNotice'),
+    hiring,
     offlineActivitySection(),
   ],
 }

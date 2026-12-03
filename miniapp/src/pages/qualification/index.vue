@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad, onReachBottom, onShareAppMessage } from '@dcloudio/uni-app'
-import { applicationStatuses, institutionContent, institutionPermissions, isQualification, qualifications,
+import { applicationStatuses, isQualification, qualifications,
   type InstitutionApplication, type QualificationType } from '../../../../shared/institutions.mjs'
 import { api, confirm, go, message, toast, user } from '../../lib/client'
 import { institutionsPath } from '../../lib/institutions'
-import { hasStoreDrafts, qualificationSections } from '../../lib/qualification-home'
+import { hasStoreDrafts, publicationLabel, qualificationSections } from '../../lib/qualification-home'
 import { currentQualification, qualificationColors, qualificationLogo, type QualificationProfile } from '../../lib/qualifications'
 import { pageLoad, submitAction } from '../../lib/page'
 import InstitutionApplicationForm from '../../components/InstitutionApplicationForm.vue'
@@ -42,11 +42,7 @@ const section = computed(() => sections.value.find(s => s.id === activeTab.value
 const canApply = computed(() => !requestedId.value && record.value?.status !== 'pending' && record.value?.status !== 'approved')
 const status = computed(() => profile.value ? '已认证' : !record.value ? '未申请' :
   record.value.status === 'approved' && !record.value.available ? '已暂停' : applicationStatuses[record.value.status])
-const allowed = computed(() => type.value ? [
-  ...(type.value === 'serviceAgency' ? ['周边服务'] : []),
-  ...institutionPermissions[type.value].map(t => institutionContent[t].label),
-  ...(type.value === 'petStore' ? ['门店动态','招聘','宠物创作'] : []),
-] : [])
+const allowed = computed(() => type.value ? qualificationSections[type.value].flatMap(s => s.actions.map(publicationLabel)) : [])
 function setType(value: QualificationType) {
   type.value = value
   uni.setNavigationBarTitle({title: qualifications[value].label})
@@ -189,8 +185,8 @@ function saveDetails() {
           <view class="module-heading">
             <text class="section-title">{{ section.label }}</text>
             <view v-if="ownerGrant" class="module-actions">
-              <button v-if="section.id === 'job' && retailStoreId" id="qualification-manage-jobs" class="text-button"
-                @tap="go('store-jobs', {storeId: retailStoreId})">岗位管理</button>
+              <button v-if="section.id === 'job'" id="qualification-manage-jobs" class="text-button"
+                @tap="go('store-jobs', {qualificationId: profile.id})">岗位管理</button>
               <PublicationMenu :grant="ownerGrant" :section="section" />
             </view>
           </view>

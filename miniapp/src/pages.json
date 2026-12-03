@@ -109,7 +109,7 @@
     {
       "path": "pages/store-jobs/index",
       "style": {
-        "navigationBarTitleText": "门店招聘",
+        "navigationBarTitleText": "机构招聘",
         "navigationBarBackgroundColor": "#ffffff",
         "backgroundColor": "#ffffff"
       }

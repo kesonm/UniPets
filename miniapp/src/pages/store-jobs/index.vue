@@ -3,6 +3,7 @@ import { computed, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { servicePhone } from '../../../../shared/h5-discovery.mjs'
 import { employmentTypes, jobCategories, jobCategoryLabel, jobCategoryMaxLength, jobCityLabel, jobStatuses, type StoreJob } from '../../../../shared/h5-jobs.mjs'
+import type { QualificationType } from '../../../../shared/institutions.mjs'
 import LoadState from '../../components/LoadState.vue'
 import LoginCard from '../../components/LoginCard.vue'
 import PostPhotoPicker from '../../components/PostPhotoPicker.vue'
@@ -12,13 +13,16 @@ import { deleteStoreDraft, getStoreDraft, restoreDraftImages, saveStoreDraft } f
 import { pageLoad, submitAction } from '../../lib/page'
 import { postPhotoLimitMb, readPhoto } from '../../lib/photo'
 
-type Store = {name:string;address:string;phone:string;cityCode:string|null;enabled:boolean}
+type Store = {name:string;address:string;phone:string;cityCode:string|null;enabled:boolean;type:QualificationType;storeId:string|null}
 const storeId = ref('')
+const qualificationId = ref('')
 const draftId = ref('')
 const draftHydrated = ref(false)
 const openWriteOnLoad = ref(false)
-const endpoint = computed(() => '/h5/jobs/mine/'+storeId.value)
+const endpoint = computed(() => qualificationId.value ? '/h5/jobs/employers/' + encodeURIComponent(qualificationId.value)
+  : '/h5/jobs/mine/' + encodeURIComponent(storeId.value))
 const store = ref<Store>()
+const draftStoreId = computed(() => store.value?.type === 'petStore' ? store.value.storeId || storeId.value : '')
 const jobs = ref<StoreJob[]>([])
 const showForm = ref(false)
 const categoryOptions = [{id:'',label:'选择常用类别'}, ...Object.entries(jobCategories).map(([id,label]) => ({id,label}))]
@@ -28,8 +32,8 @@ const form = reactive(emptyForm())
 const categoryIndex = computed(() => Math.max(0, categoryOptions.findIndex(option => option.id && option.label === form.category.trim())))
 const photos = ref<string[]>([])
 const choosingPhoto = ref(false)
-const storeReady = computed(() => Boolean(store.value?.enabled && store.value.address.trim() &&
-  jobCityLabel(store.value.cityCode) && servicePhone(store.value.phone)))
+const storeReady = computed(() => Boolean(store.value?.enabled && servicePhone(store.value.phone) &&
+  (store.value.type !== 'petStore' || (store.value.address.trim() && jobCityLabel(store.value.cityCode)))))
 const hasJobDraft = computed(() => Boolean(
   form.title.trim() || form.category.trim() || form.employmentType || form.salary.trim() || form.description.trim() || photos.value.length,
 ))
@@ -42,6 +46,7 @@ let revision = 0
 
 onLoad(options => {
   storeId.value = options?.storeId || ''
+  qualificationId.value = options?.qualificationId || ''
   draftId.value = options?.draftId || ''
   openWriteOnLoad.value = Boolean(options?.draftId || options?.mode === 'write')
 })
@@ -59,21 +64,20 @@ async function loadJobs(next: number) {
 
 const {loading,error,refresh} = pageLoad(async () => {
   if (!user.value) return
-  if (!storeId.value) throw new Error('请从「我的 → 宠物门店」打开招聘管理')
+  if (!storeId.value && !qualificationId.value) throw new Error('请从已认证机构的「招聘」栏打开岗位管理')
   if (showForm.value && store.value) return
   await loadJobs(1)
   if (draftId.value && !draftHydrated.value && storeReady.value) {
     const draft = await getStoreDraft(draftId.value)
-    if (draft.kind === 'job') {
-      const p = draft.payload
-      form.title = typeof p.title === 'string' ? p.title : ''
-      form.category = typeof p.category === 'string' ? p.category : ''
-      form.employmentType = typeof p.employmentType === 'string' ? p.employmentType : ''
-      form.salary = typeof p.salary === 'string' ? p.salary : ''
-      form.description = typeof p.description === 'string' ? p.description : ''
-      photos.value = draft.imageCount > 0 ? await restoreDraftImages(draft.id, draft.imageCount) : []
-      showForm.value = true
-    }
+    if (draft.kind !== 'job' || draft.storeId !== draftStoreId.value) throw new Error('这份草稿不属于当前招聘机构')
+    const p = draft.payload
+    form.title = typeof p.title === 'string' ? p.title : ''
+    form.category = typeof p.category === 'string' ? p.category : ''
+    form.employmentType = typeof p.employmentType === 'string' ? p.employmentType : ''
+    form.salary = typeof p.salary === 'string' ? p.salary : ''
+    form.description = typeof p.description === 'string' ? p.description : ''
+    photos.value = draft.imageCount > 0 ? await restoreDraftImages(draft.id, draft.imageCount) : []
+    showForm.value = true
     draftHydrated.value = true
   } else if (openWriteOnLoad.value && !draftHydrated.value && storeReady.value) {
     showForm.value = true
@@ -107,13 +111,14 @@ function chooseCategory(event: {detail:{value:number|string}}) {
 
 function viewPhotos(job: StoreJob) {
   void run(async () => {
-    const urls = await Promise.all(Array.from({length:job.imageCount}, (_,index) => downloadJobImage(job.storeId,job.id,index+1)))
+    const urls = await Promise.all(Array.from({length:job.imageCount}, (_,index) => downloadJobImage(endpoint.value, job.id, index+1)))
     uni.previewImage({urls})
   })
 }
 
 function saveJobDraft() {
-  if (choosingPhoto.value || !storeId.value) return
+  const draftStore = draftStoreId.value
+  if (choosingPhoto.value || !draftStore) return
   if (!hasJobDraft.value) {
     toast('请先填写部分岗位信息再存草稿')
     return
@@ -122,7 +127,7 @@ function saveJobDraft() {
     const typeLabel = form.employmentType === 'part-time' ? '兼职' : form.employmentType === 'full-time' ? '长期' : ''
     const saved = await saveStoreDraft({
       draftId: draftId.value || undefined,
-      storeId: storeId.value,
+      storeId: draftStore,
       kind: 'job',
       title: form.title || '未命名招聘岗位',
       excerpt: [form.category.trim(), typeLabel, form.salary.trim(), form.description.trim()].filter(Boolean).join(' · '),
@@ -206,7 +211,7 @@ async function more() {
             <UiIcon name="location" :size="13" /><text>{{ [jobCityLabel(store.cityCode),store.address].filter(Boolean).join(' · ') }}</text>
           </view>
           <text v-if="store.phone" class="store-summary-phone">{{ store.phone }}</text>
-          <text v-if="!storeReady" class="sub">{{ store.enabled ? '请先完善门店城市、地址和联系电话' : '门店已停用' }}</text>
+          <text v-if="!storeReady" class="sub">{{ !store.enabled ? '当前机构暂不可招聘' : store.type === 'petStore' ? '请先完善门店城市、地址和联系电话' : '请先完善机构联系电话' }}</text>
         </view>
         <view v-if="showForm && storeReady" class="store-job-form">
           <text class="job-form-heading">发布岗位</text>
@@ -250,9 +255,9 @@ async function more() {
             <PostPhotoPicker v-model="photos" v-model:choosing="choosingPhoto" label="招聘配图" appearance="plain" :disabled="busy" />
           </view>
           <text v-if="actionError" class="error">{{ actionError }}</text>
-          <view class="job-form-actions">
+          <view class="job-form-actions" :class="{'without-draft': !draftStoreId}">
             <button class="text-button job-form-cancel" :disabled="busy || choosingPhoto" @tap="showForm=false">取消</button>
-            <button id="save-job-draft" class="job-form-draft" :disabled="busy || choosingPhoto || !hasJobDraft" @tap="saveJobDraft">存草稿</button>
+            <button v-if="draftStoreId" id="save-job-draft" class="job-form-draft" :disabled="busy || choosingPhoto || !hasJobDraft" @tap="saveJobDraft">存草稿</button>
             <button id="submit-store-job" class="primary" :disabled="busy || choosingPhoto || !canSubmit" :loading="busy" @tap="submit">提交审核</button>
           </view>
         </view>
@@ -340,6 +345,7 @@ page { background: #fff; }
 }
 .job-form-photos { margin-top: 8px; }
 .job-form-actions { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.6fr); gap: 8px; margin-top: 14px; }
+.job-form-actions.without-draft { grid-template-columns: auto 1fr; }
 .job-form-actions button { min-height: 44px; border-radius: 22px; }
 .job-form-actions .job-form-cancel { padding: 0 10px; color: var(--muted); }
 .job-form-actions .job-form-draft { border: 1px solid var(--border); background: #fff; color: #4e4637; font-weight: 750; }

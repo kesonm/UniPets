@@ -14,6 +14,7 @@ import RouteCityFilter from '../../components/RouteCityFilter.vue'
 const metaMap: Record<TravelCategory, { title: string; note: string; badge: string }> = {
   places: { title: '宠物专线', note: '选择出发城市或到达城市，可只选一项', badge: '托运专线' },
   packages: { title: '出游组队', note: '周末轻露营、森林徒步与宠友主题派对', badge: '组队活动' },
+  guides: { title: '带宠攻略', note: '', badge: '出行攻略' },
 }
 
 const layout = useMenuLayout()
@@ -29,7 +30,7 @@ function queryText(value = '') {
 }
 
 onLoad(o => {
-  if (o?.category === 'packages') category.value = 'packages'
+  if (o?.category === 'packages' || o?.category === 'guides') category.value = o.category
   keyword.value = queryText(o?.q)
   routeFilter.value = { from: queryText(o?.from), to: queryText(o?.to) }
 })
@@ -101,7 +102,7 @@ function openItem(item: Listing) {
     </view>
 
     <view class="tlist-head">
-      <text class="tlist-note">{{ currentMeta.note }}</text>
+      <text v-if="currentMeta.note" class="tlist-note">{{ currentMeta.note }}</text>
 
       <!-- 宠物专线：起点 → 终点搜索条 -->
       <view v-if="isRouteList" class="route-finder">
@@ -109,7 +110,7 @@ function openItem(item: Listing) {
       </view>
 
       <view class="tlist-meta">
-        <text class="tlist-count">共 {{ visibleItems.length }} {{ isRouteList ? '条专线' : '项活动' }}</text>
+        <text class="tlist-count">共 {{ visibleItems.length }} {{ isRouteList ? '条专线' : category === 'guides' ? '篇攻略' : '项活动' }}</text>
         <button v-if="isRouteList && (routeFilter.from || routeFilter.to || keyword)" class="tlist-reset" @tap="clearRouteFilter">查看全部专线</button>
         <button v-else-if="!isRouteList" class="tlist-loc" aria-label="地图选位置" @tap="chooseLocation">
           <text class="tlist-loc-text">{{ location?.district.name || '全国' }}</text>
@@ -143,7 +144,7 @@ function openItem(item: Listing) {
           </view>
           <text class="tgrid-title">{{ entry.item.title }}</text>
           <text class="tgrid-org">{{ isRouteList ? entry.item.provider : (entry.item.venue || [entry.item.provider, areaLabel(entry.item.area, entry.item.district)].filter(Boolean).join(' · ')) }}</text>
-          <view class="tgrid-foot">
+          <view v-if="category !== 'guides'" class="tgrid-foot">
             <text v-if="entry.item.priceCents !== null" class="tgrid-price">{{ priceText(entry.item.priceCents) }}<text v-if="isRouteList" class="tgrid-unit"> 起</text></text>
             <text v-else class="tgrid-free">{{ isRouteList ? '运费面议' : '免费参加' }}</text>
             <text v-if="!isRouteList && entry.item.stock !== null" class="tgrid-seats">余 {{ entry.item.stock }} 位</text>

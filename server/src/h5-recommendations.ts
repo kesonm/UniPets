@@ -4,7 +4,7 @@ import type { StoreJob } from '../../shared/h5-jobs.mjs'
 import { catalogProductHasCover, catalogProvider, catalogStore, catalogVisible } from './catalog.js'
 import { rows } from './db.js'
 import { districtById } from './districts.js'
-import { publicStoreJobScope, storeJobFields, storeJobsFrom } from './h5-jobs.js'
+import { jobEmployerCity, publicStoreJobScope, storeJobFields, storeJobsFrom } from './h5-jobs.js'
 import type { ServiceRecord } from './h5-service-posts.js'
 import { publicStories } from './h5-stories.js'
 import { serviceCategoryColumn, serviceCategoryLabel } from './service-categories.js'
@@ -129,7 +129,7 @@ export async function additionalRecommendationPosts(district?: string, includeIn
       WHERE ${catalogVisible} AND i.kind='product' AND i.price_cents>0
       ORDER BY (i.stock>0) DESC,i.updated_at DESC,i.id DESC LIMIT 60`),
     rows<Job>(`SELECT ${storeJobFields} FROM ${storeJobsFrom} WHERE ${publicStoreJobScope}
-      ORDER BY COALESCE(s.city_code=?,FALSE) DESC,j.published_at DESC,j.id DESC LIMIT 60`, [city]),
+      ORDER BY COALESCE(${jobEmployerCity}=?,FALSE) DESC,j.published_at DESC,j.id DESC LIMIT 60`, [city]),
     publicStories(), includeInstitutions ? institutionRecommendations() : [],
   ])
   return [

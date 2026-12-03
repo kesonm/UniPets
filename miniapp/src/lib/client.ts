@@ -224,8 +224,8 @@ function downloadImage(path: string, label: string): Promise<string> {
 export function downloadAsset(id: string) {
   return downloadImage('/assets/' + id + '/file', '照片')
 }
-export function downloadJobImage(storeId: string, jobId: string, position: number) {
-  return downloadImage(`/h5/jobs/mine/${storeId}/${jobId}/images/${position}`, '招聘配图')
+export function downloadJobImage(managementPath: string, jobId: string, position: number) {
+  return downloadImage(`${managementPath}/${encodeURIComponent(jobId)}/images/${position}`, '招聘配图')
 }
 export function downloadDraftImage(draftId: string, position: number) {
   return downloadImage(`/h5/catalog/store-drafts/${draftId}/images/${position}`, '草稿配图')

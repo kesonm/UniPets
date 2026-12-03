@@ -55,14 +55,7 @@ export interface OfflineActivity {
   updatedAt: string
 }
 
-export const activityPublisherTypes: ReadonlySet<QualificationType> = new Set([
-  'petStore',
-  'serviceAgency',
-  'petSchool',
-  'training',
-  'rescue',
-  'charity',
-])
+export { activityPublisherTypes } from '../../../shared/institutions.mjs'
 
 export const activitySafetyPresets = [
   '需完成基础疫苗',
@@ -120,6 +113,7 @@ export function formatActivityDeadline(iso: string) {
 }
 
 export function listActivities(params: {
+  page?: number
   district?: string
   cityCode?: string
   qualificationId?: string
@@ -127,13 +121,14 @@ export function listActivities(params: {
   q?: string
 } = {}) {
   const entries: Array<[string, string]> = []
+  if (params.page) entries.push(['page', String(params.page)])
   if (params.district) entries.push(['district', params.district])
   if (params.cityCode) entries.push(['cityCode', params.cityCode])
   if (params.qualificationId) entries.push(['qualificationId', params.qualificationId])
   if (params.mine) entries.push(['mine', '1'])
   if (params.q) entries.push(['q', params.q])
   const qs = entries.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&')
-  return api<{ activities: OfflineActivity[] }>('/h5/activities' + (qs ? '?' + qs : ''))
+  return api<{ activities: OfflineActivity[]; hasMore: boolean }>('/h5/activities' + (qs ? '?' + qs : ''))
 }
 
 export function getActivity(id: string) {

@@ -7,7 +7,7 @@ import { adminLogin, authLimiter, requireAuth } from './auth.js'
 import { catalogStore, catalogValues, catalogVisible, createCatalogItem, managedCatalogInput, managedCatalogUpdate } from './catalog.js'
 import { db, rows, transaction } from './db.js'
 import { HttpError } from './errors.js'
-import { getStoreJobImage, reviewStoreJob, storeJobFields, storeJobsFrom } from './h5-jobs.js'
+import { getStoreJobImage, jobEmployerAddress, jobEmployerName, reviewStoreJob, storeJobFields, storeJobsFrom } from './h5-jobs.js'
 import { hasStoreContact, type StoreContact } from './h5-store-binding.js'
 import { institutionReviewRouter } from './h5-institutions.js'
 import { getRecommendationLabelSettings, updateRecommendationLabelSettings } from './recommendation-labels.js'
@@ -100,7 +100,7 @@ const storeList: ListQuery = {
 adminRouter.get('/stores',list(storeList))
 adminRouter.get('/stores/bound',list({...storeList,scope:'owner_user_id IS NOT NULL'}))
 adminRouter.get('/stores/jobs',list({
-  select:storeJobFields, from:storeJobsFrom, search:'j.title,j.custom_category,s.name,s.address', order:"(j.status='pending') DESC,j.created_at DESC,j.id DESC",
+  select:storeJobFields, from:storeJobsFrom, search:`j.title,j.custom_category,${jobEmployerName},${jobEmployerAddress}`, order:"(j.status='pending') DESC,j.created_at DESC,j.id DESC",
   states:{pending:"j.status='pending'",published:"j.status='published'",rejected:"j.status='rejected'",closed:"j.status='closed'"},
 }))
 adminRouter.get('/stores/jobs/:id/images/:position', async (req,res) => {

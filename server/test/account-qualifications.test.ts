@@ -92,7 +92,7 @@ test('account applications, review and public homes are independent for all eigh
       const saved = await Promise.all([{name,place},{logoImage:photo}].map(body=>request(update,owner.cookie,'PUT',body)))
       assert.deepEqual(saved.map(r=>r.status),[200,200],type+JSON.stringify(saved.map(r=>r.data)))
       const current=(await request(profileUrl)).data.profile
-      assert.equal(current.name,name); assert.equal(current.address,place.address)
+      assert.equal(current.name,name); assert.equal(current.address,place.address); assert.equal(current.cityCode,place.cityCode)
       assert.ok(Math.abs(current.location.latitude-place.location.latitude)<0.000001)
       assert.ok(Math.abs(current.location.longitude-place.location.longitude)<0.000001)
       assert.ok(current.logoVersion)

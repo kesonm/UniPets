@@ -7,7 +7,7 @@ import { institutionImage } from '../../lib/institutions'
 import { pageLoad } from '../../lib/page'
 import { useMenuLayout } from '../../lib/tab-page'
 
-type ImmortalityCategory = 'care' | 'farewell' | 'ashes-storage'
+type ImmortalityCategory = 'care' | 'farewell' | 'ashes-storage' | 'temple-blessing'
 
 interface SectionDef {
   id: ImmortalityCategory
@@ -19,6 +19,7 @@ const sectionDefs: SectionDef[] = [
   { id: 'care', label: '临终关怀', sub: '无痛尊严 · 安宁陪伴最后时光' },
   { id: 'farewell', label: '告别仪式', sub: '静谧相送 · 留存最后一次体面' },
   { id: 'ashes-storage', label: '骨灰存放', sub: '纪念格位 · 生命晶石与生态树葬' },
+  { id: 'temple-blessing', label: '寺庙祈福', sub: '查看祈福地点和参与方式' },
 ]
 
 const layout = useMenuLayout()
@@ -26,16 +27,8 @@ const pageVisible = ref(true)
 const searchOpen = ref(false)
 const input = ref('')
 const query = ref('')
-const grouped = ref<Record<ImmortalityCategory, Listing[]>>({
-  care: [],
-  farewell: [],
-  'ashes-storage': [],
-})
-const activeIndex = ref<Record<ImmortalityCategory, number>>({
-  care: 0,
-  farewell: 0,
-  'ashes-storage': 0,
-})
+const grouped = ref<Partial<Record<ImmortalityCategory, Listing[]>>>({})
+const activeIndex = ref<Partial<Record<ImmortalityCategory, number>>>({})
 let request = 0
 
 onShow(() => { pageVisible.value = true })
@@ -78,14 +71,11 @@ const sections = computed(() =>
 const { error, loading, refresh } = pageLoad(async () => {
   const current = ++request
   const term = query.value
-  const [care, farewell, storage] = await Promise.all([
-    fetchAllCategoryItems('care', term),
-    fetchAllCategoryItems('farewell', term),
-    fetchAllCategoryItems('ashes-storage', term),
-  ])
+  const results = await Promise.all(sectionDefs.map(async ({ id }) =>
+    [id, await fetchAllCategoryItems(id, term)] as const))
   if (current === request) {
-    grouped.value = { care, farewell, 'ashes-storage': storage }
-    activeIndex.value = { care: 0, farewell: 0, 'ashes-storage': 0 }
+    grouped.value = Object.fromEntries(results)
+    activeIndex.value = {}
   }
 })
 
@@ -192,7 +182,6 @@ function priceText(cents: number | null) {
       <button class="star-retry" @tap="refresh">重新加载</button>
     </view>
 
-    <!-- 三行 3D 悬浮立体轮播区：临终关怀 / 告别仪式 / 骨灰存放 -->
     <view v-else-if="sections.length" class="star-sections">
       <view v-for="section in sections" :key="section.id" class="star-section">
         <view class="section-head">

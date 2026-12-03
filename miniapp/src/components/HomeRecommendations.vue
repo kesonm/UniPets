@@ -169,6 +169,7 @@ const cards = computed(() =>
         provider: p.storeName || p.petName,
         storeId: p.storeId || null,
         institutionId: null as string | null,
+        qualificationId: null,
         amount: '',
         fallbackIcon: 'picture',
       }
@@ -188,6 +189,7 @@ const cards = computed(() =>
       provider: tile.name,
       storeId: item.post.storeId || null,
       institutionId: 'institutionId' in item.post ? item.post.institutionId || null : null,
+      qualificationId: item.kind === 'job' ? item.post.qualificationId : null,
       amount: tile.amount,
       fallbackIcon: kindInfo[item.kind].icon,
     }
@@ -280,7 +282,8 @@ function refreshBatch() {
 
             <view class="rec-foot">
               <view class="rec-provider">
-                <StoreLink v-if="card.storeId" :store-id="card.storeId" :name="card.provider" />
+                <button v-if="card.qualificationId" class="rec-org-btn" @tap="go('qualification', { id: card.qualificationId })">{{ card.provider }} ›</button>
+                <StoreLink v-else-if="card.storeId" :store-id="card.storeId" :name="card.provider" />
                 <button
                   v-else-if="card.institutionId"
                   class="rec-org-btn"

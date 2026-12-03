@@ -20,6 +20,7 @@ function profileValue(store: string, own: string, fallback: string) {
 }
 export const publicName = profileValue('name','profile_name','a.registered_name,org.display_name,org.name')
 export const publicAddress = profileValue('address','profile_address','a.site_address,site.address')
+export const publicCity = profileValue('city_code','profile_city_code','a.site_city_code,site.city_code')
 export const publicLatitude = profileValue('latitude','profile_latitude','a.site_latitude,site.latitude')
 export const publicLongitude = profileValue('longitude','profile_longitude','a.site_longitude,site.longitude')
 export const publicLogoVersion = profileValue('logo_version','profile_logo_version','org.avatar_version')
@@ -29,7 +30,7 @@ qualificationProfiles.get('/:id', async (req,res) => {
   const [record] = await rows(`SELECT a.id,a.type,${publicName} AS name,${publicLogoVersion} AS logoVersion,
     a.public_details AS publicDetails,a.phone,a.store_id AS storeId,${publicAddress} AS address,
     CAST(${publicLatitude} AS DOUBLE) AS latitude,CAST(${publicLongitude} AS DOUBLE) AS longitude,
-    COALESCE(site.city_code,a.site_city_code) AS cityCode ${applicationFrom} WHERE a.id=? AND ${approvedApplication}`,
+    ${publicCity} AS cityCode ${applicationFrom} WHERE a.id=? AND ${approvedApplication}`,
     [uuid.parse(req.params.id)])
   if (!record) throw new HttpError(404,'该资质主页暂不可用')
   const {latitude,longitude,...profile} = record
@@ -86,6 +87,9 @@ qualificationProfiles.put('/:id/profile', requireAuth, async (req,res) => {
           if (!city) throw new HttpError(400,'请补选经营地点所在城市')
           fields.push('city_code=?,district_code=?,area=NULL')
           values.push(city,district?.id ?? null)
+        } else {
+          fields.push('profile_city_code=?')
+          values.push(city ?? null)
         }
       }
       if (site && grant.type === 'petStore' && (changes.name || place)) {

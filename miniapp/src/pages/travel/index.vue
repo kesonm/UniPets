@@ -9,6 +9,7 @@ import { pageLoad } from '../../lib/page'
 import { useMenuLayout } from '../../lib/tab-page'
 import { travelListings, type TravelCategory } from '../../lib/travel'
 import RouteCityFilter from '../../components/RouteCityFilter.vue'
+import DirectoryListing from '../../components/DirectoryListing.vue'
 
 const layout = useMenuLayout()
 const pageVisible = ref(true)
@@ -20,6 +21,7 @@ const routeIndex = ref(0)
 const grouped = ref<Record<TravelCategory, Listing[]>>({
   places: [],
   packages: [],
+  guides: [],
 })
 let request = 0
 
@@ -34,12 +36,13 @@ const hasRouteFilter = computed(() => Boolean(routeFilter.value.from.trim() || r
 const { error, loading, refresh } = pageLoad(async () => {
   const current = ++request
   const term = query.value
-  const [places, packages] = await Promise.all([
+  const [places, packages, guides] = await Promise.all([
     travelListings('places', term),
     travelListings('packages', term),
+    travelListings('guides', term),
   ])
   if (current === request) {
-    grouped.value = { places, packages }
+    grouped.value = { places, packages, guides }
     routeIndex.value = 0
   }
 })
@@ -132,7 +135,7 @@ function priceText(cents: number | null) {
             class="travel-search-input"
             confirm-type="search"
             focus
-            placeholder="搜索托运城市、专线或出游活动"
+            placeholder="搜索城市、专线、活动或攻略"
             placeholder-style="color: rgba(34, 62, 52, 0.5);"
             @confirm="submitSearch"
           />
@@ -162,7 +165,6 @@ function priceText(cents: number | null) {
       <button class="travel-retry" @tap="refresh">重新加载</button>
     </view>
 
-    <!-- 两大户外展厅分区：宠物专线 + 出游组队 -->
     <view v-else class="travel-sections">
       <!-- 1. 宠物专线：起点终点查询 + 3D 悬浮立体轮播 -->
       <view class="travel-section">
@@ -287,6 +289,16 @@ function priceText(cents: number | null) {
           </view>
         </scroll-view>
         <view v-else class="sec-empty"><text class="travel-state-text">暂无出游活动</text></view>
+      </view>
+      <view class="travel-section">
+        <view class="sec-head">
+          <view class="sec-title-row"><view class="sec-dot pine" /><text class="sec-title">带宠攻略</text></view>
+          <button class="sec-more" @tap="openMore('guides')">全部攻略 ›</button>
+        </view>
+        <view v-if="grouped.guides.length" class="browse-grid">
+          <DirectoryListing v-for="item in grouped.guides.slice(0, 4)" :key="item.id" :listing="item" />
+        </view>
+        <view v-else class="sec-empty"><text class="travel-state-text">{{ query ? '没有符合关键词的攻略' : '暂无带宠攻略' }}</text></view>
       </view>
     </view>
 

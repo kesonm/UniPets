@@ -68,7 +68,7 @@ function makeCertificateNo() {
   return `PC-EDU-${year}-${randomBytes(3).toString('hex').toUpperCase()}`
 }
 
-const taskFrom = `FROM h5_education_tasks t
+export const taskFrom = `FROM h5_education_tasks t
   JOIN h5_institution_applications a ON a.id = t.qualification_id
   JOIN h5_institutions org ON org.id = a.institution_id
   LEFT JOIN h5_stores site ON site.id = a.store_id`
@@ -87,6 +87,7 @@ h5EducationRouter.get('/education/tasks', optionalAuth, async (req, res) => {
       track: trackInput.optional(),
       stage: stageInput.optional(),
       qualificationId: uuid.optional(),
+      page: z.coerce.number().int().min(1).max(100000).optional(),
       petId: uuid.optional(),
       q: z.string().trim().max(60).default(''),
     })
@@ -114,10 +115,12 @@ h5EducationRouter.get('/education/tasks', optionalAuth, async (req, res) => {
     params.push(query.q)
   }
 
-  const list = await rows<TaskRow>(
-    `SELECT ${taskFields} ${taskFrom} WHERE ${conditions.join(' AND ')} ORDER BY t.updated_at DESC, t.id DESC LIMIT 100`,
-    params,
+  const size = query.page ? 18 : 100
+  const selected = await rows<TaskRow>(
+    `SELECT ${taskFields} ${taskFrom} WHERE ${conditions.join(' AND ')} ORDER BY t.updated_at DESC, t.id DESC LIMIT ? OFFSET ?`,
+    [...params, size + 1, ((query.page ?? 1) - 1) * size],
   )
+  const list = selected.slice(0, size)
 
   const viewerId = req.user?.id
   const checkinsByTask = new Map<string, number[]>()
@@ -199,7 +202,7 @@ h5EducationRouter.get('/education/tasks', optionalAuth, async (req, res) => {
     .filter(t => t.graduated && t.badgeName)
     .map(t => ({ taskId: t.id, track: t.track, stage: t.stage, badgeName: t.badgeName, provider: t.provider }))
 
-  res.json({ tasks, earnedBadges })
+  res.json({ tasks, earnedBadges, hasMore: selected.length > size })
 })
 
 h5EducationRouter.get('/education/tasks/:id/cover', async (req, res) => {

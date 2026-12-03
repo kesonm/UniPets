@@ -57,6 +57,7 @@ export const qualifications = {
   },
 }
 export const qualificationIds = Object.keys(qualifications)
+export const activityPublisherTypes = new Set(['petStore', 'serviceAgency', 'petSchool', 'training', 'rescue', 'charity'])
 export function isQualification(type) {
   return Object.prototype.hasOwnProperty.call(qualifications, type)
 }
@@ -86,6 +87,7 @@ export const institutionContent = {
   guide: { label: '带宠攻略', module: 'travel', category: 'guides', kind: 'article' },
   farewell: { label: '告别仪式', module: 'immortality', category: 'farewell', kind: 'article' },
   storage: { label: '骨灰存放', module: 'immortality', category: 'ashes-storage', kind: 'article' },
+  blessing: { label: '寺庙祈福', module: 'immortality', category: 'temple-blessing', kind: 'article' },
   hospice: { label: '临终关怀', module: 'immortality', category: 'care', kind: 'article' },
   clinic: { label: '诊疗服务', module: 'medical', category: 'hospital', kind: 'article' },
   senior: { label: '老年照护', module: 'medical', category: 'senior', kind: 'article' },
@@ -98,7 +100,7 @@ export const institutionContent = {
 }
 export const institutionPermissions = {
   petStore: ['goods'],
-  serviceAgency: ['place', 'outing', 'guide', 'farewell', 'storage'],
+  serviceAgency: ['place', 'outing', 'guide', 'farewell', 'storage', 'blessing'],
   petHospital: ['clinic', 'specialty', 'senior', 'hospice'],
   petClinic: ['clinic', 'sessions', 'senior'],
   petSchool: ['petClass', 'admission'],

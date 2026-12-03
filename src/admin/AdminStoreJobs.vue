@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { ArrowLeft, ArrowRight, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { employmentTypes, jobCategoryLabel, jobCityLabel, jobStatuses, type JobStatus, type StoreJob } from '../../shared/h5-jobs.mjs'
+import { institutionTypes } from '../../shared/institutions.mjs'
 import { api, apiUrl } from '../lib/api'
 
 const endpoint = '/admin/stores/jobs'
@@ -93,7 +94,7 @@ onBeforeUnmount(() => { active = false; revision++ })
     <form class="admin-toolbar" role="search" @submit.prevent="findJobs">
       <div class="admin-search">
         <el-icon aria-hidden="true"><Search /></el-icon>
-        <input v-model="search" type="search" maxlength="120" aria-label="搜索岗位、类别、门店或地址" placeholder="搜索岗位、类别、门店或地址"
+        <input v-model="search" type="search" maxlength="120" aria-label="搜索岗位、类别、机构或地址" placeholder="搜索岗位、类别、机构或地址"
           @search="!search && keyword && findJobs()">
       </div>
       <select v-model="filter" aria-label="岗位状态" @change="findJobs">
@@ -104,11 +105,11 @@ onBeforeUnmount(() => { active = false; revision++ })
     </form>
     <div v-if="items.length" class="admin-table-scroll" tabindex="0" aria-label="招聘岗位列表">
       <table class="admin-table">
-        <thead><tr><th>岗位</th><th>门店</th><th>城市</th><th>薪资</th><th>状态</th><th>操作</th></tr></thead>
+        <thead><tr><th>岗位</th><th>发布机构</th><th>城市</th><th>薪资</th><th>状态</th><th>操作</th></tr></thead>
         <tbody>
           <tr v-for="job in items" :key="job.id">
             <td><strong>{{ job.title }}</strong><small>{{ jobCategoryLabel(job) }} · {{ employmentTypes[job.employmentType] }}</small></td>
-            <td>{{ job.storeName }}</td>
+            <td>{{ job.storeName }}<small v-if="job.qualificationType">{{ institutionTypes[job.qualificationType] }}</small></td>
             <td>{{ jobCityLabel(job.cityCode) || '—' }}</td>
             <td>{{ job.salary }}</td>
             <td><span :class="['admin-status','admin-status-'+statusTones[job.status]]">{{ job.internalDemo ? '内部演示' : jobStatuses[job.status] }}</span></td>

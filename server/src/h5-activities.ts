@@ -2,25 +2,19 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { z } from 'zod'
+import { activityPublisherTypes } from '../../shared/institutions.mjs'
 import { optionalAuth, requireAuth } from './auth.js'
 import { db, rows, transaction } from './db.js'
 import { coordinatesInput, districtById, districtForPoint, knownDistrictInput } from './districts.js'
 import { HttpError } from './errors.js'
 import { applicationFrom, approvedApplication } from './institution-access.js'
+import { mapPointToWgs84 } from './map-coordinates.js'
 import { postImagePosition, readPostImage } from './post-images.js'
-import { publicName } from './qualification-profile.js'
+import { publicCity, publicName } from './qualification-profile.js'
 
 export const h5ActivitiesRouter = Router()
 
 const uuid = z.string().uuid()
-const eligibleQualificationTypes = new Set([
-  'petStore',
-  'serviceAgency',
-  'petSchool',
-  'training',
-  'rescue',
-  'charity',
-])
 
 const petPolicyInput = z.enum(['required', 'optional', 'none'])
 const allowedSpeciesInput = z.enum(['all', 'dog', 'cat'])
@@ -96,7 +90,7 @@ function activityStatus(row: {
   return 'open'
 }
 
-const activityFrom = `FROM h5_offline_activities act
+export const activityFrom = `FROM h5_offline_activities act
   JOIN h5_institution_applications a ON a.id = act.qualification_id
   JOIN h5_institutions org ON org.id = a.institution_id
   LEFT JOIN h5_stores site ON site.id = a.store_id`
@@ -180,6 +174,7 @@ h5ActivitiesRouter.get('/activities', optionalAuth, async (req, res) => {
       district: knownDistrictInput.optional(),
       cityCode: z.string().trim().max(32).optional(),
       qualificationId: uuid.optional(),
+      page: z.coerce.number().int().min(1).max(100000).optional(),
       mine: z.literal('1').optional(),
       q: z.string().trim().max(60).default(''),
     })
@@ -229,13 +224,15 @@ h5ActivitiesRouter.get('/activities', optionalAuth, async (req, res) => {
     params.push(query.q)
   }
 
-  const list = await rows<ActivityRow>(
+  const size = query.page ? 18 : 100
+  const selected = await rows<ActivityRow>(
     `SELECT ${activityFields} ${activityFrom}
      WHERE ${conditions.join(' AND ')}
-     ORDER BY (act.ends_at < UTC_TIMESTAMP(3)) ASC, act.starts_at ASC, act.created_at DESC
-     LIMIT 100`,
-    params,
+     ORDER BY (act.ends_at < UTC_TIMESTAMP(3)) ASC, act.starts_at ASC, act.created_at DESC, act.id DESC
+     LIMIT ? OFFSET ?`,
+    [...params, size + 1, ((query.page ?? 1) - 1) * size],
   )
+  const list = selected.slice(0, size)
 
   const viewerId = req.user?.id
   const signupMap = new Map<string, SignupRow>()
@@ -255,6 +252,7 @@ h5ActivitiesRouter.get('/activities', optionalAuth, async (req, res) => {
 
   res.json({
     activities: list.map(row => serializeActivity(row, viewerId, signupMap.get(row.id) ?? null)),
+    hasMore: selected.length > size,
   })
 })
 
@@ -335,17 +333,18 @@ h5ActivitiesRouter.post('/activities', requireAuth, async (req, res) => {
 
   let resolvedDistrict = input.districtCode ? districtById(input.districtCode) : undefined
   if (!resolvedDistrict && input.location) {
-    resolvedDistrict = districtForPoint(input.location.latitude, input.location.longitude)
+    const point = mapPointToWgs84(input.location)
+    resolvedDistrict = districtForPoint(point.latitude, point.longitude)
   }
 
   await transaction(async conn => {
     const [[grant]] = await conn.execute<RowDataPacket[]>(
-      `SELECT a.id, a.type, a.phone, a.city_code AS cityCode, site.district_code AS storeDistrict
+      `SELECT a.id, a.type, a.phone, ${publicCity} AS cityCode, site.district_code AS storeDistrict
        ${applicationFrom}
        WHERE a.id = ? AND org.owner_user_id = ? AND ${approvedApplication} FOR SHARE`,
       [input.qualificationId, req.user.id],
     )
-    if (!grant || !eligibleQualificationTypes.has(String(grant.type))) {
+    if (!grant || !activityPublisherTypes.has(grant.type)) {
       throw new HttpError(403, '当前认证机构暂不支持发布同城线下活动')
     }
     if (!resolvedDistrict && grant.storeDistrict) {

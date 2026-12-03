@@ -305,15 +305,16 @@ test('nearby merchant posts, community filters and personalized home feed', { ti
     }
     assert.equal((await request(personal+'/counts')).status,401)
     assert.equal((await request(personal+'?tab=receivedLikes')).status,401)
-    assert.deepEqual(await counts(owner.token),{published:5,likes:0,favorites:0,receivedLikes:3})
-    assert.deepEqual(new Set(await mine(owner.token,'published')),new Set([cat,rabbit,wash,board,story.data.id]))
+    const ownPublications = [cat,rabbit,wash,board,story.data.id,product,soldOut,job.data.id]
+    assert.deepEqual(await counts(owner.token),{published:ownPublications.length,likes:0,favorites:0,receivedLikes:3})
+    assert.deepEqual(new Set(await mine(owner.token,'published')),new Set(ownPublications))
     assert.deepEqual(await counts(dogOwner.token),{published:1,likes:3,favorites:2,receivedLikes:0})
     assert.deepEqual(await mine(dogOwner.token,'receivedLikes'),[])
     assert.deepEqual(new Set(await mine(dogOwner.token,'likes')),new Set([cat,story.data.id,board]))
     assert.deepEqual(new Set(await mine(dogOwner.token,'favorites')),new Set([cat,story.data.id]))
     const catReaction = '/h5/posts/'+cat+'/reaction'
     assert.equal((await request(catReaction,'PUT',{kind:'like',active:true},owner.token)).status,200)
-    assert.deepEqual(await counts(owner.token),{published:5,likes:1,favorites:0,receivedLikes:3})
+    assert.deepEqual(await counts(owner.token),{published:ownPublications.length,likes:1,favorites:0,receivedLikes:3})
     for (let attempt=0;attempt<2;attempt++) {
       assert.equal((await request(catReaction,'PUT',{kind:'like',active:true},manager.token)).status,200)
     }

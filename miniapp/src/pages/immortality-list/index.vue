@@ -12,6 +12,7 @@ const metaMap: Record<string, { title: string; note: string }> = {
   care: { title: '临终关怀', note: '以无痛、尊严与少应激为核心的安宁陪伴' },
   farewell: { title: '告别仪式', note: '一对一静谧相送，给最后一次相见应有的体面' },
   'ashes-storage': { title: '骨灰存放', note: '阳光纪念格位、生命晶石与生态树葬安放' },
+  'temple-blessing': { title: '寺庙祈福', note: '祈福地点、活动时间及参与方式由发布机构提供' },
 }
 
 const layout = useMenuLayout()

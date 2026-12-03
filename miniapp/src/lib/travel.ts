@@ -1,7 +1,7 @@
 import type { Listing } from '../../../src/h5/business'
 import { api } from './client'
 
-export type TravelCategory = 'places' | 'packages'
+export type TravelCategory = 'places' | 'packages' | 'guides'
 
 export async function travelListings(category: TravelCategory, query = '', district?: string) {
   const items = new Map<string, Listing>()

@@ -95,7 +95,8 @@ function when(value: string) {
           <text class="post-title">{{ entry.post.title }}</text>
         </button>
         <view class="post-footer">
-          <StoreLink v-if="entry.post.storeId" :store-id="entry.post.storeId" :name="entry.tile.name" />
+          <button v-if="entry.kind==='job' && entry.post.qualificationId" class="text-button post-author" @tap="go('qualification',{id:entry.post.qualificationId})">{{ entry.tile.name }} ›</button>
+          <StoreLink v-else-if="entry.post.storeId" :store-id="entry.post.storeId" :name="entry.tile.name" />
           <button v-else-if="'institutionId' in entry.post && entry.post.institutionId" class="text-button post-author" @tap="go('institution',{id:entry.post.institutionId})">{{ entry.tile.name }} ›</button>
           <view v-else-if="entry.tile.name" class="post-author">
             <UiIcon :name="entry.kind==='story' ? 'post-author' : 'location'" :size="11" />

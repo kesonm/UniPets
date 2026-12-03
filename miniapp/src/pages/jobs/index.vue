@@ -10,7 +10,7 @@ import JobList from '../../components/JobList.vue'
 import StoreLink from '../../components/StoreLink.vue'
 import LoadState from '../../components/LoadState.vue'
 import UiIcon from '../../components/UiIcon.vue'
-import { api, publicImage } from '../../lib/client'
+import { api, go, publicImage } from '../../lib/client'
 import { pageLoad } from '../../lib/page'
 import { useMenuLayout } from '../../lib/tab-page'
 
@@ -73,7 +73,7 @@ function previewImage(current: string) {
 
 <template>
   <view class="screen menu-screen" :style="layout">
-    <BrowseToolbar v-if="!id" v-model="input" placeholder="搜索岗位、类别或门店" @search="query = input.trim()" />
+    <BrowseToolbar v-if="!id" v-model="input" placeholder="搜索岗位、类别或机构" @search="query = input.trim()" />
     <BrowseToolbar v-else title="岗位详情" />
     <view v-if="!id" class="browse-filters">
       <picker mode="multiSelector" :range="cityColumns" range-key="label" :value="cityDraft" aria-label="按城市筛选"
@@ -101,8 +101,9 @@ function previewImage(current: string) {
         <text class="job-description">{{ job.description }}</text>
       </view>
       <view class="card job-detail">
-        <StoreLink :store-id="job.storeId" :name="job.storeName" />
-        <view class="job-detail-address">
+        <button v-if="job.qualificationId" class="text-button" @tap="go('qualification', { id: job.qualificationId })">{{ job.storeName }} ›</button>
+        <StoreLink v-else-if="job.storeId" :store-id="job.storeId" :name="job.storeName" />
+        <view v-if="job.cityCode || job.address" class="job-detail-address">
           <UiIcon name="location" :size="15" />
           <text>{{ [jobCityLabel(job.cityCode),job.address].filter(Boolean).join(' · ') }}</text>
         </view>

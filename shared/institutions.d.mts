@@ -8,6 +8,7 @@ export const qualifications: Readonly<
   >
 >
 export const qualificationIds: readonly QualificationType[]
+export const activityPublisherTypes: ReadonlySet<QualificationType>
 export function isQualification(type: string): type is QualificationType
 export function isClinical(type: string): boolean
 export type ApplicationStatus = 'pending' | 'approved' | 'rejected' | 'revoked' | 'withdrawn'
@@ -24,6 +25,7 @@ export type ContentType =
   | 'guide'
   | 'farewell'
   | 'storage'
+  | 'blessing'
   | 'hospice'
   | 'clinic'
   | 'senior'

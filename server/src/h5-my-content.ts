@@ -1,7 +1,12 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { requireAuth } from './auth.js'
-import { catalogStore, servicePostScope, servicePostVisible } from './catalog.js'
+import { catalogProductHasCover, catalogProvider, catalogStore, catalogVisible, servicePostScope, servicePostVisible } from './catalog.js'
+import { approvedApplication } from './institution-access.js'
+import { publicName } from './qualification-profile.js'
+import { jobEmployerName, publicStoreJobScope, storeJobsFrom } from './h5-jobs.js'
+import { activityFrom } from './h5-activities.js'
+import { taskFrom } from './h5-education.js'
 import { rows } from './db.js'
 
 export const h5MyContentRouter = Router()
@@ -59,12 +64,29 @@ const serviceGroupedFields = `'service' AS kind,i.id,i.title,TRUE AS visible,
 
 function activity(tab: Tab, owner: string) {
   if (tab === 'published') return {
-    sql:`SELECT ${postFields},p.created_at AS activityAt FROM h5_posts p ${postJoins} WHERE p.user_id=?
-      UNION ALL SELECT ${storyFields},s.published_at AS activityAt FROM h5_stories s ${storyJoins}
+    sql:`SELECT ${postFields},p.created_at AS activityAt,NULL AS module,NULL AS contentType,NULL AS qualificationId
+        FROM h5_posts p ${postJoins} WHERE p.user_id=?
+      UNION ALL SELECT ${storyFields},s.published_at,NULL,NULL,NULL FROM h5_stories s ${storyJoins}
         WHERE s.user_id=? AND s.published_at IS NOT NULL
-      UNION ALL SELECT ${serviceFields},i.updated_at AS activityAt FROM h5_catalog_items i ${catalogStore}
-        WHERE i.publisher_user_id=? AND ${servicePostScope}`,
-    values:[owner,owner,owner],
+      UNION ALL SELECT ${serviceFields},i.updated_at,i.module,NULL,i.institution_application_id FROM h5_catalog_items i ${catalogStore}
+        WHERE i.publisher_user_id=? AND ${servicePostScope}
+      UNION ALL SELECT IF(i.kind='product','product','catalog'),i.id,i.title,(${catalogVisible}),
+        IF(i.kind='product',${catalogProductHasCover},EXISTS(SELECT 1 FROM h5_institution_content_images img WHERE img.item_id=i.id)),
+        ${catalogProvider},NULL,i.store_id,store.name,NULL,i.price_cents,i.updated_at,i.updated_at,i.module,i.institution_content,i.institution_application_id
+        FROM h5_catalog_items i ${catalogStore}
+        WHERE (i.publisher_user_id=? OR (i.publisher_user_id IS NULL AND i.kind='product' AND store.owner_user_id=?))
+        AND ((i.kind='product' AND i.published=TRUE) OR
+          (i.kind<>'product' AND i.institution_content IS NOT NULL AND NOT (${servicePostScope})))
+      UNION ALL SELECT 'job',j.id,j.title,(${publicStoreJobScope}),
+        EXISTS(SELECT 1 FROM h5_store_job_images img WHERE img.job_id=j.id),${jobEmployerName},NULL,j.store_id,s.name,NULL,NULL,
+        j.published_at,j.published_at,NULL,NULL,j.qualification_id FROM ${storeJobsFrom}
+        WHERE COALESCE(org.owner_user_id,s.owner_user_id)=? AND j.published_at IS NOT NULL AND j.internal_demo=FALSE
+      UNION ALL SELECT 'task',t.id,t.title,(t.published=1 AND ${approvedApplication}),t.cover_image IS NOT NULL,
+        ${publicName},NULL,NULL,NULL,NULL,t.price_cents,t.created_at,t.created_at,NULL,NULL,a.id ${taskFrom} WHERE t.user_id=?
+      UNION ALL SELECT 'activity',act.id,act.title,(act.published=1 AND ${approvedApplication}),
+        EXISTS(SELECT 1 FROM h5_offline_activity_images img WHERE img.activity_id=act.id),
+        ${publicName},NULL,NULL,NULL,NULL,act.price_cents,act.created_at,act.created_at,NULL,NULL,a.id ${activityFrom} WHERE act.user_id=?`,
+    values:[owner,owner,owner,owner,owner,owner,owner,owner],
   }
   if (tab === 'receivedLikes') return {
     sql:`SELECT ${postGroupedFields},p.created_at AS activityAt,COUNT(*) AS receivedLikes

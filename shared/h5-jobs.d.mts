@@ -11,7 +11,9 @@ export function jobCityLabel(code: string | null): string
 
 export interface StoreJob {
   id: string
-  storeId: string
+  storeId: string | null
+  qualificationId: string | null
+  qualificationType: import('./institutions.mjs').QualificationType | null
   storeName: string
   cityCode: string | null
   address: string
