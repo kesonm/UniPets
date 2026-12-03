@@ -160,13 +160,19 @@ function publish() {
       45000
     )
     toast('已发布')
-    uni.redirectTo({
+    const showDetail = () => uni.redirectTo({
       url:
         '/pages/directory/index?module=' +
         encodeURIComponent(result.module) +
         '&id=' +
         encodeURIComponent(result.id),
     })
+    const pages = getCurrentPages()
+    if (pages[pages.length - 2]?.route === 'pages/immortality-list/index') {
+      uni.navigateBack({ fail: showDetail })
+    } else {
+      showDetail()
+    }
   })
 }
 </script>

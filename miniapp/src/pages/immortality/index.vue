@@ -184,7 +184,7 @@ function priceText(cents: number | null) {
 
     <view v-else-if="sections.length" class="star-sections">
       <view v-for="section in sections" :key="section.id" class="star-section">
-        <view class="section-head">
+        <button class="section-head" :aria-label="'查看全部' + section.label" @tap="openMore(section.id)">
           <view class="section-head-left">
             <view class="section-title-row">
               <view class="section-accent" />
@@ -192,11 +192,11 @@ function priceText(cents: number | null) {
             </view>
             <text class="section-sub">{{ section.sub }}</text>
           </view>
-          <button class="section-more" @tap="openMore(section.id)">
+          <view class="section-more">
             <text>更多</text>
             <text class="section-more-arrow">›</text>
-          </button>
-        </view>
+          </view>
+        </button>
 
         <view v-if="section.items.length" class="stage-wrap">
           <view class="stage-floor-glow" />
@@ -473,7 +473,15 @@ function priceText(cents: number | null) {
   align-items: flex-end;
   justify-content: space-between;
   gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
   padding: 0 18px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  font-weight: inherit;
 }
 .section-head-left {
   display: flex;

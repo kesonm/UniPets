@@ -1,31 +1,56 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
+import { institutionContent, institutionPermissions, type InstitutionApplication } from '../../../../shared/institutions.mjs'
 import { areaLabel, type Listing } from '../../../../src/h5/business'
-import { api, go, productCover, servicePostImage } from '../../lib/client'
-import { institutionImage } from '../../lib/institutions'
+import UiIcon from '../../components/UiIcon.vue'
+import { api, go, productCover, servicePostImage, user } from '../../lib/client'
+import { institutionImage, institutionsPath } from '../../lib/institutions'
 import { openMapPicker, selectedLocation, type MapLocation } from '../../lib/location'
 import { pageLoad } from '../../lib/page'
 import { useMenuLayout } from '../../lib/tab-page'
 
-const metaMap: Record<string, { title: string; note: string }> = {
-  care: { title: '临终关怀', note: '以无痛、尊严与少应激为核心的安宁陪伴' },
-  farewell: { title: '告别仪式', note: '一对一静谧相送，给最后一次相见应有的体面' },
-  'ashes-storage': { title: '骨灰存放', note: '阳光纪念格位、生命晶石与生态树葬安放' },
-  'temple-blessing': { title: '寺庙祈福', note: '祈福地点、活动时间及参与方式由发布机构提供' },
+const notes = {
+  hospice: '以无痛、尊严与少应激为核心的安宁陪伴',
+  farewell: '一对一静谧相送，给最后一次相见应有的体面',
+  storage: '阳光纪念格位、生命晶石与生态树葬安放',
+  blessing: '祈福地点、活动时间及参与方式由发布机构提供',
 }
+type MemorialType = keyof typeof notes
 
 const layout = useMenuLayout()
-const category = ref('farewell')
+const contentType = ref<MemorialType>('farewell')
+const contentTemplate = computed(() => institutionContent[contentType.value])
 const location = ref<MapLocation | null>(null)
 const items = ref<Listing[]>([])
 let request = 0
 
-onLoad(o => {
-  if (o?.category && metaMap[o.category]) category.value = o.category
+onLoad(options => {
+  const types = Object.keys(notes) as MemorialType[]
+  const match = types.find(type => institutionContent[type].category === options?.category)
+  if (match) contentType.value = match
 })
 
-const currentMeta = computed(() => metaMap[category.value] || { title: '宠物数字永生', note: '星河长明，愿每一段陪伴都被温柔铭记' })
+const workspace = ref<{ owner: string; items: InstitutionApplication[] }>()
+const publisher = computed(() => {
+  const mine = workspace.value
+  if (!mine || mine.owner !== user.value?.id) return
+  return mine.items.find(grant => grant.status === 'approved' && grant.available &&
+    institutionPermissions[grant.type]?.includes(contentType.value))
+})
+let permissionRequest = 0
+pageLoad(async () => {
+  const current = ++permissionRequest
+  const owner = user.value?.id
+  workspace.value = undefined
+  if (!owner) return
+  const { items } = await api<{ items: InstitutionApplication[] }>(institutionsPath + '/workspace')
+  if (current === permissionRequest && owner === user.value?.id) workspace.value = { owner, items }
+})
+
+function openPublisher() {
+  if (publisher.value) go('institution-publish', { id: publisher.value.id, type: contentType.value })
+}
 
 const { error, loading, refresh } = pageLoad(async () => {
   const current = ++request
@@ -36,7 +61,7 @@ const { error, loading, refresh } = pageLoad(async () => {
   while (true) {
     const result = await api<{ listings: Listing[]; hasMore?: boolean }>(
       '/h5/catalog?module=immortality&category=' +
-        encodeURIComponent(category.value) +
+        encodeURIComponent(contentTemplate.value.category) +
         (district ? '&district=' + encodeURIComponent(district) + '&local=1' : '') +
         '&page=' +
         page,
@@ -83,16 +108,16 @@ function openItem(item: Listing) {
 </script>
 
 <template>
-  <view class="star-list-page" :style="layout">
+  <view class="star-list-page" :class="{ 'with-publish': !!publisher }" :style="layout">
     <view class="star-topbar">
       <button class="star-back" aria-label="返回" @tap="back">
         <view class="star-chevron" />
       </button>
-      <text class="star-topbar-title">{{ currentMeta.title }}</text>
+      <text class="star-topbar-title">{{ contentTemplate.label }}</text>
     </view>
 
     <view class="star-list-head">
-      <text class="star-list-note">{{ currentMeta.note }}</text>
+      <text class="star-list-note">{{ notes[contentType] }}</text>
       <view class="star-list-meta">
         <text class="star-list-count">共 {{ items.length }} 项礼遇</text>
         <button class="star-loc-btn" aria-label="地图选位置" @tap="chooseLocation">
@@ -130,9 +155,15 @@ function openItem(item: Listing) {
     </view>
 
     <view v-else class="star-state">
-      <text class="star-state-text">当前地区暂无{{ currentMeta.title }}项目</text>
+      <text class="star-state-text">当前地区暂无{{ contentTemplate.label }}项目</text>
       <button v-if="location" class="star-retry" @tap="location = null; refresh()">查看全国</button>
     </view>
+
+    <button v-if="publisher" id="memorial-publish" class="star-publish" hover-class="star-publish-pressed"
+      :aria-label="'发布' + contentTemplate.label" @tap="openPublisher">
+      <UiIcon name="plus" :size="15" />
+      <text>发布</text>
+    </button>
   </view>
 </template>
 
@@ -143,6 +174,32 @@ function openItem(item: Listing) {
   background: radial-gradient(circle at 50% 0%, #16213d 0%, #0b1121 34%, #090e1c 100%);
   color: #f4eee1;
 }
+.star-list-page.with-publish {
+  padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+}
+.star-publish {
+  position: fixed;
+  z-index: 61;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 116px;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 22px;
+  border: 1px solid #f4dfa7;
+  border-radius: 999px;
+  background: #edcf91;
+  color: #302717;
+  box-shadow: 0 4px 14px rgba(4, 8, 18, 0.45);
+  font-size: 15px;
+  font-weight: 650;
+}
+.star-publish-pressed { background: #dfba73; }
 
 .star-topbar {
   position: relative;
