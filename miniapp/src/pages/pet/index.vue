@@ -51,7 +51,8 @@ const photoChoices = computed(() => [
 
 onLoad(q => {
   id.value = q?.id || ''
-  if (q?.tab && tabs.includes(q.tab)) tab.value = q.tab
+  const requestedTab = tabs.find(name => name === q?.tab || encodeURIComponent(name) === q?.tab)
+  if (requestedTab) tab.value = requestedTab
 })
 
 async function hydratePhotoUrls(list: Asset[]) {

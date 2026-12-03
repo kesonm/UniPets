@@ -52,8 +52,15 @@ function save() {
       { ...form, name: form.name.trim(), birthday: form.birthday || null },
     )
     toast('档案已保存')
-    if (id.value && getCurrentPages().length > 1) uni.navigateBack()
-    else uni.redirectTo({ url: '/pages/pet/index?id=' + result.pet.id, fail: petsTab })
+    const pages = getCurrentPages<{ getOpenerEventChannel?(): UniNamespace.EventChannel }>()
+    if (!id.value && pages[pages.length - 2]?.route === 'pages/pets/index') {
+      pages[pages.length - 1].getOpenerEventChannel?.()?.emit('petCreated', result.pet.id)
+      uni.navigateBack()
+    } else if (id.value && pages.length > 1) {
+      uni.navigateBack()
+    } else {
+      uni.redirectTo({ url: '/pages/pet/index?id=' + result.pet.id, fail: petsTab })
+    }
   })
 }
 </script>

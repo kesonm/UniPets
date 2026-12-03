@@ -7,7 +7,7 @@ const tabs = [
 ]
 
 Component({
-  data: { tabs, activePage: '', cartCount: 0 },
+  data: { tabs, activePage: '', cartCount: 0, overlayOpen: false },
   lifetimes: {
     attached() { this.refresh() },
   },
