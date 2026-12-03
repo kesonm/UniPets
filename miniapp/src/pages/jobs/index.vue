@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onHide, onLoad, onShow } from '@dcloudio/uni-app'
 import { servicePhone } from '../../../../shared/h5-discovery.mjs'
 import { employmentTypes, jobCategories, jobCategoryLabel, jobCityLabel, type StoreJob } from '../../../../shared/h5-jobs.mjs'
 import { serviceRegions } from '../../../../shared/h5-service-regions.mjs'
+import { qualifications } from '../../../../shared/institutions.mjs'
 import BrowseToolbar from '../../components/BrowseToolbar.vue'
 import ChoiceField from '../../components/ChoiceField.vue'
 import JobList from '../../components/JobList.vue'
@@ -12,6 +13,7 @@ import LoadState from '../../components/LoadState.vue'
 import UiIcon from '../../components/UiIcon.vue'
 import { api, go, publicImage } from '../../lib/client'
 import { pageLoad } from '../../lib/page'
+import { qualificationColors, useApprovedPublishers } from '../../lib/qualifications'
 import { useMenuLayout } from '../../lib/tab-page'
 
 const layout = useMenuLayout()
@@ -28,6 +30,8 @@ const category = ref('')
 const type = ref('')
 const id = ref('')
 const active = ref(false)
+const employers = useApprovedPublishers(() => !id.value)
+const choosingEmployer = ref(false)
 const input = ref('')
 const query = ref('')
 const filters = computed(() => ({city:city.value.id, category:category.value, type:type.value, q:query.value}))
@@ -39,7 +43,11 @@ onLoad(options => {
   id.value = options?.id || ''
 })
 onShow(() => { active.value = true })
-onHide(() => { active.value = false })
+onHide(() => {
+  active.value = false
+  choosingEmployer.value = false
+})
+watch(employers, () => { choosingEmployer.value = false })
 
 const {refresh,loading,error} = pageLoad(async () => {
   if (id.value) job.value = (await api<{job:StoreJob}>(endpoint+'/'+id.value)).job
@@ -61,6 +69,17 @@ function resetCityDraft() {
   cityDraft.value = [...cityIndex.value]
 }
 
+function publishJob(qualificationId: string) {
+  if (!active.value || !employers.value.some(grant => grant.id === qualificationId)) return
+  choosingEmployer.value = false
+  go('store-jobs', { qualificationId, mode: 'write' })
+}
+
+function startRecruitment() {
+  if (employers.value.length === 1) publishJob(employers.value[0].id)
+  else choosingEmployer.value = employers.value.length > 1
+}
+
 function callStore() {
   const phone = servicePhone(job.value?.phone || '')
   if (phone) uni.makePhoneCall({phoneNumber:phone})
@@ -72,7 +91,7 @@ function previewImage(current: string) {
 </script>
 
 <template>
-  <view class="screen menu-screen" :style="layout">
+  <view class="screen menu-screen" :class="{ 'has-job-publisher': employers.length > 0 }" :style="layout">
     <BrowseToolbar v-if="!id" v-model="input" placeholder="搜索岗位、类别或机构" @search="query = input.trim()" />
     <BrowseToolbar v-else title="岗位详情" />
     <view v-if="!id" class="browse-filters">
@@ -110,10 +129,82 @@ function previewImage(current: string) {
         <button id="contact-job-store" class="primary job-contact" :disabled="!servicePhone(job.phone)" @tap="callStore">联系电话 {{ job.phone }}</button>
       </view>
     </template>
+    <button v-if="employers.length" id="job-publish" class="job-publish" hover-class="job-publish-pressed" @tap="startRecruitment">
+      <UiIcon name="plus" :size="15" />
+      <text>发布招聘</text>
+    </button>
+    <view v-if="choosingEmployer && employers.length > 1" class="modal-scrim employer-scrim">
+      <view class="employer-backdrop" @tap="choosingEmployer = false" @touchmove.stop.prevent />
+      <view class="modal-panel employer-sheet" role="dialog" aria-label="选择发布机构">
+        <view class="employer-header">
+          <text class="employer-heading">选择发布机构</text>
+          <button class="text-button employer-cancel" @tap="choosingEmployer = false">取消</button>
+        </view>
+        <scroll-view scroll-y class="employer-options" :style="{ height: employers.length * 60 + 'px' }">
+          <button v-for="employer in employers" :id="'job-employer-' + employer.id" :key="employer.id"
+            class="employer-option" hover-class="employer-option-pressed" @tap="publishJob(employer.id)">
+            <view class="employer-icon" :style="{ backgroundColor: qualificationColors[employer.type].tint }">
+              <UiIcon :name="qualifications[employer.type].icon" :size="19" />
+            </view>
+            <view class="employer-copy">
+              <text class="employer-name">{{ employer.subjectName || employer.name }}</text>
+              <text class="employer-type">{{ qualifications[employer.type].label }}</text>
+            </view>
+            <UiIcon name="right" :size="12" />
+          </button>
+        </scroll-view>
+      </view>
+    </view>
   </view>
 </template>
 
 <style scoped>
+.screen.has-job-publisher { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+.job-publish {
+  position: fixed;
+  z-index: 61;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 22px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--ink);
+  font-size: 15px;
+  box-shadow: 0 4px 12px rgba(47, 68, 39, .20);
+}
+.job-publish-pressed { background: #a4c183; }
+.employer-scrim { align-items: flex-end; padding: 0; }
+.employer-backdrop { position: absolute; inset: 0; }
+.employer-sheet { position: relative; padding: 6px 16px calc(10px + env(safe-area-inset-bottom, 0px)); border-radius: 20px 20px 0 0; }
+.employer-header { display: flex; align-items: center; justify-content: space-between; min-height: 52px; }
+.employer-heading { font-size: 17px; font-weight: 750; }
+.employer-cancel { min-width: 44px; min-height: 44px; }
+.employer-options { max-height: 56vh; }
+.employer-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 60px;
+  padding: 6px 2px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  text-align: left;
+}
+.employer-option-pressed { background: var(--accent-wash); }
+.employer-icon { display: flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 11px; }
+.employer-copy { flex: 1; min-width: 0; }
+.employer-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.employer-type { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+
 .job-card-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 12px; }
 .job-title { min-width: 0; overflow-wrap: anywhere; }
 .job-salary { color: var(--amount-ink); font-weight: 750; font-size: 14px; overflow-wrap: anywhere; }

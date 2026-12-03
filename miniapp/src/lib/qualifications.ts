@@ -1,5 +1,5 @@
 import { computed, shallowRef } from 'vue'
-import type { InstitutionApplication, QualificationType } from '../../../shared/institutions.mjs'
+import { isQualification, type InstitutionApplication, type QualificationType } from '../../../shared/institutions.mjs'
 import { api, publicImage, user } from './client'
 import { institutionsPath } from './institutions'
 import { pageLoad } from './page'
@@ -42,7 +42,7 @@ export function currentQualification(items: InstitutionApplication[], type: Qual
   return items.find(a => a.type === type && (a.status === 'approved' || a.status === 'pending')) ?? items.find(a => a.type === type)
 }
 
-export function useApprovedPublisher(matches: (grant: InstitutionApplication) => boolean, enabled = () => true) {
+export function useApprovedPublishers(enabled = () => true) {
   const workspace = shallowRef<{ owner: string; items: InstitutionApplication[] }>()
   let revision = 0
   pageLoad(async () => {
@@ -55,7 +55,12 @@ export function useApprovedPublisher(matches: (grant: InstitutionApplication) =>
   })
   return computed(() => {
     const mine = workspace.value
-    if (!mine || mine.owner !== user.value?.id || !enabled()) return
-    return mine.items.find(grant => grant.status === 'approved' && grant.available && matches(grant))
+    if (!mine || mine.owner !== user.value?.id || !enabled()) return []
+    return mine.items.filter(grant => grant.status === 'approved' && grant.available && isQualification(grant.type))
   })
+}
+
+export function useApprovedPublisher(matches: (grant: InstitutionApplication) => boolean, enabled?: () => boolean) {
+  const publishers = useApprovedPublishers(enabled)
+  return computed(() => publishers.value.find(matches))
 }
