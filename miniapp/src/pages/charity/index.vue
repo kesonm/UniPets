@@ -2,15 +2,18 @@
 import { computed, ref } from 'vue'
 import { adoptionStatuses } from '../../../../shared/institutions.mjs'
 import { areaLabel, type Listing } from '../../../../src/h5/business'
+import CharityPublisher from '../../components/CharityPublisher.vue'
 import { api, go, productCover, servicePostImage } from '../../lib/client'
 import { institutionImage } from '../../lib/institutions'
 import { openMapPicker, selectedLocation, type MapLocation } from '../../lib/location'
 import { pageLoad } from '../../lib/page'
+import { useApprovedPublishers } from '../../lib/qualifications'
 import { useMenuLayout } from '../../lib/tab-page'
 
 type CharityTab = 'adoption' | 'volunteer' | 'stories'
 
 const layout = useMenuLayout()
+const publishers = useApprovedPublishers()
 const activeTab = ref<CharityTab>('adoption')
 const searchOpen = ref(false)
 const input = ref('')
@@ -305,6 +308,7 @@ function storyTag(item: Listing) {
         <button v-if="location || query" class="journal-retry" @tap="location = null; closeSearch(); refresh()">查看全部</button>
       </view>
     </template>
+    <CharityPublisher id="charity-publisher" :publishers="publishers" />
   </view>
 </template>
 
