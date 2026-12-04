@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { onHide, onShareAppMessage } from '@dcloudio/uni-app'
+import { onShareAppMessage } from '@dcloudio/uni-app'
 import type { H5Order, WalletSummary } from '../../../../src/h5/business'
 import type { BoundStore, PersonalContentCounts, PersonalContentTab } from '../../../../src/h5/types'
 import { api, go, user } from '../../lib/client'
@@ -16,7 +16,6 @@ type FunctionItem = { id: string; title: string; icon?: string }
 
 const tabLayout = useTabPage('pages/account/index')
 const loginDialog = ref(false)
-const help = ref(false)
 const points = ref(0)
 const orders = ref<H5Order[]>([])
 const emptyCounts: PersonalContentCounts = { published: 0, likes: 0, favorites: 0, receivedLikes: 0 }
@@ -94,7 +93,6 @@ function openOrders(filter: OrderFilter) {
 }
 
 function openInstitutionHub() {
-  help.value = false
   if (!requireLogin()) return
   if (myStore.value) go('storefront',{id:myStore.value.id,...(!myStore.value.enabled && {tab:'manage'})})
   else go('institution-hub')
@@ -109,14 +107,9 @@ function openFunction(item: FunctionItem) {
   if (item.id === 'learning') return openActivity('learning')
   if (item.id === 'likes' || item.id === 'favorites') return openContent(item.id)
   if (item.id === 'institutions') return openInstitutionHub()
-  if (item.id === 'help') {
-    help.value = true
-  }
+  if (item.id === 'help') go('support')
 }
 
-onHide(() => {
-  help.value = false
-})
 onShareAppMessage(() => ({
   title: '拼宠宠 · 记录和宠物的每一天',
   path: '/pages/home/index',
@@ -200,15 +193,6 @@ onShareAppMessage(() => ({
     </view>
 
     <LoginDialog v-if="loginDialog" @close="loginDialog = false" />
-    <view v-if="help" class="modal-scrim" @tap="help = false">
-      <view class="modal-panel" role="dialog" aria-label="帮助与客服" @tap.stop>
-        <view class="spread"><text class="heading">帮助与客服</text><button class="text-button" @tap="help = false">关闭</button></view>
-        <text class="label">购物和售后</text>
-        <text class="body">平台订单可在「我的订单」查询，商家外链的订单由商家处理。</text>
-        <text class="label">宠物资料</text>
-        <text class="body">上传的照片、健康记录和纪念馆默认仅账号内可见。公开动态、交友档案和创作由你确认发布。</text>
-      </view>
-    </view>
   </view>
 </template>
 

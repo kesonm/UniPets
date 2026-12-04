@@ -9,12 +9,14 @@ import AdminRecommendationLabels from './AdminRecommendationLabels.vue'
 import AdminServiceCategories from './AdminServiceCategories.vue'
 import AdminStoreJobs from './AdminStoreJobs.vue'
 import AdminInstitutions from './AdminInstitutions.vue'
+import AdminSupportInbox from './AdminSupportInbox.vue'
 import { canReview, detailTitle, recordAction, sections, tableCells, type AdminRecord } from './admin'
 import './admin.css'
 
 const logo = import.meta.env.BASE_URL + 'assets/brand-mark.png?v=20261126'
 const fromHash = () => sections.find(section => location.hash === '#'+section.id) ?? sections[0]
 const active = ref(fromHash())
+const supportInbox = ref(location.hash === '#support')
 const user = ref<User|null>(null)
 const restoring = ref(true)
 const sessionBusy = ref(false)
@@ -55,7 +57,7 @@ const errorMessage = (cause: unknown, fallback: string) => cause instanceof Erro
 let revision = 0
 
 async function load() {
-  if (!user.value || (isStores.value && storeTab.value!=='stores') || isRecommendationLabels.value) return
+  if (!user.value || supportInbox.value || (isStores.value && storeTab.value!=='stores') || isRecommendationLabels.value) return
   const current = ++revision
   loading.value = true
   listError.value = ''
@@ -98,8 +100,11 @@ watch([keyword,state,page],() => {
 })
 
 function navigate() {
+  const wasSupport = supportInbox.value
+  supportInbox.value = location.hash === '#support'
   active.value = fromHash()
   navigationOpen.value = false
+  if (wasSupport && !supportInbox.value && active.value.id === 'users') void load()
 }
 watch(active,() => {
   drawer.value = null
@@ -253,7 +258,11 @@ onBeforeUnmount(() => {
             <button class="admin-button admin-primary" type="button" @click="drawer={}"><el-icon><Plus /></el-icon>{{ createLabel }}</button>
           </div>
         </header>
-        <div v-if="isStores" class="admin-section-tabs" role="group" aria-label="门店管理栏目">
+        <nav v-if="active.id==='users'" class="admin-section-tabs" aria-label="用户管理栏目">
+          <a href="#users" class="admin-button" :class="{'admin-primary':!supportInbox}" :aria-current="!supportInbox ? 'page' : undefined">用户列表</a>
+          <a href="#support" class="admin-button" :class="{'admin-primary':supportInbox}" :aria-current="supportInbox ? 'page' : undefined">客服消息</a>
+        </nav>
+        <div v-else-if="isStores" class="admin-section-tabs" role="group" aria-label="门店管理栏目">
           <button class="admin-button" :class="{'admin-primary':storeTab==='stores'}" type="button" :aria-pressed="storeTab==='stores'"
             @click="storeTab='stores'; load()">门店列表</button>
           <button class="admin-button" :class="{'admin-primary':storeTab==='institutions'}" type="button" :aria-pressed="storeTab==='institutions'"
@@ -267,7 +276,8 @@ onBeforeUnmount(() => {
           <button class="admin-button" :class="{'admin-primary':isRecommendationLabels}" type="button" :aria-pressed="isRecommendationLabels"
             @click="postTab='labels'">推荐标签</button>
         </div>
-        <AdminStoreJobs v-if="isStoreJobs" />
+        <AdminSupportInbox v-if="supportInbox" />
+        <AdminStoreJobs v-else-if="isStoreJobs" />
         <AdminInstitutions v-else-if="isStores && storeTab==='institutions'" />
         <AdminRecommendationLabels v-else-if="isRecommendationLabels" />
         <div v-else :class="{'admin-store-workspace':isStores}">

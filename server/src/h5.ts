@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
+import { userSupportRouter } from './support.js'
 import type { ResultSetHeader } from 'mysql2/promise'
 import sharp from 'sharp'
 import { z } from 'zod'
@@ -235,6 +236,7 @@ h5Router.get('/posts/:id/image', async (req, res) => {
 })
 
 h5Router.use(requireAuth)
+h5Router.use('/support', userSupportRouter)
 
 h5Router.get('/posts/mine/:id', async (req,res) => {
   const [post] = await rows<PostWithArea>(`${postSelect} WHERE post.id=? AND post.user_id=?`, [uuid.parse(req.params.id),req.user.id])
