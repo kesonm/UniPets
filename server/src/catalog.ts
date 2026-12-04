@@ -74,7 +74,7 @@ export async function createCatalogItem(
 }
 
 export const catalogStore = 'LEFT JOIN h5_stores store ON store.id=i.store_id'
-export const catalogProvider = "IF(i.institution_application_id IS NULL OR i.kind='product',COALESCE(store.name,i.provider),i.provider)"
+export const catalogProvider = "COALESCE(store.name,i.provider)"
 export const catalogArea = 'COALESCE(i.area,store.area)'
 export const catalogVenue = 'COALESCE(i.venue,store.address)'
 export const catalogVisible = `i.published=TRUE AND (store.id IS NULL OR store.enabled=TRUE) AND ${institutionItemVisible}`

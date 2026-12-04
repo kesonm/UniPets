@@ -5,6 +5,7 @@ import type { RowDataPacket } from 'mysql2/promise'
 import { db } from './db.js'
 import { serverRoot } from './config.js'
 import { migrateCurrentQualifications } from './migrations/current-qualifications.js'
+import { mergeStoreQualifications } from './migrations/single-store.js'
 export async function migrate() {
   const connection = await db.getConnection()
   try {
@@ -16,6 +17,7 @@ export async function migrate() {
     for (const name of (await readdir(path.join(serverRoot, 'migrations'))).filter(n => n.endsWith('.sql')).sort()) {
       if (known.has(name)) continue
       if (name === '049_current_institution_types.sql') await migrateCurrentQualifications(connection)
+      if (name === '059_merge_store_qualifications.sql') await mergeStoreQualifications(connection)
       const sql = await readFile(path.join(serverRoot, 'migrations', name), 'utf8')
       for (const statement of sql.split(';').map(s => s.trim()).filter(Boolean)) await connection.query(statement)
       await connection.execute('INSERT INTO schema_migrations (name) VALUES (?)', [name])

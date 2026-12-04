@@ -49,9 +49,9 @@ export const storeJobsFrom = `h5_store_jobs j LEFT JOIN h5_stores s ON s.id=j.st
 export const jobEmployerName = `COALESCE(${publicName},s.name)`
 export const jobEmployerAddress = `COALESCE(${publicAddress},s.address,'')`
 export const jobEmployerCity = `COALESCE(${publicCity},s.city_code)`
-const institutionPhone = "COALESCE(IF(a.type IN ('petStore','serviceAgency'),site.phone,NULL),NULLIF(a.phone,''))"
+const institutionPhone = "COALESCE(site.phone,NULLIF(a.phone,''))"
 const employerAvailable = `((j.qualification_id IS NOT NULL AND ${approvedApplication})
-  OR (j.qualification_id IS NULL AND s.enabled=TRUE AND s.owner_user_id IS NOT NULL))`
+  OR (j.qualification_id IS NULL AND EXISTS (SELECT 1 ${applicationFrom} WHERE a.store_id=j.store_id AND ${approvedApplication})))`
 export const storeJobFields = `j.id,j.store_id AS storeId,j.qualification_id AS qualificationId,a.type AS qualificationType,
   j.title,j.category,j.custom_category AS customCategory,j.employment_type AS employmentType,
   j.salary,j.description,j.status,j.created_at AS createdAt,j.published_at AS publishedAt,
@@ -118,7 +118,7 @@ async function ownedEmployer(req: Request, conn?: PoolConnection): Promise<Emplo
   const byQualification = !!req.params.qualificationId
   const id = uuid.parse(byQualification ? req.params.qualificationId : req.params.storeId)
   const select = byQualification
-    ? `SELECT a.id AS qualificationId,a.type,IF(a.type='petStore',a.store_id,NULL) AS storeId,
+    ? `SELECT a.id AS qualificationId,a.type,a.store_id AS storeId,
         ${publicName} AS name,COALESCE(${publicAddress},'') AS address,${institutionPhone} AS phone,
         ${publicCity} AS cityCode,(${approvedApplication}) AS enabled
        ${applicationFrom} WHERE a.id=? AND org.owner_user_id=?`
@@ -136,7 +136,7 @@ function employerJobs(employer: Employer, owner: string) {
   // Old retail openings with no matching grant at migration still belong to their original store.
   return {
     sql: '((j.qualification_id=? AND org.owner_user_id=?) OR (j.qualification_id IS NULL AND j.store_id=? AND s.owner_user_id=?))',
-    values: [employer.qualificationId, owner, employer.storeId, owner],
+    values: [employer.qualificationId, owner, employer.type === 'petStore' ? employer.storeId : null, owner],
   }
 }
 
@@ -177,7 +177,7 @@ h5JobsRouter.post(managementRoutes(), requireAuth, async (req,res) => {
     if (employer.type === 'petStore' && (!employer.address.trim() || !serviceCityInput.safeParse(employer.cityCode).success)) {
       throw new HttpError(409,'请先完善门店所在城市和详细地址')
     }
-    const grantId = employer.qualificationId ?? await storeGrant(conn, employer.storeId!, req.user.id, 'petStore')
+    const grantId = employer.qualificationId ?? await storeGrant(conn, employer.storeId!, req.user.id)
     await conn.execute(`INSERT INTO h5_store_jobs
       (id,qualification_id,store_id,title,category,custom_category,employment_type,salary,description,internal_demo)
       VALUES (?,?,?,?,?,?,?,?,?,?)`,

@@ -26,9 +26,9 @@ watch(() => props.item.qualificationId, async (id, _, onCleanup) => {
 const address = computed(() => props.item.venue || verified.value?.address || info.value.region)
 const profile = computed(() => {
   const { qualificationId, institutionId, storeId } = props.item
+  if (storeId) return { page: 'storefront', id: storeId, label: '门店主页' } as const
   if (qualificationId) return { page: 'qualification', id: qualificationId, label: '机构主页' } as const
   if (institutionId && !storeId) return { page: 'institution', id: institutionId, label: '机构主页' } as const
-  if (storeId) return { page: 'storefront', id: storeId, label: '门店主页' } as const
   return null
 })
 function openProfile() {

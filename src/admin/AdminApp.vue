@@ -39,10 +39,10 @@ const storeTab = ref<'stores'|'jobs'|'institutions'>('institutions')
 const isStoreJobs = computed(() => isStores.value && storeTab.value === 'jobs')
 const postTab = ref<'posts'|'labels'>('posts')
 const isRecommendationLabels = computed(() => active.value.id === 'posts' && postTab.value === 'labels')
-const listTitle = computed(() => isStores.value ? '经营网点' : active.value.title+'列表')
+const listTitle = computed(() => isStores.value ? '门店列表' : active.value.title+'列表')
 const emptyText = computed(() => {
-  if (keyword.value || state.value) return isStores.value ? '没有符合条件的经营网点' : '没有符合条件的记录'
-  return isStores.value ? '暂无经营网点' : '暂无记录'
+  if (keyword.value || state.value) return isStores.value ? '没有符合条件的门店列表' : '没有符合条件的记录'
+  return isStores.value ? '暂无门店列表' : '暂无记录'
 })
 const rows = computed(() => records.value.map(record => ({record,cells:tableCells(record),action:recordAction(record)})))
 const createLabel = computed(() => 'create' in active.value ? active.value.create : '')
@@ -255,7 +255,7 @@ onBeforeUnmount(() => {
         </header>
         <div v-if="isStores" class="admin-section-tabs" role="group" aria-label="门店管理栏目">
           <button class="admin-button" :class="{'admin-primary':storeTab==='stores'}" type="button" :aria-pressed="storeTab==='stores'"
-            @click="storeTab='stores'; load()">经营网点</button>
+            @click="storeTab='stores'; load()">门店列表</button>
           <button class="admin-button" :class="{'admin-primary':storeTab==='institutions'}" type="button" :aria-pressed="storeTab==='institutions'"
             @click="storeTab='institutions'">资质审核</button>
           <button class="admin-button" :class="{'admin-primary':isStoreJobs}" type="button" :aria-pressed="isStoreJobs"
@@ -320,7 +320,7 @@ onBeforeUnmount(() => {
             <div v-else-if="!rows.length" class="admin-empty">
               <span class="admin-empty-icon"><el-icon><component :is="isStores ? Shop : Document" /></el-icon></span>
               <p>{{ emptyText }}</p>
-              <small v-if="isStores && !keyword && !state">宠物门店和服务机构通过审核后，经营网点会显示在这里。</small>
+              <small v-if="isStores && !keyword && !state">宠物门店和服务机构通过审核后，门店列表会显示在这里。</small>
             </div>
             <footer v-if="!isStores || rows.length" class="admin-pagination">
               <span>本页 {{ rows.length }} {{ isStores ? '家' : '条' }}</span>

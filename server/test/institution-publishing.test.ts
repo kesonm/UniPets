@@ -38,6 +38,8 @@ test('approved institutions publish activities, tasks, guides and reviewed jobs 
     const photo='data:image/png;base64,'+(await sharp({create:{width:8,height:8,channels:3,background:'#ceb8a0'}}).png().toBuffer()).toString('base64')
     const ids = new Map<QualificationType,string>()
     const venue = {address:'红谷滩区测试路一号',location:{latitude:28.68,longitude:115.85},cityCode:'360100'}
+    const storeName='统一门店'+randomUUID().slice(0,6)
+    assert.equal((await request('/h5/catalog/stores/mine',owner.cookie,'POST',{name:storeName,phone:'0791-23456789',...venue})).status,201)
     for (const type of qualificationIds) {
       const application = await request(hub + '/' + type + '/applications', owner.cookie, 'POST', {
         name:'机构主页 ' + type, phone:'0791-23456789', reference:'测试证照', notes:'', proofs:[photo], ...venue,
@@ -76,8 +78,8 @@ test('approved institutions publish activities, tasks, guides and reviewed jobs 
       assert.deepEqual((await request(employer, owner.cookie)).data.items.map((i:{id:string}) => i.id), [jobId])
       assert.equal((await request('/admin/stores/jobs/' + jobId, admin.cookie, 'PATCH', {status:'published'})).status, 200)
       const job = (await request('/h5/jobs/' + jobId)).data.job
-      assert.deepEqual([job.qualificationId, job.qualificationType, job.storeName], [id, type, '机构主页 ' + type])
-      assert.equal(job.storeId, type === 'petStore' ? retail.storeId : null)
+      assert.deepEqual([job.qualificationId, job.qualificationType, job.storeName], [id,type,storeName])
+      assert.equal(job.storeId, retail.storeId)
       assert.equal(job.cityCode, '360100')
       const feed = await request('/h5/jobs?qualificationId=' + id)
       assert.equal(feed.status, 200, JSON.stringify(feed.data))
@@ -89,7 +91,7 @@ test('approved institutions publish activities, tasks, guides and reviewed jobs 
     assert.equal((await fetch(origin + '/h5/jobs/employers/' + agency + '/' + rescueJob + '/images/1',
       {headers:{Cookie:owner.cookie}})).status, 404)
     const storeJobs = (await request('/h5/catalog/storefront/' + retail.storeId + '?kind=job')).data.items
-    assert.deepEqual(storeJobs.map((i:{id:string}) => i.id), [jobIds.get('petStore')])
+    assert.deepEqual(new Set(storeJobs.map((i:{id:string}) => i.id)), new Set(jobIds.values()))
     const oldJob = randomUUID()
     await db.execute(`INSERT INTO h5_store_jobs(id,store_id,title,category,employment_type,salary,description,status,published_at)
       VALUES (?,?,'旧岗位','sales','part-time','面议','测试旧链接','published',NOW())`, [oldJob, retail.storeId])

@@ -267,8 +267,8 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
       </view>
     </template>
     <template v-else-if="item?.kind === 'product'">
-      <button v-if="item.qualificationId" class="text-button" @tap="go('qualification',{id:item.qualificationId})">查看机构主页 ›</button>
-      <button v-else-if="item.institutionId && !item.storeId" class="text-button" @tap="go('institution',{id:item.institutionId})">查看认证机构主页 ›</button>
+      <button v-if="!item.storeId && item.qualificationId" class="text-button" @tap="go('qualification',{id:item.qualificationId})">查看门店主页 ›</button>
+      <button v-else-if="item.institutionId && !item.storeId" class="text-button" @tap="go('institution',{id:item.institutionId})">查看门店主页 ›</button>
       <ProductDetail :item="item" />
     </template>
     <template v-else-if="event || item">
@@ -276,9 +276,9 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
         @preview="previewPhoto" @call="callInstitution" @copy="copyLink" />
       <view v-else class="card">
         <text class="title">{{ event?.title || item?.title }}</text>
-        <button v-if="item?.qualificationId" class="text-button" @tap="go('qualification',{id:item.qualificationId})">{{ item.provider }} · 机构主页 ›</button>
-        <button v-else-if="item?.institutionId && !item.storeId" class="text-button" @tap="go('institution',{id:item.institutionId})">{{ item.provider }} · 机构主页 ›</button>
-        <StoreLink v-else-if="item?.storeId" :store-id="item.storeId" :name="item.provider" />
+        <StoreLink v-if="item?.storeId" :store-id="item.storeId" :name="item.provider" />
+        <button v-else-if="item?.qualificationId" class="text-button" @tap="go('qualification',{id:item.qualificationId})">{{ item.provider }} · 门店主页 ›</button>
+        <button v-else-if="item?.institutionId && !item.storeId" class="text-button" @tap="go('institution',{id:item.institutionId})">{{ item.provider }} · 门店主页 ›</button>
         <text v-else class="sub">{{ event?.organizer || item?.provider }}</text>
         <text v-if="event" class="line">
           {{ event.city }} · {{ event.venue }} · {{ date(event.startsAt) }}

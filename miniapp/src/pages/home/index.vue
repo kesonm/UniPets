@@ -65,7 +65,15 @@ function chooseHomeLocation() {
   return openMapPicker(saveBrowseLocation, selectedLocation.value)
 }
 
-function search() {
+async function search() {
+  const number = queryInput.value.trim().toUpperCase()
+  if (/^MD[0-9]{8,18}$/.test(number)) {
+    try {
+      const {store} = await api<{store:{id:string}}>('/h5/catalog/stores/number/'+number)
+      go('storefront',{id:store.id})
+    } catch (error) { uni.showToast({title:message(error), icon:'none'}) }
+    return
+  }
   query.value = queryInput.value.trim()
   kind.value = 'shop'
 }

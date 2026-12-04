@@ -54,7 +54,7 @@ test('storefronts and cart metadata use explicit store ownership and public cont
     const owner = await member('store_owner')
     const visitor = await member('store_visitor')
     const main = await store(owner.id,'同名门店')
-    const branch = await store(owner.id,'同名门店')
+    const branch = await store(visitor.id,'同名门店')
     const product = await listing(main,'product','shop')
     const branchProduct = await listing(branch,'product','shop')
     const standalone = await listing(null,'product','shop')
@@ -76,7 +76,8 @@ test('storefronts and cart metadata use explicit store ownership and public cont
     assert.equal(personal.data.post.storeId,null)
     const changeStore = '/h5/posts/'+personal.data.post.id+'/store'
     assert.equal((await request(changeStore,{storeId:null},visitor.cookie,'PUT')).status,404)
-    assert.equal((await request(changeStore,{storeId:branch},owner.cookie,'PUT')).data.post.storeId,branch)
+    assert.equal((await request(changeStore,{storeId:branch},owner.cookie,'PUT')).status,404)
+    assert.equal((await request(changeStore,{storeId:main},owner.cookie,'PUT')).data.post.storeId,main)
     assert.equal((await request(changeStore,{storeId:null},owner.cookie,'PUT')).data.post.storeId,null)
     const storyBody = {title:'宠物短剧',scenes:['门店短剧内容'],publish:true}
     assert.equal((await request('/h5/stories',{...storyBody,petId:visitor.petId,storeId:main},visitor.cookie)).status,404)

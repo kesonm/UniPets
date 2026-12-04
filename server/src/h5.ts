@@ -150,12 +150,12 @@ const profilePetType = `CASE WHEN p.species='other' AND (LOCATE('兔',p.breed)>0
   THEN 'rabbit' ELSE p.species END`
 const postPetType = `COALESCE(post.pet_type,(${profilePetType}))`
 const postSelect = `SELECT post.id,post.title,post.body,post.area,post.topic,post.created_at AS createdAt,
-  p.name AS petName,p.species,p.breed,${postPetType} AS petType,u.display_name AS author,
+  p.name AS petName,p.species,p.breed,${postPetType} AS petType,COALESCE(merchant.name,u.display_name) AS author,
   merchant.id AS storeId,merchant.name AS storeName,
   (post.asset_id IS NOT NULL AND post.hidden_at IS NULL) AS hasImage,
   (post.hidden_at IS NOT NULL) AS hidden,
   (SELECT COUNT(*) FROM h5_reactions r WHERE r.post_id=post.id AND r.kind='like') AS likes
-  FROM h5_posts post JOIN pets p ON p.id=post.pet_id JOIN users u ON u.id=post.user_id
+  FROM h5_posts post LEFT JOIN pets p ON p.id=post.pet_id JOIN users u ON u.id=post.user_id
   LEFT JOIN h5_stores merchant ON merchant.id=post.store_id AND merchant.owner_user_id=post.user_id AND merchant.enabled=TRUE`
 type PostWithArea = PublicPost & {area: string | null}
 
@@ -257,15 +257,15 @@ h5Router.get('/me', async (req, res) => {
 })
 
 h5Router.post('/posts', async (req, res) => {
-  const input = z.object({petId:uuid, assetId:uuid.nullable().default(null), area:postArea.nullable().default(null),
+  const input = z.object({petId:uuid.nullable().default(null), assetId:uuid.nullable().default(null), area:postArea.nullable().default(null),
     petType:z.enum(['rabbit','other']).optional(), storeId:uuid.nullable().optional(),
     topic:topics.default('daily'),title:z.string().trim().min(1,'请填写标题').max(100), body:z.string().trim().max(3000).default('')}).parse(req.body)
   const owner = req.user.id
-  const [pet] = await rows<{species: PostPetType}>('SELECT species FROM pets WHERE id=? AND user_id=?', [input.petId,owner])
-  if (!pet) throw new HttpError(404,'宠物不存在')
+  const [pet] = input.petId ? await rows<{species: PostPetType}>('SELECT species FROM pets WHERE id=? AND user_id=?', [input.petId,owner]) : []
+  if (input.petId && !pet) throw new HttpError(404,'宠物不存在')
   if (input.assetId) {
     const asset = await ownedAsset(owner,input.assetId)
-    if (asset.kind!=='photo' || asset.petId!==input.petId) throw new HttpError(400,'请选择当前宠物的照片')
+    if (!input.petId || asset.kind!=='photo' || asset.petId!==input.petId) throw new HttpError(400,'请选择当前宠物的照片')
   }
   const id = randomUUID()
   await transaction(async connection => {
@@ -273,7 +273,7 @@ h5Router.post('/posts', async (req, res) => {
     await connection.execute(`INSERT INTO h5_posts (id,user_id,pet_id,asset_id,title,body,area,topic,pet_type,store_id,created_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3))`,
     [id,owner,input.petId,input.assetId,input.title,input.body,input.area,input.topic,
-      pet.species==='other' ? input.petType ?? null : null,input.storeId??null])
+      pet?.species==='other' ? input.petType ?? null : null,input.storeId??null])
   })
   const [post] = await rows<PostWithArea>(`${postSelect} WHERE post.id=?`, [id])
   res.status(201).json({post:withDistrict(post)})

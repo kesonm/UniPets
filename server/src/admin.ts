@@ -8,6 +8,7 @@ import { catalogStore, catalogValues, catalogVisible, createCatalogItem, managed
 import { db, rows, transaction } from './db.js'
 import { HttpError } from './errors.js'
 import { getStoreJobImage, jobEmployerAddress, jobEmployerName, reviewStoreJob, storeJobFields, storeJobsFrom } from './h5-jobs.js'
+import { storePublicId } from './store-identity.js'
 import { hasStoreContact, type StoreContact } from './h5-store-binding.js'
 import { institutionReviewRouter } from './h5-institutions.js'
 import { getRecommendationLabelSettings, updateRecommendationLabelSettings } from './recommendation-labels.js'
@@ -92,9 +93,9 @@ adminRouter.patch('/users/:id',async (req,res) => {
 })
 
 const storeList: ListQuery = {
-  select:`id,name,area,district_code AS districtCode,city_code AS cityCode,
+  select:`id,${storePublicId('public_number')} AS publicId,name,area,district_code AS districtCode,city_code AS cityCode,
     address,phone,enabled,(owner_user_id IS NOT NULL) AS bound,created_at AS createdAt`,
-  from:'h5_stores', search:'name,address,phone,id', order:'created_at DESC,id DESC',
+  from:'h5_stores', search:`name,address,phone,id,${storePublicId('public_number')}`, order:'created_at DESC,id DESC',
   states:{enabled:'enabled=TRUE',disabled:'enabled=FALSE',bound:'owner_user_id IS NOT NULL',unbound:'owner_user_id IS NULL'},
 }
 adminRouter.get('/stores',list(storeList))
@@ -228,7 +229,7 @@ adminRouter.put('/pets/:id',async (req,res) => {
   res.json({ok:true})
 })
 
-const userPet = 'JOIN users u ON u.id=c.user_id JOIN pets p ON p.id=c.pet_id'
+const userPet = 'JOIN users u ON u.id=c.user_id LEFT JOIN pets p ON p.id=c.pet_id'
 const publicContent = 'c.published_at IS NOT NULL OR c.hidden_at IS NOT NULL'
 adminRouter.get('/posts',list({
   select:`c.id,c.title,c.topic,c.created_at AS createdAt,u.display_name AS author,p.name AS petName,

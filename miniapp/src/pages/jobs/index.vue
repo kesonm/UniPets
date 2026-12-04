@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { onHide, onLoad, onShow } from '@dcloudio/uni-app'
 import { servicePhone } from '../../../../shared/h5-discovery.mjs'
 import { employmentTypes, jobCategories, jobCategoryLabel, jobCityLabel, type StoreJob } from '../../../../shared/h5-jobs.mjs'
 import { serviceRegions } from '../../../../shared/h5-service-regions.mjs'
-import { qualifications } from '../../../../shared/institutions.mjs'
 import BrowseToolbar from '../../components/BrowseToolbar.vue'
 import ChoiceField from '../../components/ChoiceField.vue'
 import JobList from '../../components/JobList.vue'
@@ -13,7 +12,7 @@ import LoadState from '../../components/LoadState.vue'
 import UiIcon from '../../components/UiIcon.vue'
 import { api, go, publicImage } from '../../lib/client'
 import { pageLoad } from '../../lib/page'
-import { qualificationColors, useApprovedPublishers } from '../../lib/qualifications'
+import { useApprovedPublishers } from '../../lib/qualifications'
 import { useMenuLayout } from '../../lib/tab-page'
 
 const layout = useMenuLayout()
@@ -31,7 +30,6 @@ const type = ref('')
 const id = ref('')
 const active = ref(false)
 const employers = useApprovedPublishers(() => !id.value)
-const choosingEmployer = ref(false)
 const input = ref('')
 const query = ref('')
 const filters = computed(() => ({city:city.value.id, category:category.value, type:type.value, q:query.value}))
@@ -45,9 +43,7 @@ onLoad(options => {
 onShow(() => { active.value = true })
 onHide(() => {
   active.value = false
-  choosingEmployer.value = false
 })
-watch(employers, () => { choosingEmployer.value = false })
 
 const {refresh,loading,error} = pageLoad(async () => {
   if (id.value) job.value = (await api<{job:StoreJob}>(endpoint+'/'+id.value)).job
@@ -71,13 +67,11 @@ function resetCityDraft() {
 
 function publishJob(qualificationId: string) {
   if (!active.value || !employers.value.some(grant => grant.id === qualificationId)) return
-  choosingEmployer.value = false
   go('store-jobs', { qualificationId, mode: 'write' })
 }
 
 function startRecruitment() {
-  if (employers.value.length === 1) publishJob(employers.value[0].id)
-  else choosingEmployer.value = employers.value.length > 1
+  if (employers.value.length) publishJob(employers.value[0].id)
 }
 
 function callStore() {
@@ -120,8 +114,8 @@ function previewImage(current: string) {
         <text class="job-description">{{ job.description }}</text>
       </view>
       <view class="card job-detail">
-        <button v-if="job.qualificationId" class="text-button" @tap="go('qualification', { id: job.qualificationId })">{{ job.storeName }} ›</button>
-        <StoreLink v-else-if="job.storeId" :store-id="job.storeId" :name="job.storeName" />
+        <StoreLink v-if="job.storeId" :store-id="job.storeId" :name="job.storeName" />
+        <button v-else-if="job.qualificationId" class="text-button" @tap="go('qualification', { id: job.qualificationId })">{{ job.storeName }} ›</button>
         <view v-if="job.cityCode || job.address" class="job-detail-address">
           <UiIcon name="location" :size="15" />
           <text>{{ [jobCityLabel(job.cityCode),job.address].filter(Boolean).join(' · ') }}</text>
@@ -133,28 +127,7 @@ function previewImage(current: string) {
       <UiIcon name="plus" :size="15" />
       <text>发布招聘</text>
     </button>
-    <view v-if="choosingEmployer && employers.length > 1" class="modal-scrim employer-scrim">
-      <view class="employer-backdrop" @tap="choosingEmployer = false" @touchmove.stop.prevent />
-      <view class="modal-panel employer-sheet" role="dialog" aria-label="选择发布机构">
-        <view class="employer-header">
-          <text class="employer-heading">选择发布机构</text>
-          <button class="text-button employer-cancel" @tap="choosingEmployer = false">取消</button>
-        </view>
-        <scroll-view scroll-y class="employer-options" :style="{ height: employers.length * 60 + 'px' }">
-          <button v-for="employer in employers" :id="'job-employer-' + employer.id" :key="employer.id"
-            class="employer-option" hover-class="employer-option-pressed" @tap="publishJob(employer.id)">
-            <view class="employer-icon" :style="{ backgroundColor: qualificationColors[employer.type].tint }">
-              <UiIcon :name="qualifications[employer.type].icon" :size="19" />
-            </view>
-            <view class="employer-copy">
-              <text class="employer-name">{{ employer.subjectName || employer.name }}</text>
-              <text class="employer-type">{{ qualifications[employer.type].label }}</text>
-            </view>
-            <UiIcon name="right" :size="12" />
-          </button>
-        </scroll-view>
-      </view>
-    </view>
+
   </view>
 </template>
 

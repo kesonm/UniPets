@@ -6,18 +6,20 @@ import type { MerchantStoreProfile, PublicStore, StoreContent, StoreContentKind,
 import { servicePhone } from '../../../../shared/h5-discovery.mjs'
 import { jobCategoryLabel, jobCityLabel, type EmploymentType, type StoreJob } from '../../../../shared/h5-jobs.mjs'
 import LoadState from '../../components/LoadState.vue'
+import { activityPublisherTypes } from '../../../../shared/institutions.mjs'
 import PublisherOverview from '../../components/PublisherOverview.vue'
 import StoreDetailsForm from '../../components/StoreDetailsForm.vue'
 import StorefrontSettings from '../../components/StorefrontSettings.vue'
 import { useStorefrontOwner } from '../../lib/storefront-owner'
 import UiIcon from '../../components/UiIcon.vue'
+import { activityImage } from '../../lib/activities'
+import { educationTaskCover } from '../../lib/education'
 import { money } from '../../lib/cart'
 import { api, go, message, productCover, publicImage, servicePostImage, storeLogo, toast } from '../../lib/client'
 import { listStoreDrafts } from '../../lib/drafts'
 import { pageLoad, submitAction } from '../../lib/page'
 
-type StorefrontTab = 'product' | 'service' | 'catalog' | 'feed' | 'manage'
-type FeedSubTab = 'post' | 'story'
+type StorefrontTab = 'home' | 'business' | 'story' | 'feed' | 'manage'
 type JobTab = 'full-time' | 'part-time'
 type EnrichedStoreJob = StoreContent & {
   employmentType: EmploymentType
@@ -25,8 +27,7 @@ type EnrichedStoreJob = StoreContent & {
 }
 
 const id = ref('')
-const activeTab = ref<StorefrontTab>('product')
-const feedSubTab = ref<FeedSubTab>('post')
+const activeTab = ref<StorefrontTab>('home')
 const activeProductCategory = ref('')
 const activeSubcategory = ref('')
 const productCategoryTree = ref<Record<string, StoreProductCategoryGroup>>({})
@@ -60,6 +61,8 @@ let jobsVersion = 0
 let ownerVersion = 0
 
 const kinds = {
+  activity: {label:'同城活动',icon:'account-appointments',page:'activity-detail'},
+  education: {label:'学习任务',icon:'entry-education',page:'education-task'},
   product: { label: '商品', icon: 'entry-shop', page: 'directory' },
   service: { label: '服务', icon: 'entry-services', page: 'services' },
   job: { label: '招聘', icon: 'entry-jobs', page: 'jobs' },
@@ -69,24 +72,36 @@ const kinds = {
 }
 
 const isOwner = computed(() => Boolean(ownedStore.value))
-const activeKind = computed<StoreContentKind | null>(() => {
-  if (activeTab.value === 'product') return 'product'
-  if (activeTab.value === 'service' || activeTab.value === 'catalog') return activeTab.value
-  if (activeTab.value === 'feed') return feedSubTab.value
+const businessFilter = ref<StoreContentKind | ''>('')
+const activeKind = computed<StoreContentKind | 'business' | null>(() => {
+  if (activeTab.value === 'feed') return 'post'
+  if (activeTab.value === 'story') return 'story'
+  if (activeTab.value === 'business') return businessFilter.value || 'business'
   return null
 })
 
 const navTabs = computed(() => {
   const base: { id: StorefrontTab; label: string; icon: string }[] = [
-    { id: 'product', label: '商品', icon: 'entry-shop' },
-    { id: 'service', label: '服务', icon: 'entry-services' },
-    { id: 'catalog', label: '项目', icon: 'entry-education' },
-    { id: 'feed', label: '动态', icon: 'entry-friends' },
+    { id:'home',label:'首页',icon:'entry-shop' },
+    { id:'feed',label:'动态',icon:'entry-friends' },
+    { id:'story',label:'创作',icon:'entry-stories' },
   ]
+  if (publicStore.value?.qualifications?.length) base.push({id:'business',label:'业务',icon:'entry-services'})
   if (isOwner.value) base.push({ id: 'manage', label: '设置', icon: 'account-settings' })
   return ownedStore.value?.enabled === false ? base.filter(item => item.id === 'manage') : base
 })
 
+const businessKinds = computed(() => {
+  const grants=publicStore.value?.qualifications || []
+  const values:StoreContentKind[]=[]
+  if (grants.includes('petStore')) values.push('product')
+  if (grants.includes('serviceAgency')) values.push('service')
+  if (grants.some(type=>type!=='petStore')) values.push('catalog')
+  if (grants.some(type => activityPublisherTypes.has(type))) values.push('activity')
+  if (grants.some(type=>type==='petSchool' || type==='training')) values.push('education')
+  if (grants.length) values.push('job')
+  return values
+})
 const longTermJobs = computed(() => jobs.value.filter(job => job.employmentType === 'full-time'))
 const partTimeJobs = computed(() => jobs.value.filter(job => job.employmentType === 'part-time'))
 const visibleJobs = computed(() => (activeJobTab.value === 'full-time' ? longTermJobs.value : partTimeJobs.value))
@@ -132,8 +147,12 @@ function entryTag(entry: StoreContent) {
 
 onLoad(options => {
   id.value = options?.id || ''
-  if (options?.tab === 'manage' || options?.tab === 'catalog' || options?.tab === 'service' || options?.tab === 'feed' || options?.tab === 'product') {
-    activeTab.value = options.tab
+  const tab = options?.tab
+  if (tab === 'product' || tab === 'service' || tab === 'catalog') {
+    businessFilter.value = tab
+    activeTab.value = 'business'
+  } else if (tab === 'manage' || tab === 'business' || tab === 'feed' || tab === 'story') {
+    activeTab.value = tab
   }
 })
 onHide(() => {
@@ -218,6 +237,10 @@ async function fetchPage(page: number) {
     '/h5/catalog/storefront/' + encodeURIComponent(id.value) + '?page=' + page + scope + categoryQuery + subcategoryQuery,
   )
   if (current !== listVersion) return
+  if (result.store.id!==id.value) {
+    uni.redirectTo({url:'/pages/storefront/index?id='+encodeURIComponent(result.store.id)})
+    return
+  }
   publicStore.value = result.store
   if (result.productCategoryTree !== undefined) {
     productCategoryTree.value = result.productCategoryTree
@@ -230,7 +253,7 @@ async function fetchPage(page: number) {
       activeSubcategory.value = ''
     }
   }
-  if (!targetKind) return
+  if (activeTab.value === 'manage') return
   const seen = new Set(entries.value.map(entry => entry.kind + ':' + entry.id))
   entries.value = page === 1
     ? result.items
@@ -244,7 +267,7 @@ const { loading, error, refresh } = pageLoad(
     if (editingStore.value && store.value) return
     if (activeTab.value === 'manage') {
       await loadOwnerStatus(true)
-      if (ownedStore.value?.enabled) await loadStoreJobs()
+      if (ownedStore.value?.enabled) await Promise.all([loadStoreJobs(),fetchPage(1)])
     } else {
       await Promise.all([fetchPage(1), loadOwnerStatus(false), loadStoreJobs()])
     }
@@ -258,7 +281,7 @@ const { loading, error, refresh } = pageLoad(
   },
 )
 
-watch([activeTab, feedSubTab, activeProductCategory, activeSubcategory], ([nextTab]) => {
+watch([activeTab, businessFilter, activeProductCategory, activeSubcategory], ([nextTab]) => {
   if (nextTab === 'manage') {
     editingStore.value = false
     return
@@ -278,7 +301,7 @@ onReachBottom(() => {
 })
 
 async function more() {
-  if (!hasMore.value || loading.value || paging.value || !activeKind.value) return
+  if (!hasMore.value || loading.value || paging.value || activeTab.value === 'manage') return
   paging.value = true
   pagingError.value = ''
   try {
@@ -303,6 +326,8 @@ function openJobsModal(preferred?: JobTab) {
 }
 
 function cover(entry: StoreContent) {
+  if (entry.kind==='activity') return activityImage(entry.id)
+  if (entry.kind==='education') return educationTaskCover(entry.id)
   if (entry.kind === 'product') return productCover(entry.id)
   if (entry.kind === 'service') return servicePostImage(entry.id)
   const paths: Partial<Record<StoreContentKind, string>> = { job: 'jobs', post: 'posts', story: 'stories' }
@@ -319,6 +344,7 @@ function excerpt(value: string) {
   return value.replace(/\s+/g, ' ').trim()
 }
 
+function copyStoreId() { if (store.value?.publicId) uni.setClipboardData({data:store.value.publicId}) }
 function call() {
   const phoneNumber = servicePhone(store.value?.phone || '')
   if (phoneNumber) uni.makePhoneCall({ phoneNumber })
@@ -401,6 +427,7 @@ function saveStoreProfile(profile: MerchantStoreProfile) {
           </view>
           <text v-if="store.cityCode" class="storefront-city">{{ jobCityLabel(store.cityCode) }}</text>
         </view>
+        <button v-if="store.publicId" class="text-button store-number" @tap="copyStoreId">{{ store.publicId }}</button>
         <button v-if="servicePhone(store.phone)" class="storefront-call-btn" @tap="call">联系门店</button>
       </view>
 
@@ -440,7 +467,7 @@ function saveStoreProfile(profile: MerchantStoreProfile) {
     </view>
 
     <view class="storefront-body">
-      <PublisherOverview v-if="store && !editingStore && activeTab!=='manage'" kind="store" :id="store.id" />
+      <PublisherOverview v-if="activeTab === 'home' && publicStore" kind="store" :id="publicStore.id" />
       <LoadState :loading="loading && !store" :error="error" @retry="refresh" />
 
       <template v-if="store && (!error || editingStore)">
@@ -455,13 +482,14 @@ function saveStoreProfile(profile: MerchantStoreProfile) {
           />
           <template v-else>
             <view v-if="ownedStore.enabled && !ownedStore.ready" class="manage-alert">
-              <text>请先完善门店地区和联系电话，完善后即可发布服务帖和招聘</text>
+              <text>请完善门店地区和联系电话</text>
               <button class="text-button manage-alert-btn" @tap="editingStore = true">去完善</button>
             </view>
 
             <StorefrontSettings
               :store="ownedStore"
               :draft-count="draftCount"
+              :can-recruit="!!publicStore?.qualifications?.length"
               :job-summary="jobsLoaded ? `当前在招 长期 ${longTermJobs.length} · 兼职 ${partTimeJobs.length}` : undefined"
               edit-label="门店资料与 Logo"
               @edit="editingStore = true"
@@ -470,7 +498,7 @@ function saveStoreProfile(profile: MerchantStoreProfile) {
         </template>
 
         <template v-else>
-          <view v-if="activeTab === 'product'" class="product-filters-block">
+          <view v-if="activeKind === 'product'" class="product-filters-block">
             <scroll-view class="product-category-scroll" scroll-x :show-scrollbar="false">
               <view class="product-category-row" role="tablist" aria-label="商品大类筛选">
                 <button
@@ -510,25 +538,11 @@ function saveStoreProfile(profile: MerchantStoreProfile) {
             </scroll-view>
           </view>
 
-          <view v-if="activeTab === 'feed'" class="storefront-subtabs-wrap">
-            <view class="storefront-subtabs" role="tablist" aria-label="动态分类">
-              <button
-                id="storefront-subtab-post"
-                :class="['subtab-btn', { active: feedSubTab === 'post' }]"
-                :aria-pressed="feedSubTab === 'post'"
-                @tap="feedSubTab = 'post'"
-              >
-                动态
-              </button>
-              <button
-                id="storefront-subtab-story"
-                :class="['subtab-btn', { active: feedSubTab === 'story' }]"
-                :aria-pressed="feedSubTab === 'story'"
-                @tap="feedSubTab = 'story'"
-              >
-                创作
-              </button>
-            </view>
+          <view v-if="activeTab==='business'" class="storefront-subtabs-wrap">
+            <scroll-view scroll-x><view class="product-category-row">
+              <button class="product-cat-pill" :class="{active:!businessFilter}" @tap="businessFilter=''">全部</button>
+              <button v-for="k in businessKinds" :key="k" class="product-cat-pill" :class="{active:businessFilter===k}" @tap="businessFilter=k">{{ kinds[k].label }}</button>
+            </view></scroll-view>
           </view>
 
           <view v-if="entries.length" class="browse-grid">
@@ -567,18 +581,8 @@ function saveStoreProfile(profile: MerchantStoreProfile) {
             </view>
           </view>
           <view v-else class="card empty-card storefront-empty">
-            <UiIcon :name="activeTab === 'product' ? 'entry-shop' : activeTab === 'catalog' ? 'entry-education' : activeTab === 'service' ? 'entry-services' : feedSubTab === 'post' ? 'entry-friends' : 'entry-stories'" :size="26" />
-            <text>
-              {{
-                activeTab === 'product'
-                  ? '暂无已上架商品'
-                  : activeTab === 'catalog' ? '暂无已发布项目' : activeTab === 'service'
-                    ? '暂无已发布服务'
-                    : feedSubTab === 'post'
-                      ? '暂无门店动态'
-                      : '暂无门店创作'
-              }}
-            </text>
+            <UiIcon :name="activeTab === 'story' ? 'entry-stories' : activeTab === 'business' ? 'entry-services' : 'entry-friends'" :size="26" />
+            <text>{{ activeTab === 'feed' ? '暂无门店动态' : activeTab === 'story' ? '暂无门店创作' : '暂无已发布内容' }}</text>
           </view>
           <text v-if="pagingError" class="error">{{ pagingError }}</text>
           <button v-if="hasMore" class="text-button storefront-more" :disabled="paging" :loading="paging" @tap="more">

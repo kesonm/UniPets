@@ -8,7 +8,7 @@ import { createApp } from '../src/app.js'
 import { db, rows } from '../src/db.js'
 import { config } from '../src/config.js'
 
-test('account applications, review and public homes are independent for all eight qualifications', async () => {
+test('one account owns one store with eight independently reviewed qualifications and optional personal publishing', async () => {
   const server = createApp().listen(0,'127.0.0.1')
   await once(server,'listening')
   const addr = server.address()
@@ -38,7 +38,32 @@ test('account applications, review and public homes are independent for all eigh
     const apply = (type:QualificationType,data:object) => request(hub+'/'+type+'/applications',owner.cookie,'POST',data)
     assert.equal((await request(hub+'/rescue/applications','','POST',form)).status,401)
     assert.equal((await apply('rescue',{...form,applicantUserId:admin.id})).status,400)
-    assert.equal((await apply('petHospital',form)).status,400)
+    const sitePath = '/h5/catalog/stores/mine'
+    assert.equal((await apply('rescue',form)).status,403)
+    const profile = {name:form.name,phone:form.phone,...venue}
+    const openings = await Promise.all([1,2].map(()=>request(sitePath,owner.cookie,'POST',profile)))
+    assert.deepEqual(openings.map(r=>r.status).sort(),[200,201],JSON.stringify(openings.map(r=>r.data)))
+    const storeId = openings[0].data.id
+    assert.equal(openings[1].data.id,storeId)
+    stores.push(storeId)
+    const publicId=(await request(sitePath,owner.cookie)).data.stores[0].publicId
+    assert.match(publicId,/^MD[0-9]{8,}$/)
+    assert.equal((await request('/h5/catalog/stores/number/'+publicId)).data.store.id,storeId)
+    const service={storeId,category:'grooming',title:'测试洗护',description:'测试门店服务',priceCents:1000,images:[photo]}
+    const job={title:'测试岗位',category:'grooming',employmentType:'part-time',salary:'面议',description:'测试内容'}
+    assert.equal((await request('/h5/catalog/service-posts',owner.cookie,'POST',service)).status,403)
+    assert.equal((await request('/h5/jobs/mine/'+storeId,owner.cookie,'POST',job)).status,403)
+    for (const signature of [null,storeId]) {
+      const body={title:'基础发布',storeId:signature}
+      const post=await request('/h5/posts',owner.cookie,'POST',body)
+      assert.equal(post.status,201,JSON.stringify(post.data)); assert.equal(post.data.post.storeId,signature)
+      const story=await request('/h5/stories',owner.cookie,'POST',{...body,scenes:['日常记录'],publish:true})
+      assert.equal(story.status,201,JSON.stringify(story.data))
+      assert.equal((await request('/h5/stories/'+story.data.id)).data.story.storeId,signature)
+    }
+    assert.equal((await request('/h5/posts',admin.cookie,'POST',{title:'测试',storeId})).status,404)
+    assert.equal((await request('/h5/posts',admin.cookie,'POST',{title:'无门店个人动态'})).status,201)
+    assert.equal((await apply('rescue',{...form,storeId:randomUUID()})).status,403)
     const pair=await Promise.all([apply('rescue',form),apply('rescue',form)])
     assert.deepEqual(pair.map(r=>r.status).sort(),[201,409])
     ids.set('rescue',pair.find(r=>r.status===201)!.data.id)
@@ -46,26 +71,26 @@ test('account applications, review and public homes are independent for all eigh
       const r=await apply(type,['petStore','serviceAgency','petHospital','petClinic'].includes(type)?{...form,...venue}:form)
       assert.equal(r.status,201,type+': '+r.data.error);ids.set(type,r.data.id)
     }
-    assert.equal((await request('/h5/catalog/stores/mine',owner.cookie)).data.stores.length,0)
+    assert.equal((await request('/h5/catalog/stores/mine',owner.cookie)).data.stores.length,1)
     const work = (await request(root+'/workspace',owner.cookie)).data.items
-    assert.equal(new Set(work.map((a:{institutionId:string})=>a.institutionId)).size,8)
+    assert.equal(new Set(work.map((a:{institutionId:string})=>a.institutionId)).size,1)
     const submitted = (await request(review+'?status=pending',admin.cookie)).data.items.filter((a:{id:string})=>[...ids.values()].includes(a.id))
     assert.equal(submitted.length,8)
     for (const row of submitted) {
+      assert.equal(row.storeId,storeId); assert.equal(row.storePublicId,publicId)
       assert.equal(row.applicant,owner.name)
       assert.equal(row.applicantPublicId,owner.publicId)
     }
     for (const [type,id] of ids) {
       assert.equal((await request(hub+'/'+id)).status,404)
-      assert.equal((await request(hub+'/'+id+'/profile',owner.cookie,'PUT',{name:'提前编辑'})).status,403)
       assert.equal((await request(review+id,owner.cookie,'PATCH',{status:'approved'})).status,403)
       const responses=await Promise.all([1,2].map(()=>request(review+id,admin.cookie,'PATCH',{status:'approved'})))
       assert.deepEqual(responses.map(r=>r.status).sort(),[200,409],type)
       const pub=(await request(hub+'/'+id)).data.profile
       assert.equal(pub.type,type); assert.equal(pub.name,form.name)
       for (const field of ['notes','proofs','reference','applicant','ownerId']) assert.equal(pub[field],undefined)
-      if (['petStore','serviceAgency'].includes(type)) {assert.ok(pub.storeId);stores.push(pub.storeId)}
-      else assert.equal(pub.storeId,null)
+      assert.equal(pub.storeId,storeId)
+      assert.equal((await request('/h5/catalog/stores/resolve/qualification/'+id)).data.storeId,storeId)
       const details={publicDetails:'单独展示'+type}
       assert.equal((await request(hub+'/'+id+'/details',admin.cookie,'PUT',details)).status,403)
       assert.equal((await request(hub+'/'+id+'/details',owner.cookie,'PUT',details)).status,200)
@@ -81,63 +106,33 @@ test('account applications, review and public homes are independent for all eigh
       const list=(await request('/h5/catalog?qualificationId='+id)).data.listings
       assert.deepEqual(list.map((r:{id:string})=>r.id),[posted.data.id])
       assert.equal(list[0].qualificationId,id)
-      const profileUrl=hub+'/'+id, update=profileUrl+'/profile'
-      const place={address:'新址 '+type,location:{latitude:28.68531,longitude:115.85321},cityCode:'360100'}
-      const name='机构主页 '+type
-      assert.equal((await request(update,'','PUT',{name})).status,401)
-      assert.equal((await request(update,admin.cookie,'PUT',{name})).status,403)
-      assert.equal((await request(update,owner.cookie,'PUT',{name,applicantUserId:admin.id})).status,400)
-      assert.equal((await request(update,owner.cookie,'PUT',{name,logoImage:'invalid'})).status,400)
-      assert.equal((await request(profileUrl)).data.profile.name,form.name)
-      const saved = await Promise.all([{name,place},{logoImage:photo}].map(body=>request(update,owner.cookie,'PUT',body)))
-      assert.deepEqual(saved.map(r=>r.status),[200,200],type+JSON.stringify(saved.map(r=>r.data)))
-      const current=(await request(profileUrl)).data.profile
-      assert.equal(current.name,name); assert.equal(current.address,place.address); assert.equal(current.cityCode,place.cityCode)
-      assert.ok(Math.abs(current.location.latitude-place.location.latitude)<0.000001)
-      assert.ok(Math.abs(current.location.longitude-place.location.longitude)<0.000001)
-      assert.ok(current.logoVersion)
-      for (const key of ['applicant','applicantPublicId','applicantUserId','registeredName']) assert.equal(current[key],undefined)
-      const logo=await fetch(origin+profileUrl+'/logo?v='+current.logoVersion)
-      assert.equal(logo.status,200);assert.equal(logo.headers.get('content-type'),'image/webp')
-      assert.equal((await sharp(Buffer.from(await logo.arrayBuffer())).metadata()).format,'webp')
-      const listing=(await request('/h5/catalog/'+posted.data.id)).data.listing
-      assert.equal(listing.provider,name)
-      if (current.storeId) {
-        const [site]=await rows('SELECT name,address,logo_version AS logoVersion FROM h5_stores WHERE id=?',[current.storeId])
-        assert.deepEqual([site.name,site.address,site.logoVersion],[name,place.address,current.logoVersion])
-      }
     }
-    const reviewed = (await request(review+'?status=approved',admin.cookie)).data.items
-    for (const [type,id] of ids) {
-      const audit=reviewed.find((r:{id:string})=>r.id===id)
-      assert.equal(audit.applicantPublicId,owner.publicId);assert.equal(audit.name,form.name)
-      assert.equal(audit.subjectName,'机构主页 '+type);assert.equal(audit.currentAddress,'新址 '+type)
-      assert.equal(audit.siteAddress,['petStore','serviceAgency','petHospital','petClinic'].includes(type)?venue.address:null)
+    const home='/h5/catalog/storefront/'+storeId
+    assert.deepEqual(new Set((await request(home)).data.store.qualifications),new Set(qualificationIds))
+    const rename = {...profile,name:'新门店名称',logoImage:photo}
+    assert.equal((await request(sitePath+'/'+storeId,admin.cookie,'PUT',rename)).status,404)
+    assert.equal((await request(sitePath+'/'+storeId,owner.cookie,'PUT',rename)).status,200)
+    assert.equal((await request(home)).data.store.publicId,publicId)
+    for (const id of ids.values()) {
+      const record=(await request(hub+'/'+id)).data.profile
+      assert.equal(record.name,rename.name); assert.ok(record.logoVersion)
+      assert.equal((await fetch(origin+hub+'/'+id+'/logo')).status,200)
     }
-    assert.equal(new Set(stores).size,2)
-    const retail=(await request(hub+'/retail/mine',owner.cookie)).data.store
-    const retailGrant=ids.get('petStore')!, agency=ids.get('serviceAgency')!, rescue=ids.get('rescue')!
-    assert.equal(retail.id,(await request(hub+'/'+retailGrant)).data.profile.storeId)
-    const serviceStore=(await request(hub+'/'+agency)).data.profile.storeId
-    const nearby={category:'grooming',title:'独立服务',description:'洗护测试',priceCents:1000,images:[photo]}
-    assert.equal((await request('/h5/catalog/service-posts',owner.cookie,'POST',{...nearby,storeId:retail.id})).status,403)
-    const service=await request('/h5/catalog/service-posts',owner.cookie,'POST',{...nearby,storeId:serviceStore})
-    assert.equal(service.status,201,service.data.error);items.push(service.data.id)
-    assert.equal((await request('/h5/catalog/service-posts/'+service.data.id)).data.post.qualificationId,agency)
-    const jobs={title:'测试岗位',category:'grooming',employmentType:'part-time',salary:'面议',description:'测试内容'}
-    assert.notEqual((await request('/h5/jobs/mine/'+serviceStore,owner.cookie,'POST',jobs)).status,201)
-    await db.execute('UPDATE h5_stores SET enabled=FALSE WHERE id=?',[retail.id])
-    assert.equal((await request(hub+'/'+retailGrant)).status,404)
-    assert.equal((await request(hub+'/'+agency)).status,200)
-    assert.equal((await request(hub+'/'+rescue)).status,200)
-    assert.equal((await request(root+'/applications/'+rescue+'/withdraw',owner.cookie,'POST',{})).status,200)
-    assert.equal((await request(hub+'/'+rescue)).status,404)
-    assert.equal((await request(hub+'/'+rescue+'/profile',owner.cookie,'PUT',{name:'撤回后编辑'})).status,403)
-    assert.equal((await fetch(origin+hub+'/'+rescue+'/logo')).status,404)
-    const again=await apply('rescue',form)
+    const created=await request('/h5/catalog/service-posts',owner.cookie,'POST',service)
+    assert.equal(created.status,201); items.push(created.data.id)
+    const agency=ids.get('serviceAgency')!
+    assert.equal((await request(root+'/applications/'+agency+'/withdraw',owner.cookie,'POST',{})).status,200)
+    assert.equal((await request('/h5/catalog/service-posts',owner.cookie,'POST',service)).status,403)
+    assert.equal((await request(home)).data.store.qualifications.length,7)
+    assert.equal((await request('/h5/jobs/mine/'+storeId,owner.cookie,'POST',job)).status,201)
+    const again=await apply('serviceAgency',form)
     assert.equal(again.status,201)
     assert.equal((await request(review+again.data.id,admin.cookie,'PATCH',{status:'rejected',reason:'请补充材料'})).status,200)
-    assert.equal((await apply('rescue',form)).status,201)
+    assert.equal((await apply('serviceAgency',form)).status,201)
+    await db.execute('UPDATE h5_stores SET enabled=FALSE WHERE id=?',[storeId])
+    assert.equal((await request(home)).status,404)
+    assert.equal((await request(hub+'/'+ids.get('rescue'))).status,404)
+    assert.equal((await request('/h5/posts',owner.cookie,'POST',{title:'个人仍可发布'})).status,201)
   } finally {
     server.close();server.closeAllConnections()
     for(const id of items) await db.execute('DELETE FROM h5_catalog_items WHERE id=?',[id])
@@ -147,5 +142,6 @@ test('account applications, review and public homes are independent for all eigh
     }
     for(const id of new Set(stores)) await db.execute('DELETE FROM h5_stores WHERE id=?',[id])
     for(const id of users) await db.execute('DELETE FROM users WHERE id=?',[id])
+    await db.end()
   }
 })

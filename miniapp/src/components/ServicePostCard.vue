@@ -88,8 +88,8 @@ function openStore() {
       <text v-else class="sub">{{ post.provider }}</text>
     </view>
     <text class="heading service-title">{{ post.title }}</text>
-    <button v-if="post.qualificationId" class="text-button" @tap="go('qualification', { id: post.qualificationId })">服务机构主页 ›</button>
-    <button v-else-if="post.institutionId && !post.storeId" class="text-button" @tap="go('institution', { id: post.institutionId })">查看认证机构主页 ›</button>
+    <button v-if="!post.storeId && post.qualificationId" class="text-button" @tap="go('qualification', { id: post.qualificationId })">查看门店主页 ›</button>
+    <button v-else-if="post.institutionId && !post.storeId" class="text-button" @tap="go('institution', { id: post.institutionId })">查看门店主页 ›</button>
     <view v-if="images.length" class="service-gallery" :class="{ single: images.length === 1 }">
       <image v-for="(url, index) in images" :key="url" :src="url" mode="aspectFill" :aria-label="'查看第 ' + (index + 1) + ' 张服务配图'" @tap="preview(url)" />
     </view>

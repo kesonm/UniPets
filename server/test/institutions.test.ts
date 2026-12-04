@@ -101,7 +101,7 @@ test(
         const response = await request(root + '/applications', owner.cookie, { ...form, type, storeId: null })
         assert.equal(response.status, 400, type)
       }
-      assert.equal((await request(root + '/applications', admin.cookie, { ...form, storeId: undefined })).status, 400)
+      assert.equal((await request(root + '/applications', admin.cookie, { ...form, storeId: undefined })).status, 403)
       assert.equal((await request(root + '/workspace', owner.cookie)).data.items.length, 0)
       const submissions = await Promise.all([
         request(root + '/applications', owner.cookie, form),
@@ -331,17 +331,9 @@ test(
         '洗护与上门预约'
       )
       assert.equal((await request(orgPage)).data.institution.homeStoreId, site)
-      const otherSite = await makeStore(owner.id)
-      await db.execute(
-        'UPDATE h5_stores SET name=(SELECT t.name FROM (SELECT name FROM h5_stores WHERE id=?) t) WHERE id=?',
-        [site, otherSite]
-      )
-      const another = await request(root + '/applications', owner.cookie, {
-        ...form,
-        storeId: otherSite,
-        type: 'petStore',
-      })
-      assert.equal(another.status, 409)
+      await assert.rejects(makeStore(owner.id), {code:'ER_DUP_ENTRY'})
+      const another = await request(root + '/applications', owner.cookie, {...form,storeId:foreign,type:'petStore'})
+      assert.equal(another.status,403)
       const foreignApplication = await request(root + '/applications', other.cookie, {...form,storeId:foreign,type:'petStore'})
       assert.equal(foreignApplication.status,201)
       const anotherOrg = (await request(root + '/workspace', other.cookie)).data.items.find(

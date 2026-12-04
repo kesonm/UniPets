@@ -18,7 +18,7 @@ async function readProfile(raw: unknown, owner?: string) {
   const store = kind === 'store'
   const [subject] = await rows(
     store
-      ? `SELECT s.name,s.phone,s.address,org.bio,org.avatar_version AS avatarVersion FROM h5_stores s
+      ? `SELECT s.name,s.phone,s.address,org.bio,s.logo_version AS avatarVersion FROM h5_stores s
        LEFT JOIN h5_institutions org ON org.site_key=s.id AND org.owner_user_id=s.owner_user_id
        WHERE s.id=? AND s.enabled=TRUE AND (? IS NULL OR s.owner_user_id=?)`
       : `SELECT COALESCE(org.display_name,org.name) AS name,org.contact_phone AS phone,NULL AS address,org.bio,org.avatar_version AS avatarVersion FROM h5_institutions org
@@ -44,7 +44,7 @@ publisherProfiles.get('/:kind/:id/avatar', async (req, res) => {
   await readProfile(req.params)
   const [row] = await rows(
     kind === 'store'
-      ? 'SELECT org.avatar FROM h5_institutions org JOIN h5_stores s ON s.id=org.site_key AND s.owner_user_id=org.owner_user_id WHERE s.id=? AND s.enabled=TRUE'
+      ? 'SELECT logo_image AS avatar FROM h5_stores WHERE id=? AND enabled=TRUE'
       : 'SELECT avatar FROM h5_institutions WHERE id=?',
     [id]
   )
@@ -72,7 +72,9 @@ publisherProfiles.put('/:kind/:id', requireAuth, async (req, res) => {
       WHERE id=?`,
       [data.bio, site ? null : (data.name ?? null), site ? null : (data.phone ?? null), org]
     )
-    if (avatar)
+    if (avatar && site) {
+      await conn.execute('UPDATE h5_stores SET logo_image=?,logo_version=? WHERE id=?',[avatar,randomUUID().replace(/-/g,'').slice(0,16),id])
+    } else if (avatar)
       await conn.execute('UPDATE h5_institutions SET avatar=?,avatar_version=? WHERE id=?', [
         avatar,
         randomUUID(),

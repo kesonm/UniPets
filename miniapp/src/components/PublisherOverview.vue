@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { institutionTypes, qualifications } from '../../../shared/institutions.mjs'
 import { api, message } from '../lib/client'
-import { profilePath, profileAvatar, type PublisherProfile } from '../lib/institutions'
+import { profilePath, type PublisherProfile } from '../lib/institutions'
 import type { Listing } from '../../../src/h5/business'
 import DirectoryListing from './DirectoryListing.vue'
 const props = defineProps<{ kind: 'store' | 'org'; id: string }>()
@@ -14,6 +14,7 @@ const section = ref(''),
   more = ref(false),
   loading = ref(false),
   listingsError = ref('')
+const selected = computed(() => profile.value?.qualifications.filter(item => item.id === section.value) || [])
 let page = 0,
   revision = 0
 function resetSection(id = '') {
@@ -71,24 +72,16 @@ watch(
 </script>
 <template>
   <view
-    v-if="profile && (profile.bio || profile.avatarVersion || profile.qualifications.length)"
+    v-if="profile && (profile.bio || profile.qualifications.length)"
     class="card public-info"
   >
-    <view v-if="profile.bio || profile.avatarVersion" class="profile-intro">
-      <image
-        v-if="profile.avatarVersion"
-        :src="profileAvatar(kind, id, profile.avatarVersion)"
-        mode="aspectFill"
-      />
+    <view v-if="profile.bio" class="profile-intro">
       <text v-if="profile.bio">{{ profile.bio }}</text>
     </view>
-    <view v-for="q in profile.qualifications" :key="q.id" class="qualification-section">
-      <button class="section-toggle" :aria-expanded="section === q.id" @tap="toggle(q.id)">
-        <text class="type-label">{{ institutionTypes[q.type] }}</text>
-        <text class="sub"
-          >{{ section === q.id ? '收起' : '查看业务' }} {{ section === q.id ? '⌃' : '›' }}</text
-        >
-      </button>
+    <view class="qualification-badges">
+      <button v-for="q in profile.qualifications" :key="q.id" class="type-label" :aria-expanded="section === q.id" @tap="toggle(q.id)">{{ institutionTypes[q.type] }}</button>
+    </view>
+    <view v-for="q in selected" :key="q.id" class="qualification-section">
       <template v-if="q.publicDetails"
         ><text class="sub">{{ qualifications[q.type].section }}</text
         ><text>{{ q.publicDetails }}</text></template
@@ -122,7 +115,9 @@ watch(
   height: 48px;
   border-radius: 12px;
 }
+.qualification-badges { display:flex; flex-wrap:wrap; gap:6px; }
 .type-label {
+  margin:0; color:var(--accent-ink); border:0; line-height:1.6;
   justify-self: start;
   background: var(--accent-soft);
   border-radius: 6px;

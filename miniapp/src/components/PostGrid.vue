@@ -95,8 +95,8 @@ function when(value: string) {
           <text class="post-title">{{ entry.post.title }}</text>
         </button>
         <view class="post-footer">
-          <button v-if="entry.kind==='job' && entry.post.qualificationId" class="text-button post-author" @tap="go('qualification',{id:entry.post.qualificationId})">{{ entry.tile.name }} ›</button>
-          <StoreLink v-else-if="entry.post.storeId" :store-id="entry.post.storeId" :name="entry.tile.name" />
+          <StoreLink v-if="entry.post.storeId" :store-id="entry.post.storeId" :name="entry.tile.name" />
+          <button v-else-if="entry.kind==='job' && entry.post.qualificationId" class="text-button post-author" @tap="go('qualification',{id:entry.post.qualificationId})">{{ entry.tile.name }} ›</button>
           <button v-else-if="'institutionId' in entry.post && entry.post.institutionId" class="text-button post-author" @tap="go('institution',{id:entry.post.institutionId})">{{ entry.tile.name }} ›</button>
           <view v-else-if="entry.tile.name" class="post-author">
             <UiIcon :name="entry.kind==='story' ? 'post-author' : 'location'" :size="11" />
@@ -120,7 +120,7 @@ function when(value: string) {
         <view class="post-footer">
           <view class="post-author">
             <UiIcon name="post-author" :size="11" />
-            <text>{{ entry.post.petName }}<text v-if="!entry.post.exampleImage" class="post-date">{{ when(entry.post.createdAt) }}</text></text>
+            <text>{{ entry.post.storeName || entry.post.author || entry.post.petName }}<text v-if="!entry.post.exampleImage" class="post-date">{{ when(entry.post.createdAt) }}</text></text>
           </view>
           <button
             v-if="reactions && !entry.post.exampleImage"
@@ -136,7 +136,7 @@ function when(value: string) {
         <view v-if="entry.post.storeId" class="post-store">
           <StoreLink :store-id="entry.post.storeId" :name="entry.post.storeName" />
         </view>
-        <text v-if="showPetType" class="post-type">{{ postPetTypeLabels[entry.post.petType || entry.post.species] }}{{ showBreed && entry.post.breed ? ' · ' + entry.post.breed : '' }}</text>
+        <text v-if="showPetType && (entry.post.petType || entry.post.species)" class="post-type">{{ postPetTypeLabels[entry.post.petType || entry.post.species] }}{{ showBreed && entry.post.breed ? ' · ' + entry.post.breed : '' }}</text>
         <view v-if="showArea && entry.post.area" class="post-area">
           <UiIcon name="post-location" :size="11" />
           <text>{{ areaLabel(entry.post.area, entry.post.district) }}</text>

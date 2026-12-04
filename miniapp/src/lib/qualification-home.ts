@@ -1,4 +1,4 @@
-import { activityPublisherTypes, institutionContent, institutionPermissions, type ContentType, type InstitutionApplication, type QualificationType } from '../../../shared/institutions.mjs'
+import { qualificationIds, activityPublisherTypes, institutionContent, institutionPermissions, type ContentType, type InstitutionApplication, type QualificationType } from '../../../shared/institutions.mjs'
 import { go, user } from './client'
 import type { EducationStage } from './education'
 import pages from '../pages.json'
@@ -129,4 +129,21 @@ export const qualificationSections: Record<QualificationType, HomeSection[]> = {
     hiring,
     offlineActivitySection(),
   ],
+}
+
+export function storePublicationOptions(records: InstitutionApplication[]) {
+  const options = new Map<string,{key:string;action:PublicationAction;grant:InstitutionApplication;label:string}>()
+  for (const type of qualificationIds) {
+    const grant = records.find(g => g.type === type && g.status === 'approved' && g.available)
+    if (!grant) continue
+    for (const section of qualificationSections[type]) {
+      for (const action of section.actions) {
+        if (['post','story','video'].includes(action) || !canPublish(grant,action)) continue
+        const key = action === 'eduTask' ? action + type : action
+        const label = action === 'eduTask' ? (type==='petSchool' ? '宠物学习任务' : '主人学习任务') : publicationLabel(action)
+        if (!options.has(key)) options.set(key,{key,action,grant,label})
+      }
+    }
+  }
+  return [...options.values()]
 }

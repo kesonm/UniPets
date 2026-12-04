@@ -1,3 +1,4 @@
+import type { QualificationType } from '../../shared/institutions.mjs'
 import type { Pet } from '../lib/types'
 import type { BusinessModule, StorySummary } from './business'
 import type { StoreJob } from '../../shared/h5-jobs.mjs'
@@ -57,6 +58,7 @@ export interface ServicePost {
 }
 
 export interface BoundStore {
+  publicId?: string
   id: string
   name: string
   address: string
@@ -68,7 +70,7 @@ export interface BoundStore {
   logoVersion?: string | null
 }
 
-export type StoreContentKind = 'product'|'service'|'job'|'post'|'story'|'catalog'
+export type StoreContentKind = 'product'|'service'|'job'|'post'|'story'|'catalog'|'activity'|'education'
 export type StoreDraftKind = 'product'|'service'|'job'|'post'|'story'
 export type StoreDraftCounts = Record<StoreDraftKind | 'all', number>
 export interface StoreDraftSummary {
@@ -103,6 +105,8 @@ export interface StoreProductCategoryGroup {
   hasUncategorized: boolean
 }
 export interface PublicStore {
+  publicId?: string
+  qualifications?: QualificationType[]
   id: string
   name: string
   address: string

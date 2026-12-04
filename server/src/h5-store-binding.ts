@@ -1,11 +1,12 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import sharp from 'sharp'
 import { z } from 'zod'
 import { servicePhone } from '../../shared/h5-discovery.mjs'
 import { requireAuth } from './auth.js'
-import { db, rows } from './db.js'
+import { storePublicId } from './store-identity.js'
+import { db, rows, transaction } from './db.js'
 import { coordinatesInput, districtForPoint, serviceCityInput } from './districts.js'
 import { HttpError } from './errors.js'
 import { mapPointToWgs84, wgs84ToMapPoint } from './map-coordinates.js'
@@ -80,20 +81,41 @@ h5StoreBindingRouter.get(route + '/:id/logo', async (req,res) => {
 })
 
 h5StoreBindingRouter.get(route + '/mine', requireAuth, async (req,res) => {
-  const stores = await rows<StoreContact & {id:string;name:string;address:string;enabled:number;latitude:number|null;longitude:number|null;logoVersion:string|null}>(`SELECT
-    id,name,address,phone,enabled,area,city_code AS cityCode,district_code AS districtCode,
+  const stores = await rows<StoreContact & {id:string;publicId:string;name:string;address:string;enabled:number;latitude:number|null;longitude:number|null;logoVersion:string|null}>(`SELECT
+    id,${storePublicId('public_number')} AS publicId,name,address,phone,enabled,area,city_code AS cityCode,district_code AS districtCode,
     logo_version AS logoVersion,
     CAST(latitude AS DOUBLE) AS latitude, CAST(longitude AS DOUBLE) AS longitude
     FROM h5_stores WHERE owner_user_id=? ORDER BY created_at DESC,id`, [req.user.id])
-  res.json({stores:stores.map(({id,name,address,phone,enabled,latitude,longitude,logoVersion,...region}) => ({
-    id,name,address,phone,enabled:Boolean(enabled),ready:hasStoreContact({...region,phone}),cityCode:region.cityCode,
+  res.json({stores:stores.map(({id,publicId,name,address,phone,enabled,latitude,longitude,logoVersion,...region}) => ({
+    id,publicId,name,address,phone,enabled:Boolean(enabled),ready:hasStoreContact({...region,phone}),cityCode:region.cityCode,
     location:latitude === null || longitude === null ? null : wgs84ToMapPoint({latitude,longitude}),
     logoVersion,
   }))})
 })
 
+h5StoreBindingRouter.post(route + '/mine', requireAuth, async (req,res) => {
+  const profile = profileInput.parse(req.body)
+  const fields = storeProfile(profile)
+  const logo = profile.logoImage ? await resizeStoreLogo(profile.logoImage) : null
+  try {
+    const result = await transaction(async conn => {
+      await conn.execute('SELECT id FROM users WHERE id=? FOR UPDATE',[req.user.id])
+      const [[existing]] = await conn.execute<RowDataPacket[]>('SELECT id FROM h5_stores WHERE owner_user_id=? FOR UPDATE',[req.user.id])
+      if (existing) return {id: String(existing.id), created:false}
+      const id = randomUUID()
+      await conn.execute(`INSERT INTO h5_stores(id,owner_user_id,name,address,phone,district_code,city_code,latitude,longitude,registration_key,logo_version,logo_image)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,[id,req.user.id,...fields,logo?.version ?? null,logo?.image ?? null])
+      return {id,created:true}
+    })
+    res.status(result.created ? 201 : 200).json(result)
+  } catch (error) {
+    if (isDuplicate(error)) throw new HttpError(409,'同名同地址的门店已登记，请核对门店资料')
+    throw error
+  }
+})
+
 h5StoreBindingRouter.post([route + '/bind', route + '/binding-code/check'], requireAuth, (_req,res) => {
-  res.status(410).json({error:'请从「我的」选择机构类型，提交资质审核'})
+  res.status(410).json({error:'请从「我的」申请门店'})
 })
 
 h5StoreBindingRouter.post(route + '/location', requireAuth, (req,res) => {
@@ -109,10 +131,10 @@ h5StoreBindingRouter.put(route + '/mine/:id', requireAuth, async (req,res) => {
   try {
     const [result] = logo
       ? await db.execute<ResultSetHeader>(`UPDATE h5_stores
-          SET name=?,address=?,phone=?,district_code=?,city_code=?,latitude=?,longitude=?,registration_key=IF(EXISTS (SELECT 1 FROM h5_institutions org WHERE org.site_key=h5_stores.id AND org.account_type='serviceAgency'),NULL,?),logo_version=?,logo_image=?
+          SET name=?,address=?,phone=?,district_code=?,city_code=?,latitude=?,longitude=?,registration_key=?,logo_version=?,logo_image=?
           WHERE id=? AND owner_user_id=?`,[...fields,logo.version,logo.image,id,req.user.id])
       : await db.execute<ResultSetHeader>(`UPDATE h5_stores
-          SET name=?,address=?,phone=?,district_code=?,city_code=?,latitude=?,longitude=?,registration_key=IF(EXISTS (SELECT 1 FROM h5_institutions org WHERE org.site_key=h5_stores.id AND org.account_type='serviceAgency'),NULL,?)
+          SET name=?,address=?,phone=?,district_code=?,city_code=?,latitude=?,longitude=?,registration_key=?
           WHERE id=? AND owner_user_id=?`,[...fields,id,req.user.id])
     if (!result.affectedRows) throw new HttpError(404,'门店不存在')
   } catch (error) {
@@ -120,4 +142,23 @@ h5StoreBindingRouter.put(route + '/mine/:id', requireAuth, async (req,res) => {
     throw error
   }
   res.json({ok:true})
+})
+
+h5StoreBindingRouter.get(route + '/resolve/:kind/:id', async (req,res) => {
+  const {kind,id} = z.object({kind:z.enum(['org','qualification']),id:z.string().uuid()}).parse(req.params)
+  const current = kind === 'qualification'
+    ? 'SELECT store_id FROM h5_institution_applications WHERE id=?'
+    : 'SELECT site_key AS store_id FROM h5_institutions WHERE id=?'
+  const [store] = await rows(`SELECT s.id FROM h5_stores s JOIN
+    (SELECT store_id FROM h5_store_aliases WHERE kind=? AND old_id=? UNION ${current}) links ON links.store_id=s.id
+    WHERE s.enabled=TRUE AND s.owner_user_id IS NOT NULL LIMIT 1`,[kind,id,id])
+  if (!store) throw new HttpError(404,'门店不存在或已停用')
+  res.json({storeId:store.id})
+})
+
+h5StoreBindingRouter.get(route + '/number/:number', async (req,res) => {
+  const number = z.string().regex(/^MD[0-9]{8,18}$/i).parse(req.params.number)
+  const [store] = await rows('SELECT id,name FROM h5_stores WHERE public_number=? AND enabled=TRUE AND owner_user_id IS NOT NULL',[number.slice(2)])
+  if (!store) throw new HttpError(404,'未找到这个门店号')
+  res.json({store})
 })

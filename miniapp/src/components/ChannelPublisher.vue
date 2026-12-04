@@ -1,67 +1,52 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { institutionTypes, type InstitutionApplication } from '../../../shared/institutions.mjs'
+import type { InstitutionApplication } from '../../../shared/institutions.mjs'
 import { user } from '../lib/client'
 import type { EducationStage } from '../lib/education'
-import { publicationChannels, type ChannelPostType, type PublicationChannel } from '../lib/publication-channels'
+import { publicationChannels, type PublicationChannel } from '../lib/publication-channels'
 import { canPublish, openPublicationForm, publicationLabel } from '../lib/qualification-home'
 import UiIcon from './UiIcon.vue'
 
 const props = defineProps<{ channel: PublicationChannel; publishers: InstitutionApplication[]; stage?: EducationStage }>()
 const config = computed(() => publicationChannels[props.channel])
-const choices = computed(() => config.value.types.map(option => ({
-  ...option,
-  publishers: props.publishers.filter(grant => canPublish(grant, option.id)),
-})).filter(option => option.publishers.length))
-
-const step = ref<'types' | ChannelPostType>()
-const selected = computed(() => choices.value.find(option => option.id === step.value))
-const heading = computed(() => selected.value ? '选择发布机构' : '选择帖子类型')
-const rows = computed(() => selected.value
-  ? selected.value.publishers.map(grant => ({ id: grant.id, label: grant.subjectName || grant.name, detail: institutionTypes[grant.type] }))
-  : choices.value.map(option => ({ id: option.id, label: publicationLabel(option.id), detail: option.description })))
-
-function close() {
-  step.value = undefined
-}
-watch([() => props.publishers, () => props.channel, () => user.value?.id], close, { flush: 'sync' })
-
-function choose(id: string) {
-  if (!step.value || !user.value) return
-  const pickingType = step.value === 'types'
-  const option = pickingType ? choices.value.find(item => item.id === id) : selected.value
-  if (!option) return
-  if (pickingType && option.publishers.length > 1) {
-    step.value = option.id
-    return
-  }
-  const grant = pickingType ? option.publishers[0] : option.publishers.find(item => item.id === id)
-  if (!grant) return
+const choices = computed(() => config.value.types.flatMap(option => {
+  const matches = props.publishers.filter(grant => canPublish(grant,option.id))
+  const grants = option.id==='eduTask' ? matches : matches.slice(0,1)
+  return grants.map(grant => ({
+    id:option.id, key:option.id==='eduTask' ? option.id+'-'+grant.type : option.id, grant,
+    label:option.id==='eduTask' ? (grant.type==='petSchool'?'宠物学习任务':'主人学习任务') : publicationLabel(option.id),
+    detail:option.description,
+  }))
+}))
+const choosing = ref(false)
+function close() { choosing.value=false }
+watch([() => props.publishers, () => props.channel, () => user.value?.id], close, {flush:'sync'})
+function choose(key:string) {
+  const option=choices.value.find(item=>item.key===key)
+  if (!option || !user.value) return
   close()
-  openPublicationForm(grant, option.id, props.stage)
+  openPublicationForm(option.grant,option.id,props.stage)
 }
 </script>
 
 <template>
   <view v-if="choices.length" class="publish-space" :class="'theme-' + channel">
-    <button :id="channel + '-publish'" class="publish-button" hover-class="publish-pressed" @tap="step = 'types'">
+    <button :id="channel + '-publish'" class="publish-button" hover-class="publish-pressed" @tap="choices.length===1 ? choose(choices[0].key) : choosing=true">
       <text class="publish-plus" aria-hidden="true">+</text><text>{{ config.button }}</text>
     </button>
-    <view v-if="step" class="modal-scrim choice-scrim">
+    <view v-if="choosing" class="modal-scrim choice-scrim">
       <view class="choice-backdrop" @tap="close" @touchmove.stop.prevent />
-      <view class="modal-panel choice-panel" role="dialog" :aria-label="heading">
+      <view class="modal-panel choice-panel" role="dialog" aria-label="选择帖子类型">
         <view class="choice-header">
           <view>
-            <text class="choice-heading">{{ heading }}</text>
-            <button v-if="selected" :id="channel + '-change-type'" class="text-button change-type" @tap="step = 'types'">
-              {{ publicationLabel(selected.id) }} · 更换类型
-            </button>
+            <text class="choice-heading">选择帖子类型</text>
+
           </view>
           <button :id="channel + '-cancel'" class="text-button choice-cancel" @tap="close">取消</button>
         </view>
-        <scroll-view :key="step" scroll-y class="choice-list" :style="{ height: rows.length * 60 + 'px' }">
-          <button v-for="row in rows" :id="channel + '-option-' + row.id" :key="row.id"
-            class="choice-row" hover-class="choice-pressed" @tap="choose(row.id)">
+        <scroll-view scroll-y class="choice-list" :style="{ height: choices.length * 60 + 'px' }">
+          <button v-for="row in choices" :id="channel + '-option-' + row.key" :key="row.key"
+            class="choice-row" hover-class="choice-pressed" @tap="choose(row.key)">
             <view class="choice-copy">
               <text class="choice-label">{{ row.label }}</text>
               <text class="choice-detail">{{ row.detail }}</text>

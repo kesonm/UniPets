@@ -1,16 +1,15 @@
 import { randomUUID } from 'node:crypto'
-import { Router } from 'express'
+import { Router, type RequestHandler } from 'express'
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { z } from 'zod'
-import { isClinical, isQualification, qualifications } from '../../shared/institutions.mjs'
+import { isClinical, isQualification } from '../../shared/institutions.mjs'
 import { servicePhone } from '../../shared/h5-discovery.mjs'
 import { requireAuth } from './auth.js'
 import { db, transaction } from './db.js'
-import { coordinatesInput, districtForPoint, serviceCityInput } from './districts.js'
+import { coordinatesInput, serviceCityInput } from './districts.js'
 import { HttpError } from './errors.js'
-import { retailRegistrationKey } from './h5-store-binding.js'
+import { resolveSubject } from './publisher-subject.js'
 import { applicationFrom, approvedApplication } from './institution-access.js'
-import { mapPointToWgs84 } from './map-coordinates.js'
 import { postImagesInput, readPostImage } from './post-images.js'
 import { qualificationProfiles } from './qualification-profile.js'
 
@@ -19,8 +18,8 @@ const uuid = z.string().uuid()
 const applicationInput = z.object({
   name: z.string().trim().min(2, '请填写证照上的机构全称').max(120),
   phone: z.string().trim().max(40).refine(servicePhone, '请填写机构联系电话'),
-  reference: z.string().trim().max(120),
-  notes: z.string().trim().max(800),
+  reference: z.string().trim().max(120).default(''),
+  notes: z.string().trim().max(800).default(''),
   address: z.string().trim().max(160).default(''),
   location: coordinatesInput.optional(),
   cityCode: serviceCityInput.optional(),
@@ -31,98 +30,42 @@ export async function lockQualificationOwner(conn: PoolConnection, owner: string
   await conn.execute('SELECT id FROM users WHERE id=? FOR UPDATE', [owner])
 }
 
-async function ownedRetailSite(conn: Pick<PoolConnection, 'execute'>, userId: string) {
-  const [[site]] = await conn.execute<RowDataPacket[]>(`SELECT s.id,s.name,s.phone,s.address,s.enabled FROM h5_stores s
-    WHERE s.owner_user_id=? AND NOT EXISTS (SELECT 1 FROM h5_institutions org
-      WHERE org.site_key=s.id AND org.account_type='serviceAgency') ORDER BY s.created_at,s.id LIMIT 1`,[userId])
-  return site
-}
-
 accountQualifications.get('/retail/mine', requireAuth, async (req,res) => {
-  res.json({store: await ownedRetailSite(db,req.user.id) ?? null})
+  const [[store]] = await db.execute<RowDataPacket[]>('SELECT id,name,phone,address,enabled FROM h5_stores WHERE owner_user_id=?',[req.user.id])
+  res.json({store:store ?? null})
 })
 
-accountQualifications.post('/:type/applications', requireAuth, async (req, res) => {
-  const type = String(req.params.type)
+export const submitQualification: RequestHandler = async (req, res) => {
+  const type = String(req.params.type || req.body.type)
   if (!isQualification(type)) throw new HttpError(400, '请选择有效的资质类型')
-  const input = applicationInput.parse(req.body)
-  if (!input.proofs.length) throw new HttpError(400, '请上传机构证明材料')
-  if ((isClinical(type) || type === 'charity') && !input.reference) throw new HttpError(400, '请填写对应的证照编号')
-  const point = input.location && mapPointToWgs84(input.location)
-  const city = point && (districtForPoint(point.latitude, point.longitude)?.serviceCityCode || input.cityCode)
-  const images = await Promise.all(input.proofs.map(readPostImage))
-  const id = randomUUID(), owner = req.user.id
+  const input = applicationInput.extend({type:z.string().optional(),storeId:uuid.optional(),institutionId:uuid.optional()}).parse(req.body)
+  if (input.type && input.type !== type) throw new HttpError(400,'资质类型不一致')
+  if (!input.proofs.length) throw new HttpError(400,'请上传资质证明材料')
+  if ((isClinical(type) || type==='charity') && !input.reference) throw new HttpError(400,'请填写对应的证照编号')
+  const proofs = await Promise.all(input.proofs.map(readPostImage))
+  const owner = req.user.id, id = randomUUID()
   try {
     await transaction(async conn => {
-      await lockQualificationOwner(conn, owner)
+      await lockQualificationOwner(conn,owner)
+      const [[site]] = await conn.execute<RowDataPacket[]>('SELECT * FROM h5_stores WHERE owner_user_id=? AND enabled=TRUE FOR SHARE',[owner])
+      if (!site || (input.storeId && input.storeId!==site.id)) throw new HttpError(403,'请先开通自己的门店')
+      const org = await resolveSubject(conn,owner,site,site.name)
+      if (input.institutionId && input.institutionId!==org) throw new HttpError(403,'申请主体与门店不一致')
       const [[active]] = await conn.execute<RowDataPacket[]>(
-        `SELECT a.id ${applicationFrom} WHERE org.owner_user_id=? AND a.type=? AND a.status IN ('approved','pending') LIMIT 1 FOR UPDATE`,
-        [owner, type])
-      if (active) throw new HttpError(409, '这项资质已申请，请查看当前进度')
-      const [[previous]] = await conn.execute<RowDataPacket[]>('SELECT id,site_key FROM h5_institutions WHERE owner_user_id=? AND account_type=?', [owner,type])
-      let siteId: string | null = previous?.site_key ?? null
-      let orgId = previous?.id as string | undefined
-      if (type === 'petStore' && !siteId) {
-        const retail = await ownedRetailSite(conn,owner)
-        siteId = retail?.id ?? null
-      }
-      const [[site]] = await conn.execute<RowDataPacket[]>('SELECT * FROM h5_stores WHERE id=? AND owner_user_id=? AND enabled=TRUE FOR SHARE',[siteId,owner])
-      if (siteId && !site) throw new HttpError(409, '经营地点已变更或停用，请先核对资料')
-      const keepAddress = site && type === 'petStore'
-      if (!keepAddress && qualifications[type].site && (!input.address || !point)) throw new HttpError(400, '请填写并定位该机构的经营地址')
-      if (!keepAddress && (type === 'serviceAgency' || type === 'petStore') && !city) throw new HttpError(400, '请补选经营地点所在城市')
-      if (site && !orgId) {
-        const [[existing]] = await conn.execute<RowDataPacket[]>('SELECT id FROM h5_institutions WHERE owner_user_id=? AND site_key=?', [owner, siteId])
-        orgId = existing?.id
-      }
-      if (!orgId) {
-        orgId = randomUUID()
-        await conn.execute('INSERT INTO h5_institutions(id,owner_user_id,site_key,name,account_type) VALUES (?,?,?,?,?)',
-          [orgId, owner, siteId, input.name, type])
-      }
+        "SELECT id FROM h5_institution_applications WHERE store_id=? AND type=? AND status IN ('pending','approved') LIMIT 1 FOR UPDATE",[site.id,type])
+      if (active) throw new HttpError(409,'这项资质已申请，请查看当前进度')
       await conn.execute(`INSERT INTO h5_institution_applications
         (id,institution_id,applicant_user_id,type,registered_name,phone,reference_no,notes,store_id,site_address,site_latitude,site_longitude,site_city_code)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, [id,orgId,owner,type,input.name,input.phone,input.reference,input.notes,siteId,
-        keepAddress ? site.address : input.address || null, keepAddress ? site.latitude : point?.latitude ?? null,
-        keepAddress ? site.longitude : point?.longitude ?? null, keepAddress ? site.city_code : city ?? null])
-      for (const [i, image] of images.entries()) await conn.execute(
-        'INSERT INTO h5_institution_proofs(application_id,position,image) VALUES (?,?,?)',[id,i+1,image])
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,[id,org,owner,type,input.name,input.phone,input.reference,input.notes,site.id,site.address,site.latitude,site.longitude,site.city_code])
+      for (const [i,proof] of proofs.entries()) await conn.execute('INSERT INTO h5_institution_proofs(application_id,position,image) VALUES(?,?,?)',[id,i+1,proof])
     })
-  } catch (e) {
-    if ((e as {code?:string}).code === 'ER_DUP_ENTRY') throw new HttpError(409,'这项资质已申请，请查看当前进度')
-    throw e
-  }
-  res.status(201).json({id})
-})
-
-// Goods and nearby service posts use existing fulfilment, geosearch and contact APIs.
-// Give each independently approved business its own location in the approval transaction.
-export async function prepareCommercialSite(conn: PoolConnection, id: string) {
-  const [[a]] = await conn.execute<RowDataPacket[]>(`SELECT a.type,a.registered_name,a.store_id,a.site_address,a.site_city_code,
-      a.site_latitude,a.site_longitude,a.phone,org.id AS orgId,org.owner_user_id AS owner
-    FROM h5_institution_applications a JOIN h5_institutions org ON org.id=a.institution_id
-    WHERE a.id=? AND a.status='pending' AND a.type IN ('petStore','serviceAgency')
-      AND org.account_type=a.type AND (a.store_id IS NULL OR (a.type='serviceAgency' AND a.store_id=org.site_key)) FOR UPDATE`, [id])
-  if (!a) return
-  const area = districtForPoint(Number(a.site_latitude),Number(a.site_longitude))
-  if (a.store_id) {
-    await conn.execute(`UPDATE h5_stores SET name=?,phone=?,address=?,city_code=?,district_code=?,latitude=?,longitude=?
-      WHERE id=? AND owner_user_id=? AND enabled=TRUE`,
-      [a.registered_name,a.phone,a.site_address,a.site_city_code,area?.id ?? null,a.site_latitude,a.site_longitude,a.store_id,a.owner])
-    return
-  }
-  const siteId = randomUUID()
-  const key = a.type === 'petStore' ? retailRegistrationKey(a.site_city_code,a.registered_name,a.site_address) : null
-  try {
-    await conn.execute(`INSERT INTO h5_stores(id,owner_user_id,name,address,phone,city_code,district_code,latitude,longitude,registration_key)
-    VALUES (?,?,?,?,?,?,?,?,?,?)`,[siteId,a.owner,a.registered_name,a.site_address,a.phone,a.site_city_code,area?.id ?? null,a.site_latitude,a.site_longitude,key])
   } catch (error) {
-    if ((error as {code?:string}).code === 'ER_DUP_ENTRY') throw new HttpError(409,'该名称和地址已有宠物门店，请核对申请资料')
+    if ((error as {code?:string}).code==='ER_DUP_ENTRY') throw new HttpError(409,'这项资质已申请，请查看当前进度')
     throw error
   }
-  await conn.execute('UPDATE h5_institutions SET site_key=? WHERE id=?', [siteId,a.orgId])
-  await conn.execute('UPDATE h5_institution_applications SET store_id=? WHERE id=?',[siteId,id])
+  res.status(201).json({id})
 }
+accountQualifications.post('/:type/applications', requireAuth, submitQualification)
 
 accountQualifications.use(qualificationProfiles)
 

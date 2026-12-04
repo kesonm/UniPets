@@ -66,7 +66,7 @@ const visiblePosts = computed(() =>
     : posts.value,
 )
 const petAssets = computed(() => assets.value.filter((a) => a.petId === petId.value))
-const petOptions = computed(() => pets.value.map((p) => ({ id: p.id, label: p.name })))
+const petOptions = computed(() => [{id:'',label:'不关联宠物'}, ...pets.value.map((p) => ({ id: p.id, label: p.name }))])
 const photoThumbs = ref<Record<string, string>>({})
 const selectedPhotoThumb = computed(() => (assetId.value ? photoThumbs.value[assetId.value] || '' : ''))
 const photoSheetOpen = ref(false)
@@ -132,7 +132,7 @@ async function fetchPage(n: number) {
 async function load() {
   if (mode.value === 'all') return fetchPage(1)
   if (mode.value === 'write' && user.value) {
-    if (draftHydrated.value && pets.value.length) return
+    if (draftHydrated.value) return
     const [p, a, options] = await Promise.all([listPets(), api<{ assets: Asset[] }>('/assets?kind=photo'), publishingStoreOptions()])
     stores.value = options
     pets.value = p
@@ -157,7 +157,7 @@ async function load() {
       storeId.value = initialStoreId.value
     }
     if (!options.some(option => option.id === storeId.value)) storeId.value = ''
-    if (!p.some((x) => x.id === petId.value)) petId.value = p[0]?.id || ''
+    if (!p.some((x) => x.id === petId.value)) petId.value = ''
     draftHydrated.value = true
   }
   if (mode.value === 'private') {
@@ -216,7 +216,7 @@ function saveFeedDraft() {
       title: title.value || '未命名动态',
       excerpt: body.value.trim(),
       payload: {
-        petId: petId.value,
+        petId: petId.value || null,
         assetId: assetId.value,
         title: title.value,
         body: body.value,
@@ -233,7 +233,7 @@ function saveFeedDraft() {
 function publish() {
   return run(async () => {
     const r = await api<{ post: H5Post }>('/h5/posts', 'POST', {
-      petId: petId.value,
+      petId: petId.value || null,
       assetId: assetId.value || null,
       title: title.value,
       body: body.value,
@@ -564,7 +564,7 @@ function previewPostImage() {
           :disabled="busy"
         />
 
-        <!-- 底部属性列表：标记地点 + 选择宠物（必选） + 可选门店 -->
+        <!-- 底部属性列表：标记地点 + 选择宠物（选填） + 可选门店 -->
         <view class="compose-rows">
           <view class="compose-row" @tap="choosePostLocation">
             <view class="compose-row-icon"><UiIcon name="location" :size="17" /></view>
@@ -587,8 +587,7 @@ function previewPostImage() {
 
           <view class="compose-row">
             <view class="compose-row-icon"><UiIcon name="account-pets" :size="17" /></view>
-            <text class="compose-row-label">选择宠物</text>
-            <text class="compose-required">*</text>
+            <text class="compose-row-label">关联宠物（选填）</text>
             <view class="compose-row-right">
               <ChoiceField
                 v-if="pets.length"
@@ -597,7 +596,7 @@ function previewPostImage() {
                 appearance="text"
                 :disabled="busy"
               />
-              <button v-else class="compose-add-pet-btn" @tap="go('pet-edit')">先添加宠物 ›</button>
+              <button v-else class="compose-add-pet-btn" @tap="go('pet-edit')">添加宠物 ›</button>
             </view>
           </view>
 
@@ -640,7 +639,7 @@ function previewPostImage() {
           id="publish-feed-post"
           class="compose-publish-btn"
           :loading="busy"
-          :disabled="busy || !petId || !title.trim()"
+          :disabled="busy || !title.trim()"
           @tap="publish"
         >
           发布动态

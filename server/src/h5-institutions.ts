@@ -17,8 +17,8 @@ import { db, rows, transaction } from './db.js'
 import { coordinatesInput, districtForPoint } from './districts.js'
 import { HttpError } from './errors.js'
 import { applicationFrom, approvedApplication, usableSite } from './institution-access.js'
-import { ownedSite, resolveSubject } from './publisher-subject.js'
-import { accountQualifications, lockQualificationOwner, prepareCommercialSite } from './account-qualifications.js'
+import { storePublicId } from './store-identity.js'
+import { accountQualifications, submitQualification } from './account-qualifications.js'
 import { publisherProfiles } from './publisher-profiles.js'
 import { publicAddress, publicLatitude, publicLogoVersion, publicLongitude, publicName } from './qualification-profile.js'
 import { mapPointToWgs84 } from './map-coordinates.js'
@@ -40,7 +40,7 @@ const contentInput = z.custom<ContentType>(
 )
 const appFields = `a.id, org.id AS institutionId, COALESCE(a.registered_name,org.name) AS name, ${publicName} AS subjectName,
   ${publicLogoVersion} AS logoVersion, a.public_details AS publicDetails, a.type, a.status, a.store_id AS storeId,
-  site.name AS storeName, a.site_address AS siteAddress, a.phone, a.reference_no AS reference, a.notes, a.reason,
+  site.name AS storeName, ${storePublicId('site.public_number')} AS storePublicId, a.site_address AS siteAddress, a.phone, a.reference_no AS reference, a.notes, a.reason,
   a.submitted_at AS submittedAt, (${usableSite}) AS available,
   (SELECT COUNT(*) FROM h5_institution_proofs proof WHERE proof.application_id=a.id) AS proofCount`
 
@@ -56,72 +56,7 @@ institutionsRouter.get(['/mine', '/workspace'], requireAuth, async (req, res) =>
   })
 })
 
-institutionsRouter.post('/applications', requireAuth, async (req, res) => {
-  const input = z
-    .object({
-      name: z.string().trim().min(2, '请填写机构全称').max(120),
-      type: typeInput,
-      institutionId: uuid.optional(),
-      storeId: z.string({
-        required_error: '请在「我的」选择资质类型',
-        invalid_type_error: '请在「我的」选择资质类型',
-      }).uuid('请选择已绑定的门店'),
-      phone: z.string().trim().max(40).refine(servicePhone, '请填写机构联系电话'),
-      reference: z.string().trim().max(120),
-      notes: z.string().trim().max(800),
-      proofs: postImagesInput,
-    })
-    .strict()
-    .parse(req.body)
-  if (!input.proofs.length) throw new HttpError(400, '请上传机构证明材料')
-  if ((isClinical(input.type) || input.type === 'charity') && !input.reference)
-    throw new HttpError(400, '请填写对应的证照编号')
-  const proofs = await Promise.all(input.proofs.map(readPostImage))
-  const id = randomUUID()
-  try {
-    await transaction(async (conn) => {
-      await lockQualificationOwner(conn, req.user.id)
-      const [[direct]] = await conn.execute<RowDataPacket[]>(
-        `SELECT a.id ${applicationFrom} WHERE org.owner_user_id=? AND a.type=?
-         AND a.status IN ('pending','approved') LIMIT 1 FOR UPDATE`, [req.user.id,input.type])
-      if (direct) throw new HttpError(409,'这项资质已申请，请在「我的」查看')
-      const site = await ownedSite(conn, req.user.id, input.storeId)
-      const [[assigned]] = await conn.execute<RowDataPacket[]>('SELECT account_type FROM h5_institutions WHERE site_key=? AND owner_user_id=?', [site.id,req.user.id])
-      if (assigned?.account_type && assigned.account_type !== input.type) throw new HttpError(400,'请从「我的」选择对应资质')
-      const org = await resolveSubject(conn, req.user.id, site, input.name, input.institutionId)
-      await conn.execute(
-        `INSERT INTO h5_institution_applications
-        (id,institution_id,applicant_user_id,registered_name,type,store_id,site_address,site_latitude,site_longitude,phone,reference_no,notes,submitted_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3))`,
-        [
-          id,
-          org,
-          req.user.id,
-          input.name,
-          input.type,
-          input.storeId,
-          site.address,
-          site.latitude,
-          site.longitude,
-          input.phone,
-          input.reference,
-          input.notes,
-        ]
-      )
-      for (const [index, image] of proofs.entries()) {
-        await conn.execute(
-          'INSERT INTO h5_institution_proofs (application_id,position,image) VALUES (?,?,?)',
-          [id, index + 1, image]
-        )
-      }
-    })
-  } catch (error) {
-    if ((error as { code?: string }).code === 'ER_DUP_ENTRY')
-      throw new HttpError(409, '该类型已有申请或认证，请查看申请记录')
-    throw error
-  }
-  res.status(201).json({ id })
-})
+institutionsRouter.post('/applications', requireAuth, submitQualification)
 
 institutionsRouter.post('/applications/:id/withdraw', requireAuth, async (req, res) => {
   const [result] = await db.execute<ResultSetHeader>(
@@ -172,7 +107,6 @@ institutionReviewRouter.patch('/:id', async (req, res) => {
   if (status !== 'approved' && !reason) throw new HttpError(400, '请填写原因，便于申请人查看')
   const id = uuid.parse(req.params.id)
   await transaction(async conn => {
-    if (status === 'approved') await prepareCommercialSite(conn, id)
     const [result] = await conn.execute<ResultSetHeader>(
       `UPDATE h5_institution_applications a JOIN h5_institutions org ON org.id=a.institution_id
       LEFT JOIN h5_stores site ON site.id=a.store_id SET a.status=?,a.reason=?,a.reviewed_by=?,a.reviewed_at=UTC_TIMESTAMP(3)
@@ -308,8 +242,8 @@ institutionsRouter.get('/:id', async (req, res) => {
   const qualifications = await rows(
     `SELECT a.id,${publicName} AS name, a.type,a.store_id AS storeId,site.name AS storeName,${publicAddress} AS address,a.phone,
       a.public_details AS publicDetails,org.bio,org.contact_phone AS contactPhone,${publicLogoVersion} AS avatarVersion
-    ${applicationFrom} WHERE org.id=? AND ${approvedApplication} ORDER BY a.submitted_at,a.id`,
-    [id]
+    ${applicationFrom} WHERE (org.id=? OR a.store_id=(SELECT store_id FROM h5_store_aliases WHERE kind='org' AND old_id=?)) AND ${approvedApplication} ORDER BY a.submitted_at,a.id`,
+    [id,id]
   )
   if (!qualifications.length) throw new HttpError(404, '机构暂无有效认证')
   const first = qualifications[0]

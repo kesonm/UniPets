@@ -1,300 +1,90 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { applicationStatuses, qualifications, qualificationIds, type InstitutionApplication, type QualificationType } from '../../../../shared/institutions.mjs'
-import { currentQualification, qualificationColors, qualificationLogo } from '../../lib/qualifications'
+import { onLoad } from '@dcloudio/uni-app'
+import { isQualification, type InstitutionApplication, type QualificationType } from '../../../../shared/institutions.mjs'
+import type { BoundStore, MerchantStoreProfile } from '../../../../src/h5/types'
+import { api, go, toast, user } from '../../lib/client'
 import { institutionsPath } from '../../lib/institutions'
-import { api, go, user } from '../../lib/client'
-import { pageLoad } from '../../lib/page'
-import LoginDialog from '../../components/LoginDialog.vue'
-import UiIcon from '../../components/UiIcon.vue'
+import { currentQualification } from '../../lib/qualifications'
+import { storePublicationOptions, openPublicationForm } from '../../lib/qualification-home'
+import { pageLoad, submitAction } from '../../lib/page'
+import InstitutionApplicationForm from '../../components/InstitutionApplicationForm.vue'
+import QualificationList from '../../components/QualificationList.vue'
+import StoreDetailsForm from '../../components/StoreDetailsForm.vue'
+import LoadState from '../../components/LoadState.vue'
+import LoginCard from '../../components/LoginCard.vue'
 
-const summaries: Record<QualificationType, string> = {
-  petStore: '商品上架、门店主页展示与岗位招聘',
-  serviceAgency: '门店服务、带宠出游与宠生纪念服务',
-  petHospital: '诊疗服务、专科门诊、老年照护与临终关怀',
-  petClinic: '日常诊疗、接诊安排与老年宠物照护',
-  rescue: '同城领养发布、志愿活动与救助进展',
-  charity: '公益项目发起、活动招募与进展公示',
-  petSchool: '宠物行为训练课程与招生信息发布',
-  training: '主人课堂、职业技能培训与开班报名',
+const mode = ref('open'), store = ref<BoundStore>(), records = ref<InstitutionApplication[]>([])
+const selected = ref<QualificationType>(), ready = ref(false)
+const actions = computed(() => storePublicationOptions(records.value))
+const {busy,error:actionError,run} = submitAction()
+onLoad(o => {
+  mode.value = o?.mode || 'open'
+  if (isQualification(o?.type || '')) selected.value = o!.type as QualificationType
+  uni.setNavigationBarTitle({title: mode.value==='qualifications' ? '资质管理' : mode.value==='publish' ? '发布内容' : '申请门店'})
+})
+function enter(id:string, disabled=false) {
+  uni.redirectTo({url:'/pages/storefront/index?id='+encodeURIComponent(id)+(disabled?'&tab=manage':'')})
 }
-
-const applications = ref<InstitutionApplication[]>([])
-const qualificationsLoaded = ref(false)
-const failedLogos = ref<Record<string, boolean>>({})
-const loginDialog = ref(false)
-const nextQualification = ref<QualificationType>()
-
-function markLogoFailed(url: string) {
-  if (url) failedLogos.value = { ...failedLogos.value, [url]: true }
-}
-
-const { error: qualificationError, refresh: refreshQualifications } = pageLoad(async () => {
+const {loading,error,refresh} = pageLoad(async () => {
   const owner = user.value?.id
   if (!owner) return
-  const result = await api<{ items: InstitutionApplication[] }>(institutionsPath + '/workspace')
-  if (owner === user.value?.id) {
-    applications.value = result.items
-    qualificationsLoaded.value = true
+  const {stores} = await api<{stores:BoundStore[]}>('/h5/catalog/stores/mine')
+  if (owner!==user.value?.id) return
+  store.value = stores[0]
+  if (store.value && mode.value==='open') { enter(store.value.id,!store.value.enabled); return }
+  if (store.value) {
+    const {items} = await api<{items:InstitutionApplication[]}>(institutionsPath+'/workspace')
+    if (owner!==user.value?.id) return
+    records.value = items.filter(g=>g.storeId===store.value?.id)
+    const existing = selected.value && currentQualification(records.value,selected.value)
+    if (existing?.status==='pending' || existing?.status==='approved') selected.value=undefined
   }
-}, () => {
-  applications.value = []
-  qualificationsLoaded.value = false
-})
-
-const entries = computed(() => qualificationIds.map(type => {
-  const record = currentQualification(applications.value, type)
-  const approved = record?.status === 'approved' && !!record.available
-  const pending = record?.status === 'pending'
-  const paused = record?.status === 'approved' && !record.available
-  const status = !user.value
-    ? '去申请'
-    : !qualificationsLoaded.value
-      ? ''
-      : record
-        ? (paused ? '已暂停' : applicationStatuses[record.status])
-        : '去申请'
-  const displayName = record?.subjectName || record?.name || ''
-  const logoUrl = approved ? qualificationLogo(record.id, record.logoVersion) : ''
-  return {
-    type,
-    ...qualifications[type],
-    ...qualificationColors[type],
-    subtitle: (approved || pending) && displayName ? displayName : summaries[type],
-    approved,
-    pending,
-    paused,
-    logo: logoUrl && !failedLogos.value[logoUrl] ? logoUrl : '',
-    status,
-  }
-}))
-
-const certifiedCount = computed(() => entries.value.filter(item => item.approved).length)
-
-function openQualification(type: QualificationType) {
-  if (!user.value) {
-    nextQualification.value = type
-    loginDialog.value = true
-    return
-  }
-  const grant = currentQualification(applications.value, type)
-  go('qualification', grant?.status === 'approved' && grant.available ? { id: grant.id } : { type })
+  ready.value=true
+}, () => {store.value=undefined; records.value=[]; ready.value=false; selected.value=undefined})
+function create(profile:MerchantStoreProfile) {
+  const owner=user.value?.id
+  return run(async()=>{
+    const result=await api<{id:string}>('/h5/catalog/stores/mine','POST',{...profile})
+    if (owner===user.value?.id) enter(result.id)
+  })
 }
-
-function closeLogin() {
-  loginDialog.value = false
-  const type = nextQualification.value
-  nextQualification.value = undefined
-  if (user.value && type) openQualification(type)
+function withdraw(grant:InstitutionApplication) {
+  uni.showModal({title:grant.status==='approved'?'撤回这项认证？':'撤回这次申请？',content:'撤回后可以重新申请。',success:r=>{
+    if (r.confirm) void run(async()=>{await api(institutionsPath+'/applications/'+grant.id+'/withdraw','POST'); await refresh()})
+  }})
 }
+async function submitted() { selected.value=undefined; toast('已提交审核'); await refresh() }
+function basePost(page:string) { if (store.value?.enabled) go(page,{storeId:store.value.id,mode:'write'}) }
+function back() { uni.navigateBack({fail:()=>uni.switchTab({url:'/pages/account/index'})}) }
 </script>
-
 <template>
-  <view class="screen hub-screen">
-    <view class="hub-banner">
-      <view class="hub-banner-head">
-        <text class="hub-banner-title">选择机构类型</text>
-        <text v-if="certifiedCount" class="hub-banner-badge">已认证 {{ certifiedCount }}/{{ entries.length }}</text>
-      </view>
-      <text class="hub-banner-desc">按主体资质独立认证，通过后可开通专属主页、管理资料并发布对应内容。</text>
-    </view>
-
-    <view v-if="qualificationError" class="hub-error">
-      <text class="error">{{ qualificationError }}</text>
-      <button class="text-button" @tap="refreshQualifications">重试</button>
-    </view>
-
-    <view class="hub-list">
-      <button
-        v-for="(entry, index) in entries"
-        :id="'account-qualification-' + entry.type"
-        :key="entry.type"
-        class="hub-row"
-        :class="{ 'hub-row-first': index === 0 }"
-        hover-class="hub-row-hover"
-        :aria-label="entry.label + '，' + entry.status"
-        @tap="openQualification(entry.type)"
-      >
-        <view class="hub-mark" :style="{ backgroundColor: entry.tint }">
-          <image v-if="entry.logo" class="hub-logo" :src="entry.logo" mode="aspectFill" @error="markLogoFailed(entry.logo)" />
-          <UiIcon v-else :name="entry.icon" :size="22" />
-        </view>
-        <view class="hub-row-main">
-          <text class="hub-row-title">{{ entry.label }}</text>
-          <text class="hub-row-sub">{{ entry.subtitle }}</text>
-        </view>
-        <view class="hub-row-tail">
-          <text
-            v-if="entry.status"
-            class="hub-status-pill"
-            :class="{
-              certified: entry.approved,
-              pending: entry.pending,
-              paused: entry.paused,
-              apply: !entry.approved && !entry.pending && !entry.paused,
-            }"
-          >{{ entry.status }}</text>
-          <UiIcon name="right" :size="12" />
-        </view>
-      </button>
-    </view>
-
-    <LoginDialog v-if="loginDialog" @close="closeLogin" />
+  <view class="screen">
+    <LoginCard v-if="!user" />
+    <template v-else>
+      <LoadState :loading="loading && !ready" :error="error" @retry="refresh" />
+      <template v-if="ready && !error">
+        <StoreDetailsForm v-if="!store" :busy="busy" :error="actionError" @save="create" @cancel="back" />
+        <template v-else-if="mode==='qualifications'">
+          <InstitutionApplicationForm v-if="selected" :key="selected" :store="store" :selected-type="selected"
+            :initial="currentQualification(records,selected)" @cancel="selected=undefined" @submitted="submitted" />
+          <QualificationList v-else :store="store" :records="records" :busy="busy" @apply="selected=$event" @withdraw="withdraw" />
+        </template>
+        <template v-else-if="mode==='publish' && store.enabled">
+          <view class="card actions"><text class="heading">门店日常</text>
+            <button @tap="basePost('feed')">社交动态</button><button @tap="basePost('story-article')">图文创作</button><button @tap="basePost('story-video')">视频创作</button>
+          </view>
+          <view v-if="actions.length" class="card actions"><text class="heading">经营业务</text>
+            <button v-for="option in actions" :key="option.key" @tap="openPublicationForm(option.grant,option.action)">{{ option.label }}</button>
+          </view>
+        </template>
+        <text v-if="store && actionError" class="error">{{ actionError }}</text>
+      </template>
+    </template>
   </view>
 </template>
-
 <style scoped>
-.hub-screen {
-  gap: 12px;
-  padding: 12px 14px calc(28px + env(safe-area-inset-bottom));
-}
-.hub-banner {
-  padding: 15px 16px;
-  border: 1px solid var(--accent-edge);
-  border-radius: 18px;
-  background: linear-gradient(135deg, var(--accent-wash) 0%, var(--accent-soft) 100%);
-}
-.hub-banner-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-.hub-banner-title {
-  color: var(--ink);
-  font-size: 17px;
-  font-weight: 800;
-  line-height: 1.3;
-}
-.hub-banner-badge {
-  flex: none;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.88);
-  border: 1px solid var(--accent-edge);
-  color: var(--accent-ink);
-  font-size: 11px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.hub-banner-desc {
-  display: block;
-  margin-top: 6px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.55;
-}
-.hub-error {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: #fdf1ee;
-}
-.hub-list {
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  background: var(--paper);
-}
-.hub-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 68px;
-  margin: 0;
-  padding: 12px 14px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  text-align: left;
-  line-height: 1.35;
-}
-.hub-row::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 14px;
-  left: 70px;
-  height: 1px;
-  background: var(--accent-wash);
-}
-.hub-row-first::before {
-  display: none;
-}
-.hub-row-hover {
-  background: var(--accent-wash);
-}
-.hub-mark {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  overflow: hidden;
-  border-radius: 13px;
-}
-.hub-logo {
-  display: block;
-  width: 44px;
-  height: 44px;
-  border-radius: 13px;
-}
-.hub-row-main {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  flex-direction: column;
-  gap: 3px;
-}
-.hub-row-title {
-  color: var(--ink);
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.3;
-}
-.hub-row-sub {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.4;
-}
-.hub-row-tail {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-}
-.hub-status-pill {
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 650;
-  line-height: 1.35;
-  white-space: nowrap;
-}
-.hub-status-pill.certified {
-  background: #e8f5ef;
-  color: #2f6c54;
-}
-.hub-status-pill.pending {
-  background: #fff3d6;
-  color: #8c6112;
-}
-.hub-status-pill.paused {
-  background: #fcece9;
-  color: #a03b2d;
-}
-.hub-status-pill.apply {
-  background: var(--accent-wash);
-  color: #6b614d;
-}
+.actions { display:flex; flex-wrap:wrap; gap:10px; padding:16px; }
+.actions .heading { width:100%; }
+.actions button { margin:0; padding:7px 12px; background:var(--accent-wash); color:var(--accent-ink); border-radius:12px; }
 </style>

@@ -164,10 +164,10 @@ function preview(path: string) {
             placeholder="手机号码或带区号的座机号码"
           />
           <text v-if="attempted && phoneError" class="field-error">{{ phoneError }}</text>
-          <text class="field-help">用于这项资质的公开业务咨询。</text>
+          <text class="field-help">用于审核人员联系申请人。</text>
         </view>
         <view class="form-field">
-          <text class="field-label">经营或服务地点<text v-if="!qualifications[selectedType].site" class="optional">选填</text></text>
+          <text class="field-label">经营或服务地点<text v-if="!store && !qualifications[selectedType].site" class="optional">选填</text></text>
           <text v-if="store" class="field-help">{{ store.address }}</text>
           <QualificationPlaceField v-else v-model="place" v-model:choosing="locating" :commercial="commercial" :disabled="busy" />
           <text v-if="attempted && locationError" class="field-error">{{ locationError }}</text>

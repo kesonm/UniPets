@@ -10,10 +10,10 @@ import { engagementSelect } from './h5-directory.js'
 
 export const h5PetRecordsRouter = Router()
 const uuid = z.string().uuid()
-export async function assertPetPhoto(userId: string, petId: string, assetId: string|null) {
+export async function assertPetPhoto(userId: string, petId: string|null, assetId: string|null) {
   if (!assetId) return
   const asset = await ownedAsset(userId,assetId)
-  if (asset.kind !== 'photo' || asset.petId !== petId) throw new HttpError(400, '请选择这只宠物的照片')
+  if (!petId || asset.kind !== 'photo' || asset.petId !== petId) throw new HttpError(400, '请选择这只宠物的照片')
 }
 
 h5PetRecordsRouter.get('/pet-records/:id', requireAuth, async (req,res) => {

@@ -74,7 +74,7 @@ const {loading,error,refresh} = pageLoad(async () => {
 onLoad(options => {
   storeId.value = options?.storeId ?? ''
   if (!storeId.value) {
-    uni.redirectTo({url:'/pages/qualification/index?type=petStore'})
+    uni.redirectTo({url:'/pages/institution-hub/index'})
     return
   }
   draftId.value = options?.draftId ?? ''

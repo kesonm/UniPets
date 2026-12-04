@@ -60,7 +60,7 @@ const displayLocation = computed(() =>
   pickedLocation.value ? areaLabel(null, pickedLocation.value.district) : locationText.value.trim(),
 )
 const draftTargetStoreId = computed(() => storeId.value || initialStoreId.value)
-const effectivePetId = computed(() => selectedPetId.value || pets.value[0]?.id || '')
+const effectivePetId = computed(() => selectedPetId.value || null)
 const hasReferenceImage = computed(() => Boolean(selectedAssetId.value || customImages.value.length))
 const hasContent = computed(() =>
   Boolean(title.value.trim() || promptText.value.trim() || hasReferenceImage.value || displayLocation.value),
@@ -69,7 +69,6 @@ const canPublish = computed(
   () =>
     !busy.value &&
     !choosingPhoto.value &&
-    Boolean(effectivePetId.value) &&
     hasReferenceImage.value &&
     Boolean(promptText.value.trim()),
 )
@@ -115,7 +114,7 @@ watch(
 
 async function load() {
   if (!user.value) return
-  if (loadedDraft && pets.value.length) return
+  if (loadedDraft) return
   const [p, assetRes, options, myRes] = await Promise.all([
     listPets(),
     api<{ assets: Asset[] }>('/assets?kind=photo'),
@@ -175,12 +174,6 @@ async function load() {
       loadedDraft = true
     } else {
       // Auto-select the first pet that actually has archive photos
-      const firstPetWithPhoto = p.find(pet => assetRes.assets.some(a => a.petId === pet.id))
-      if (firstPetWithPhoto) {
-        const list = petPhotosByPet.value[firstPetWithPhoto.id] || []
-        selectedPetId.value = firstPetWithPhoto.id
-        selectedAssetId.value = list[0]?.id || ''
-      }
       storeId.value = initialStoreId.value || ''
       loadedDraft = true
     }
@@ -319,7 +312,6 @@ function save(publish: boolean, navigateBackAfter = false) {
   if (choosingPhoto.value) return
   return run(async () => {
     const petTarget = effectivePetId.value
-    if (!petTarget) throw new Error('请先在宠物档案中添加一只宠物')
     if (publish && !hasReferenceImage.value) throw new Error('请选择带照片的宠物档案或上传参考图')
     if (publish && !promptText.value.trim()) throw new Error('请填写创作提示词')
 
@@ -341,7 +333,7 @@ function save(publish: boolean, navigateBackAfter = false) {
       const r = await api<{ id: string; hidden?: boolean }>(
         '/h5/stories' + (id.value ? '/' + id.value : ''),
         id.value ? 'PUT' : 'POST',
-        id.value ? data : { ...data, petId: petTarget },
+        { ...data, petId: petTarget },
       )
       if (customImages.value.length || id.value) {
         await syncCustomImages(r.id)

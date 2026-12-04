@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { onHide, onShareAppMessage } from '@dcloudio/uni-app'
 import type { H5Order, WalletSummary } from '../../../../src/h5/business'
-import type { PersonalContentCounts, PersonalContentTab } from '../../../../src/h5/types'
+import type { BoundStore, PersonalContentCounts, PersonalContentTab } from '../../../../src/h5/types'
 import { api, go, user } from '../../lib/client'
 import { pageLoad } from '../../lib/page'
 import { useTabPage } from '../../lib/tab-page'
@@ -39,14 +39,15 @@ const orderItems = computed(() => {
   return orderShortcuts.map(item => ({ ...item, count: totals[item.id] }))
 })
 
-const functionItems: FunctionItem[] = [
+const myStore = ref<BoundStore>()
+const functionItems = computed<FunctionItem[]>(() => [
   { id: 'appointments', title: '预约记录', icon: 'account-appointments' },
   { id: 'learning', title: '我的课程', icon: 'account-learning' },
   { id: 'likes', title: '我的点赞' },
   { id: 'favorites', title: '我的收藏', icon: 'account-favorites' },
   { id: 'help', title: '帮助与客服', icon: 'account-help' },
-  { id: 'institutions', title: '我要入驻', icon: 'entry-shop' },
-]
+  { id: 'institutions', title: myStore.value ? '我的门店' : '申请门店', icon: 'entry-shop' },
+])
 
 const { error: loadError, refresh } = pageLoad(async () => {
   const owner = user.value?.id
@@ -56,16 +57,19 @@ const { error: loadError, refresh } = pageLoad(async () => {
     counts.value = emptyCounts
     return
   }
-  const [content, orderResult, wallet] = await Promise.all([
+  const [content, orderResult, wallet, stores] = await Promise.all([
     api<{ counts: PersonalContentCounts }>('/h5/posts/mine/counts'),
     api<{ orders: H5Order[] }>('/h5/orders').catch(() => ({ orders: [] as H5Order[] })),
     api<WalletSummary>('/h5/wallet').catch(() => null),
+    api<{stores:BoundStore[]}>('/h5/catalog/stores/mine'),
   ])
   if (user.value?.id !== owner) return
+  myStore.value = stores.stores[0]
   counts.value = content.counts
   orders.value = orderResult.orders
   points.value = wallet?.balances.points || 0
 }, () => {
+  myStore.value=undefined
   points.value = 0
   orders.value = []
   counts.value = emptyCounts
@@ -91,7 +95,9 @@ function openOrders(filter: OrderFilter) {
 
 function openInstitutionHub() {
   help.value = false
-  go('institution-hub')
+  if (!requireLogin()) return
+  if (myStore.value) go('storefront',{id:myStore.value.id,...(!myStore.value.enabled && {tab:'manage'})})
+  else go('institution-hub')
 }
 
 function openActivity(panel: 'appointments' | 'learning' | 'assets') {

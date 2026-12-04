@@ -189,7 +189,7 @@ function save() {
         :disabled="busy || choosing || !canSave"
         @tap="save"
       >
-        {{ store ? '保存修改' : '确认绑定' }}
+        {{ store ? '保存修改' : '开通门店' }}
       </button>
     </view>
   </view>

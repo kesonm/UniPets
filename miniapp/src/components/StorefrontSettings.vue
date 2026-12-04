@@ -3,7 +3,7 @@ import type { BoundStore } from '../../../src/h5/types'
 import { go } from '../lib/client'
 import UiIcon from './UiIcon.vue'
 
-defineProps<{ store: BoundStore; draftCount?: number; jobSummary?: string; editLabel?: string }>()
+defineProps<{ store: BoundStore; canRecruit?: boolean; draftCount?: number; jobSummary?: string; editLabel?: string }>()
 defineEmits<{ edit: [] }>()
 
 </script>
@@ -16,6 +16,12 @@ defineEmits<{ edit: [] }>()
         草稿箱<text v-if="draftCount" class="badge">{{ draftCount }}</text><UiIcon name="right" :size="10" />
       </button>
     </view>
+    <button id="manage-qualifications" class="settings-row" @tap="go('institution-hub',{mode:'qualifications'})">
+      <view class="row-icon mint"><UiIcon name="entry-education" :size="17" /></view><text class="row-copy">资质管理</text><UiIcon name="right" :size="12" />
+    </button>
+    <button v-if="store.enabled" id="manage-publish" class="settings-row" @tap="go('institution-hub',{mode:'publish'})">
+      <view class="row-icon gold"><UiIcon name="entry-stories" :size="17" /></view><text class="row-copy">发布内容</text><UiIcon name="right" :size="12" />
+    </button>
     <button id="manage-home-profile" class="settings-row" @tap="go('publisher-tools', { storeId:store.id, mode:'profile' })">
       <view class="row-icon mint"><UiIcon name="account-settings" :size="17" /></view>
       <text class="row-copy">门店主页资料</text><UiIcon name="right" :size="12" />
@@ -28,7 +34,7 @@ defineEmits<{ edit: [] }>()
       </view>
       <text class="row-action">编辑</text><UiIcon name="right" :size="12" />
     </button>
-    <button id="manage-jobs" class="settings-row" @tap="go('store-jobs', { storeId: store.id })">
+    <button v-if="canRecruit" id="manage-jobs" class="settings-row" @tap="go('store-jobs', { storeId: store.id })">
       <view class="row-icon violet"><UiIcon name="entry-jobs" :size="17" /></view>
       <view class="row-copy"><text>招聘岗位管理</text><text v-if="jobSummary" class="sub">{{ jobSummary }}</text></view>
       <UiIcon name="right" :size="12" />

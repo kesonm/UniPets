@@ -50,7 +50,7 @@ const choosingMedia = ref(false)
 const uploadStatus = ref('')
 let loadedDraft = false
 
-const petOptions = computed(() => pets.value.map(p => ({ id: p.id, label: p.name })))
+const petOptions = computed(() => [{id:'',label:'不关联宠物'}, ...pets.value.map(p => ({ id: p.id, label: p.name }))])
 const draftTargetStoreId = computed(() => storeId.value || initialStoreId.value)
 const hasDraftContent = computed(() =>
   Boolean(title.value.trim() || videoCaption.value.trim() || videoLocalPath.value || existingHasVideo.value),
@@ -65,7 +65,6 @@ const canPublish = computed(
     !busy.value &&
     !choosingMedia.value &&
     Boolean(title.value.trim()) &&
-    Boolean(petId.value) &&
     Boolean(videoLocalPath.value || existingHasVideo.value),
 )
 
@@ -82,7 +81,7 @@ function back() {
 
 async function load() {
   if (!user.value) return
-  if (loadedDraft && pets.value.length) return
+  if (loadedDraft) return
   const [p, options, myRes] = await Promise.all([
     listPets(),
     publishingStoreOptions(),
@@ -96,7 +95,7 @@ async function load() {
       const storeDraft = await getStoreDraft(draftId.value)
       if (storeDraft.kind === 'story') {
         const d = storeDraft.payload
-        petId.value = typeof d.petId === 'string' && p.some(x => x.id === d.petId) ? d.petId : p[0]?.id || ''
+        petId.value = typeof d.petId === 'string' && p.some(x => x.id === d.petId) ? d.petId : ''
         title.value = typeof d.title === 'string' ? d.title : ''
         const rawScenes = Array.isArray(d.scenes) && d.scenes.length ? d.scenes.map(String) : ['']
         videoCaption.value = rawScenes[0] || ''
@@ -107,7 +106,7 @@ async function load() {
     } else if (id.value) {
       const existing = myRes.stories.find(s => s.id === id.value)
       if (!existing) throw new Error('视频作品不存在或无法编辑')
-      petId.value = existing.petId || p[0]?.id || ''
+      petId.value = existing.petId || ''
       title.value = existing.title || ''
       category.value = existing.category || 'daily'
       existingHasVideo.value = Boolean(existing.hasVideo)
@@ -119,7 +118,7 @@ async function load() {
       videoCoverPath.value = posSet.has(1) ? await downloadStorySceneImage(existing.id, 1).catch(() => '') : ''
       loadedDraft = true
     } else {
-      petId.value = p[0]?.id || ''
+      petId.value = ''
       storeId.value = initialStoreId.value || ''
       loadedDraft = true
     }
@@ -244,7 +243,7 @@ function save(publish: boolean) {
       const r = await api<{ id: string; hidden?: boolean }>(
         '/h5/stories' + (id.value ? '/' + id.value : ''),
         id.value ? 'PUT' : 'POST',
-        id.value ? data : { ...data, petId: petId.value },
+        { ...data, petId: petId.value || null },
       )
       if (videoLocalPath.value) {
         uploadStatus.value = '正在上传视频 0%…'
@@ -279,7 +278,7 @@ function save(publish: boolean) {
           v-if="user"
           id="save-story-draft"
           class="compose-top-draft-btn"
-          :disabled="busy || choosingMedia || (draftTargetStoreId ? !hasDraftContent : (!title.trim() || !petId))"
+          :disabled="busy || choosingMedia || (draftTargetStoreId ? !hasDraftContent : !title.trim())"
           @tap="saveDraft"
         >
           存草稿
@@ -362,8 +361,7 @@ function save(publish: boolean) {
         <view class="compose-rows">
           <view v-if="!id" class="compose-row">
             <view class="compose-row-icon"><UiIcon name="account-pets" :size="17" /></view>
-            <text class="compose-row-label">主角宠物</text>
-            <text class="compose-required">*</text>
+            <text class="compose-row-label">关联宠物（选填）</text>
             <view class="compose-row-right">
               <ChoiceField
                 v-if="pets.length"
@@ -372,7 +370,7 @@ function save(publish: boolean) {
                 appearance="text"
                 :disabled="busy"
               />
-              <button v-else class="compose-add-pet-btn" @tap="go('pet-edit')">先添加宠物 ›</button>
+              <button v-else class="compose-add-pet-btn" @tap="go('pet-edit')">添加宠物 ›</button>
             </view>
           </view>
 

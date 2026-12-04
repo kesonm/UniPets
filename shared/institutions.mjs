@@ -1,6 +1,6 @@
 export const qualifications = {
   petStore: {
-    label: '宠物门店',
+    label: '宠物零售',
     icon: 'entry-shop',
     section: '商品分类与营业时间',
     reference: '统一社会信用代码',

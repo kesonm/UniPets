@@ -24,7 +24,7 @@ const maxStoryVideoBytes = 50 * 1024 * 1024
 
 const storyFields = `s.id,s.title,s.category,s.media_type AS mediaType,
   (s.video_key IS NOT NULL) AS hasVideo,s.video_duration AS videoDuration,
-  s.published_at AS publishedAt,p.name AS petName,u.display_name AS author,
+  s.published_at AS publishedAt,p.name AS petName,COALESCE(merchant.name,u.display_name) AS author,
   (u.avatar_image IS NOT NULL) AS authorHasAvatar,
   merchant.id AS storeId,merchant.name AS storeName,merchant.logo_version AS storeLogoVersion,
   s.location_label AS locationLabel,
@@ -34,7 +34,7 @@ const storyFields = `s.id,s.title,s.category,s.media_type AS mediaType,
   (SELECT COUNT(*) FROM h5_story_reactions r WHERE r.story_id=s.id AND kind='favorite') AS favorites,
   (SELECT COUNT(*) FROM h5_story_comments c WHERE c.story_id=s.id) AS commentCount`
 
-const storyFrom = `FROM h5_stories s JOIN pets p ON p.id=s.pet_id AND p.user_id=s.user_id
+const storyFrom = `FROM h5_stories s LEFT JOIN pets p ON p.id=s.pet_id AND p.user_id=s.user_id
   JOIN users u ON u.id=s.user_id LEFT JOIN assets a ON a.id=s.cover_asset_id
     AND a.kind='photo' AND a.pet_id=s.pet_id AND a.user_id=s.user_id
   LEFT JOIN h5_stores merchant ON merchant.id=s.store_id AND merchant.owner_user_id=s.user_id AND merchant.enabled=TRUE`
@@ -46,6 +46,7 @@ const storyInput = z
     mediaType: z.enum(storyMediaTypes).optional(),
     videoDuration: z.coerce.number().int().min(0).max(600).nullable().optional(),
     scenes: z.array(z.string().trim().min(1).max(500)).min(1, '请填写作品内容').max(8),
+    petId: uuid.nullable().optional(),
     coverAssetId: uuid.nullable().default(null),
     publish: z.boolean().default(false),
     storeId: uuid.nullable().optional(),
@@ -422,10 +423,10 @@ h5StoriesRouter.get('/my-story-reactions', requireAuth, async (req, res) => {
 
 h5StoriesRouter.post('/stories', requireAuth, async (req, res) => {
   const { petId, title, category, mediaType, videoDuration, scenes, coverAssetId, publish, storeId, locationLabel } = storyInput
-    .extend({ petId: uuid })
+    .extend({ petId: uuid.nullable().default(null) })
     .parse(req.body)
   const userId = req.user.id
-  await ownedPet(userId, petId)
+  if (petId) await ownedPet(userId, petId)
   await assertPetPhoto(userId, petId, coverAssetId)
   const id = randomUUID()
   await transaction(async connection => {
@@ -455,27 +456,24 @@ h5StoriesRouter.post('/stories', requireAuth, async (req, res) => {
 h5StoriesRouter.put('/stories/:id', requireAuth, async (req, res) => {
   const id = uuid.parse(req.params.id)
   const input = storyInput.parse(req.body)
-  const [story] = await rows<{ petId: string }>(
-    'SELECT pet_id AS petId FROM h5_stories WHERE id=? AND user_id=?',
-    [id, req.user.id],
-  )
-  if (!story) throw new HttpError(404, '作品不存在')
-  await assertPetPhoto(req.user.id, story.petId, input.coverAssetId)
   await transaction(async connection => {
-    let storeId = input.storeId
-    if (input.publish && storeId === undefined) {
-      const [[existing]] = await connection.execute<RowDataPacket[]>(
-        'SELECT store_id AS storeId FROM h5_stories WHERE id=? AND user_id=? FOR UPDATE',[id,req.user.id])
-      storeId = existing?.storeId
-    }
+    const [[story]] = await connection.execute<RowDataPacket[]>(
+      'SELECT pet_id AS petId,store_id AS storeId FROM h5_stories WHERE id=? AND user_id=? FOR UPDATE',[id,req.user.id])
+    if (!story) throw new HttpError(404,'作品不存在')
+    const petId = input.petId === undefined ? story.petId : input.petId
+    if (petId && petId !== story.petId) await ownedPet(req.user.id,petId)
+    await assertPetPhoto(req.user.id,petId,input.coverAssetId)
+    const storeId = input.storeId === undefined && input.publish ? story.storeId : input.storeId
     if (storeId) await requirePublishingStore(connection,storeId,req.user.id)
     await connection.execute(
-      `UPDATE h5_stories SET title=?,category=COALESCE(?,category),media_type=COALESCE(?,media_type),
+      `UPDATE h5_stories SET pet_id=IF(?, ?, pet_id),title=?,category=COALESCE(?,category),media_type=COALESCE(?,media_type),
         video_duration=COALESCE(?,video_duration),scenes=?,cover_asset_id=?,
         store_id=IF(?, ?, store_id),location_label=IF(?, ?, location_label),
         published_at=IF(?,COALESCE(published_at,UTC_TIMESTAMP(3)),NULL)
        WHERE id=? AND user_id=?`,
       [
+        input.petId !== undefined,
+        petId,
         input.title,
         input.category ?? null,
         input.mediaType ?? null,

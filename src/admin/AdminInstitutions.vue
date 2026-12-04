@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
+  activityPublisherTypes,
   institutionTypes,
   qualificationIds,
   qualifications,
@@ -14,7 +15,7 @@ import {
 } from '../../shared/institutions.mjs'
 import { api, apiUrl } from '../lib/api'
 
-type ReviewItem = InstitutionApplication & { applicant: string; applicantPublicId: string; currentAddress: string | null }
+type ReviewItem = InstitutionApplication & { applicant: string; applicantPublicId: string; storePublicId: string; currentAddress: string | null }
 const endpoint = '/admin/stores/institutions'
 const status = ref<ApplicationStatus | ''>('pending'),
   page = ref(1),
@@ -102,9 +103,9 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <section class="admin-panel" aria-label="主体资质审核" :aria-busy="loading">
+  <section class="admin-panel" aria-label="门店资质审核" :aria-busy="loading">
     <div class="admin-toolbar">
-      <h2>主体资质审核</h2>
+      <h2>门店资质审核</h2>
       <select v-model="typeFilter" aria-label="资质类型" @change="goToPage(1)">
         <option value="">全部资质</option>
         <option v-for="q in qualificationIds" :key="q" :value="q">{{ qualifications[q].label }}</option>
@@ -120,7 +121,7 @@ onBeforeUnmount(() => {
       <table class="admin-table">
         <thead>
           <tr>
-            <th>申报机构</th>
+            <th>门店 / 证照主体</th>
             <th>申请账号</th>
             <th>申报类型</th>
             <th>经营地点</th>
@@ -131,7 +132,7 @@ onBeforeUnmount(() => {
         </thead>
         <tbody>
           <tr v-for="item in items" :key="item.id">
-            <td><strong>{{ item.name }}</strong></td>
+            <td><strong>{{ item.storeName }}</strong><small class="applicant-id">{{ item.storePublicId }} · {{ item.name }}</small></td>
             <td><strong>{{ item.applicant }}</strong><small class="applicant-id">ID {{ item.applicantPublicId }}</small></td>
             <td>{{ institutionTypes[item.type] }}</td>
             <td>{{ item.siteAddress || item.storeName || '未填写' }}</td>
@@ -177,9 +178,10 @@ onBeforeUnmount(() => {
       <template v-if="selected">
         <h3>{{ selected.name }}</h3>
         <dl class="review-fields">
+          <dt>所属门店</dt><dd>{{ selected.storeName }} · {{ selected.storePublicId }}</dd>
           <dt>申请账号</dt>
           <dd>{{ selected.applicant }} <span class="applicant-id">ID {{ selected.applicantPublicId }}</span></dd>
-          <dt>申报机构名称</dt>
+          <dt>门店 / 证照主体名称</dt>
           <dd>{{ selected.name }}</dd>
           <dt>申请资质</dt>
           <dd>{{ institutionTypes[selected.type] }} · {{ applicationStatuses[selected.status] }}</dd>
@@ -201,8 +203,10 @@ onBeforeUnmount(() => {
           <dd>
             {{
               [
-                ...(selected.type === 'petStore' ? ['门店动态','招聘','宠物创作'] : []),
-                ...(selected.type === 'serviceAgency' ? ['周边服务'] : []),
+                '招聘',
+                ...(activityPublisherTypes.has(selected.type) ? ['同城线下活动'] : []),
+                ...(['petSchool','training'].includes(selected.type) ? ['学习任务'] : []),
+                ...(selected.type === 'serviceAgency' ? ['门店服务'] : []),
                 ...institutionPermissions[selected.type].map((id) => institutionContent[id].label),
               ].join('、')
             }}

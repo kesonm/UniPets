@@ -54,7 +54,7 @@ test('only approved openings at active stores appear in the job directory', {tim
     assert.equal(login.status,200)
     const admin = (path: string, method = 'GET', body?: unknown) => request('/admin/stores'+path,method,body,login.cookie)
     const store = await createStore(owner.id,'360100')
-    const secondStore = await createStore(owner.id,'440300')
+    const secondStore = await createStore(other.id,'440300')
     const mine = '/h5/jobs/mine/'+store
     const form = {title:'测试宠物美容师 '+suffix,category:'grooming',employmentType:'full-time',salary:'5000–7000 元/月',description:'洗护与日常美容'}
     const cover = 'data:image/png;base64,'+(await sharp({create:{width:24,height:20,channels:3,background:'#e8c253'}}).png().toBuffer()).toString('base64')
@@ -100,7 +100,7 @@ test('only approved openings at active stores appear in the job directory', {tim
     assert.equal((await admin('/jobs/'+id,'PATCH',{status:'rejected'})).status,409)
 
     const second = await request('/h5/jobs/mine/'+secondStore,'POST',
-      {...form,title:'测试宠物护理员 '+suffix,category:'care',employmentType:'part-time'},owner.cookie)
+      {...form,title:'测试宠物护理员 '+suffix,category:'care',employmentType:'part-time'},other.cookie)
     assert.equal(second.status,201)
     assert.equal((await admin('/jobs/'+second.data.id,'PATCH',{status:'published'})).status,200)
     const ids = async (filter = '') => (await request('/h5/jobs'+filter)).data.items.map((job: {id:string}) => job.id) as string[]
