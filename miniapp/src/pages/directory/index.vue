@@ -29,6 +29,7 @@ import LoginCard from '../../components/LoginCard.vue'
 import FloatingDeskPet from '../../components/FloatingDeskPet.vue'
 import MedicalChannel from '../../components/MedicalChannel.vue'
 import MedicalProjectDetail from '../../components/MedicalProjectDetail.vue'
+import MemorialServiceDetail from '../../components/MemorialServiceDetail.vue'
 import ProductDetail from '../../components/ProductDetail.vue'
 import StoreLink from '../../components/StoreLink.vue'
 import LoadState from '../../components/LoadState.vue'
@@ -65,10 +66,17 @@ const publicationChannel = computed(() => !forwarding.value && browse.value && i
 const publishers = useApprovedPublishers(() => !!publicationChannel.value)
 const medicalList = computed(() => browse.value && section.value === 'medical')
 const medicalProject = computed(() => item.value?.module === 'medical' && item.value.kind !== 'product' ? item.value : null)
-const medicalPetExpanded = ref(false)
-function dockMedicalPet() { medicalPetExpanded.value = false }
-onPageScroll(dockMedicalPet)
-onHide(dockMedicalPet)
+const memorialService = computed(() => item.value?.module === 'immortality' && item.value.kind !== 'product' ? item.value : null)
+const memorialScreen = computed(() => !!memorialService.value || (!item.value && !!id.value && section.value === 'immortality'))
+const detailTitle = computed(() => {
+  if (item.value?.kind === 'product') return '商品详情'
+  if (memorialScreen.value) return names.immortality
+  return section.value === 'medical' ? '项目详情' : names[section.value]
+})
+const deskPetExpanded = ref(false)
+function dockDeskPet() { deskPetExpanded.value = false }
+onPageScroll(dockDeskPet)
+onHide(dockDeskPet)
 const customChannel = computed(() => browse.value && ['charity', 'medical', 'travel', 'education'].includes(section.value))
 const searchPlaceholder = computed(() => {
   if (section.value === 'shop') return '搜索商品或商家'
@@ -191,15 +199,19 @@ const institutionStart = computed(() => {
 function previewPhoto(current:string) { uni.previewImage({current,urls:institutionPhotos.value}) }
 </script>
 <template>
-  <view v-if="!forwarding" class="screen menu-screen" :class="section === 'medical' ? 'medical-screen' : browse ? 'channel-bg-' + section : ''" :style="layout">
+  <view v-if="!forwarding" class="screen menu-screen" :style="layout"
+    :class="[
+      section === 'medical' ? 'medical-screen' : browse ? 'channel-bg-' + section : '',
+      { 'memorial-screen': memorialScreen, 'memorial-with-contact': memorialService?.institutionPhone },
+    ]">
     <BrowseToolbar v-if="browse" v-model="q"
       :placeholder="searchPlaceholder" @search="search" />
-    <BrowseToolbar v-else :title="item?.kind === 'product' ? '商品详情' : section === 'medical' ? '项目详情' : names[section]" />
+    <BrowseToolbar v-else :title="detailTitle" />
     <view v-if="browse && categories.length && !customChannel" class="browse-filters">
       <ChoiceField :model-value="category" :options="categories" appearance="filter" @update:model-value="chooseCategory" />
       <BrowseLocation @change="refresh" />
     </view>
-    <LoadState v-if="!medicalList && (section !== 'shop' || id)" :loading="loading" :error="error" @retry="refresh" />
+    <LoadState v-if="!medicalList && (section !== 'shop' || id)" :loading="loading && !memorialService" :error="error" @retry="refresh" />
     <text v-if="actionError" class="error">{{ actionError }}</text>
     <template v-if="!id">
       <template v-if="section === 'events'">
@@ -274,6 +286,8 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
     <template v-else-if="event || item">
       <MedicalProjectDetail v-if="medicalProject" :item="medicalProject" :photos="institutionPhotos" :start="institutionStart"
         @preview="previewPhoto" @call="callInstitution" @copy="copyLink" />
+      <MemorialServiceDetail v-else-if="memorialService" id="memorial-detail" :key="memorialService.id"
+        :item="memorialService" :photos="institutionPhotos" :start="institutionStart" @call="callInstitution" @copy="copyLink" />
       <view v-else class="card">
         <text class="title">{{ event?.title || item?.title }}</text>
         <StoreLink v-if="item?.storeId" :store-id="item.storeId" :name="item.provider" />
@@ -324,10 +338,12 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
       </view>
     </template>
     <ChannelPublisher v-if="publicationChannel" :id="publicationChannel + '-publisher'" :channel="publicationChannel" :publishers="publishers" />
-    <FloatingDeskPet :docked="medicalList && !medicalPetExpanded" @expand="medicalPetExpanded = true" />
+    <FloatingDeskPet :docked="(medicalList || memorialScreen) && !deskPetExpanded" @expand="deskPetExpanded = true" />
   </view>
 </template>
 <style scoped>
+.memorial-screen { min-height: 100vh; background: #faf8f3; --ink: #263041; }
+.memorial-with-contact { padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }
 .channel-bg-charity { background: linear-gradient(180deg, #fdf0ea 0%, var(--canvas) 220px); }
 .medical-screen {
   min-height: 100vh;
