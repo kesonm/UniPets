@@ -81,6 +81,9 @@ const { loading, error, refresh } = pageLoad(async () => {
   if (actRes.activity.isPublisher && showRoster.value) {
     void fetchRoster()
   }
+}, () => {
+  loginDialog.value = false
+  signupSheet.value = false
 })
 
 async function fetchRoster() {
@@ -472,7 +475,7 @@ function speciesText(sp: string) {
       </view>
     </view>
 
-    <LoginDialog v-model="loginDialog" @logged-in="refresh" />
+    <LoginDialog v-if="loginDialog && !user" @close="loginDialog = false" />
   </view>
 </template>
 

@@ -62,6 +62,9 @@ const { error, loading, refresh } = pageLoad(async () => {
     map[Number(idx)] = rec.note || ''
   }
   notes.value = map
+}, () => {
+  loginDialog.value = false
+  enrollSheet.value = false
 })
 
 function back() {
@@ -444,7 +447,7 @@ function formatDate(iso?: string | null) {
       </view>
     </view>
 
-    <LoginDialog v-model="loginDialog" @logged-in="refresh" />
+    <LoginDialog v-if="loginDialog && !user" @close="loginDialog = false" />
   </view>
 </template>
 
