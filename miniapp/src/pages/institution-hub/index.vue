@@ -10,7 +10,7 @@ import UiIcon from '../../components/UiIcon.vue'
 
 const summaries: Record<QualificationType, string> = {
   petStore: '商品上架、门店主页展示与岗位招聘',
-  serviceAgency: '周边服务、带宠出游与宠生纪念服务',
+  serviceAgency: '门店服务、带宠出游与宠生纪念服务',
   petHospital: '诊疗服务、专科门诊、老年照护与临终关怀',
   petClinic: '日常诊疗、接诊安排与老年宠物照护',
   rescue: '同城领养发布、志愿活动与救助进展',

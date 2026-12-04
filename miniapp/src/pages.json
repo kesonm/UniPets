@@ -169,7 +169,7 @@
       "path": "pages/services/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarTitleText": "宠物周边服务",
+        "navigationBarTitleText": "宠物门店服务",
         "navigationBarTextStyle": "white",
         "navigationBarBackgroundColor": "#5a3f28",
         "backgroundColor": "#faf7f2"

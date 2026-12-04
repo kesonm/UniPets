@@ -7,7 +7,7 @@ export const businessModules = {
   immortality: {title:'宠物数字永生', categories:[
     {id:'care',label:'临终关怀'}, {id:'farewell',label:'告别仪式'}, {id:'ashes-storage',label:'骨灰存放'}, {id:'temple-blessing',label:'寺庙祈福'},
   ]},
-  services: {title:'宠物周边服务', categories:[...serviceCategories, {id:'self-service',label:'自助洗护烘干'}]},
+  services: {title:'宠物门店服务', categories:[...serviceCategories, {id:'self-service',label:'自助洗护烘干'}]},
   charity: {title:'宠物公益慈善', categories:[
     {id:'activity',label:'公益活动'}, {id:'rescue',label:'救助资讯'}, {id:'adoption',label:'领养匹配'}, {id:'donation',label:'爱心捐赠'}, {id:'knowledge',label:'生命科普'},
   ]},

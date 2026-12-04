@@ -2,7 +2,7 @@ import type { H5Post } from './types'
 
 export const homeEntries = [
   { id: 'immortality', label: '宠物数字永生', icon: 'Sunny', tone: 'gold' },
-  { id: 'services', label: '宠物周边服务', icon: 'LocationFilled', tone: 'cyan' },
+  { id: 'services', label: '宠物门店服务', icon: 'LocationFilled', tone: 'cyan' },
   { id: 'friends', label: '宠物相亲交友', icon: 'ChatDotRound', tone: 'pink' },
   { id: 'stories', label: '宠物创作', icon: 'Film', tone: 'violet' },
   { id: 'charity', label: '宠物公益慈善', icon: 'Star', tone: 'coral' },

@@ -278,7 +278,7 @@ function comment() {
 
       <view class="salon-hero-copy">
         <text class="salon-eyebrow">✦  甄选实名门店 · 安心托付</text>
-        <text class="salon-title">宠物周边服务</text>
+        <text class="salon-title">宠物门店服务</text>
         <text class="salon-sub">精致洗护 SPA · 居家代养 · 上门照护 · 萌宠写真</text>
       </view>
     </view>

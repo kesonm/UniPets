@@ -23,7 +23,7 @@ const sections = [
     title: '服务与好物',
     links: [
       { name: '宠物好物', page: 'directory', module: 'shop' },
-      { name: '周边服务', page: 'directory', module: 'services' },
+      { name: '门店服务', page: 'directory', module: 'services' },
       { name: '医疗护理', page: 'directory', module: 'medical' },
       { name: '带宠出行', page: 'directory', module: 'travel' },
       { name: '公益领养', page: 'directory', module: 'charity' },

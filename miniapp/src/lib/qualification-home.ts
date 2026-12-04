@@ -8,7 +8,7 @@ export const hasStoreProductEditor = pages.pages.some(page => page.path === 'pag
 
 export type RetailFormat = 'product' | 'post' | 'story'
 const actionLabels = {
-  nearby: '周边服务', post: '门店动态', job: '招聘岗位', story: '图文创作',
+  nearby: '门店服务', post: '门店动态', job: '招聘岗位', story: '图文创作',
   video: '视频创作', eduTask: '学习任务', offlineActivity: '线下活动',
 }
 export type PublicationAction = ContentType | keyof typeof actionLabels
@@ -84,7 +84,7 @@ export const qualificationSections: Record<QualificationType, HomeSection[]> = {
     offlineActivitySection(),
   ],
   serviceAgency: [
-    { id: 'nearby', label: '周边服务', icon: 'entry-services', actions: ['nearby'], catalogFilter: 'module=services' },
+    { id: 'nearby', label: '门店服务', icon: 'entry-services', actions: ['nearby'], catalogFilter: 'module=services' },
     catalog('带宠出行', 'entry-travel', 'place', 'outing', 'guide'),
     catalog('告别纪念', 'entry-immortality', 'farewell', 'storage', 'blessing'),
     hiring,
