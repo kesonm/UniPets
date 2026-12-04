@@ -122,8 +122,47 @@ test('storefronts and cart metadata use explicit store ownership and public cont
     assert.deepEqual(new Map(metadata.data.items.map((item:{itemId:string;storeId:string|null})=>[item.itemId,item.storeId])),
       new Map([[product,main],[branchProduct,branch],[standalone,null]]))
     assert.equal((await request('/h5/catalog/cart-stores?ids=bad')).status,400)
+
+    const before = (await request(path+'/overview')).data
+    assert.equal(before.store.id,main)
+    assert.equal(before.recent.id,post.data.post.id)
+    assert.equal(before.facets.reduce((n:number,f:{count:number})=>n+Number(f.count),0),6)
+    assert.deepEqual((await request(path+'?kind=content&subtype=social')).data.items.map((i:{id:string})=>i.id),[post.data.post.id])
+    assert.deepEqual((await request(path+'?kind=business&q='+encodeURIComponent('门店招聘'))).data.items.map((i:{id:string})=>i.id),[job])
+    assert.deepEqual((await request(path+'?section=goods&subtype=food')).data.items.map((i:{id:string})=>i.id),[product])
+    const task=randomUUID()
+    await db.execute(`INSERT INTO h5_institution_applications (id,institution_id,type,store_id,phone,reference_no,notes,status)
+      SELECT ?,institution_id,'petSchool',store_id,phone,'test','','approved' FROM h5_institution_applications WHERE store_id=? AND type='petStore'`,[randomUUID(),main])
+    await db.execute(`INSERT INTO h5_education_tasks (id,qualification_id,user_id,track,stage,title,steps)
+      SELECT ?,id,?,'pet','primary','随行练习',JSON_ARRAY() FROM h5_institution_applications WHERE store_id=? AND type='petSchool'`,[task,owner.id,main])
+    assert.deepEqual(new Set((await request(path+'?section=education')).data.items.map((i:{id:string})=>i.id)),new Set([task,generic]))
+    assert.deepEqual((await request(path+'?section=education&subtype=petTask')).data.items.map((i:{id:string})=>i.id),[task])
+
+    const display = path+'/display'
+    const pin={kind:'product',id:product}
+    assert.equal((await request(display,{featured:pin},undefined,'PUT')).status,401)
+    assert.equal((await request(display,{featured:pin},visitor.cookie,'PUT')).status,404)
+    for(const inaccessible of [branchProduct,hidden]) assert.equal((await request(display,{featured:{...pin,id:inaccessible}},owner.cookie,'PUT')).status,400)
+    assert.equal((await request(display,{quickSections:['medical']},owner.cookie,'PUT')).status,403)
+    assert.equal((await request(display,{quickSections:['goods','goods']},owner.cookie,'PUT')).status,400)
+    const changes=await Promise.all([
+      request(display,{quickSections:['education','jobs','goods']},owner.cookie,'PUT'),
+      request(display,{featured:pin},owner.cookie,'PUT'),
+    ])
+    assert.deepEqual(changes.map(change=>change.status),[200,200])
+    const home=(await request(path+'/overview')).data
+    assert.deepEqual(home.quickSections,['education','jobs','goods'])
+    assert.equal(home.pinned,true)
+    assert.equal(home.featured.id,product)
+    await db.execute('UPDATE h5_catalog_items SET published=FALSE WHERE id=?',[product])
+    const fallback=(await request(path+'/overview')).data
+    assert.equal(fallback.pinned,false)
+    assert.equal(fallback.featured.section,'education')
+    assert.equal(fallback.quickSections.includes('goods'),false)
+    assert.equal((await request(display,{featured:null,quickSections:[]},owner.cookie,'PUT')).status,200)
     await db.execute('UPDATE h5_stores SET enabled=FALSE WHERE id=?',[main])
     assert.equal((await request(path)).status,404)
+    assert.equal((await request(path+'/overview')).status,404)
     assert.equal((await request('/h5/posts/'+post.data.post.id)).data.post.storeId,null)
     assert.equal((await request('/h5/stories/'+storyId)).data.story.storeId,null)
   } finally {

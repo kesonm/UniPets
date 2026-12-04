@@ -1,4 +1,5 @@
 import type { QualificationType } from '../../shared/institutions.mjs'
+import type { StoreChannel, StoreSection } from '../../shared/storefront.mjs'
 import type { Pet } from '../lib/types'
 import type { BusinessModule, StorySummary } from './business'
 import type { StoreJob } from '../../shared/h5-jobs.mjs'
@@ -99,12 +100,31 @@ export interface StoreContent {
   hasCover: boolean|number
   priceCents: number|null
   activityAt: string
+  section?: StoreChannel
+  subtype?: string
+  detailLabel?: string|null
+  venue?: string|null
+  startsAt?: string|null
+  endsAt?: string|null
+  activityStatus?: 'open'|'full'|'closed'|'ended'
+  qualificationType?: QualificationType|null
+}
+export interface StoreFacet {section:StoreChannel;subtype:string;label:string|null;count:number}
+export interface StoreOverview {
+  store:PublicStore
+  facets:StoreFacet[]
+  quickSections:StoreSection[]
+  configuredSections:StoreSection[]
+  featured:StoreContent|null
+  pinned:boolean
+  recent:StoreContent|null
 }
 export interface StoreProductCategoryGroup {
   subcategories: string[]
   hasUncategorized: boolean
 }
 export interface PublicStore {
+  districtName?: string
   publicId?: string
   qualifications?: QualificationType[]
   id: string

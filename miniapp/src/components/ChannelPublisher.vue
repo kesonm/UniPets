@@ -1,31 +1,38 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { InstitutionApplication } from '../../../shared/institutions.mjs'
+import { institutionTypes, type InstitutionApplication } from '../../../shared/institutions.mjs'
 import { user } from '../lib/client'
 import type { EducationStage } from '../lib/education'
-import { publicationChannels, type PublicationChannel } from '../lib/publication-channels'
+import { publicationChannels, type ChannelPostType, type PublicationChannel } from '../lib/publication-channels'
 import { canPublish, openPublicationForm, publicationLabel } from '../lib/qualification-home'
 import UiIcon from './UiIcon.vue'
 
 const props = defineProps<{ channel: PublicationChannel; publishers: InstitutionApplication[]; stage?: EducationStage }>()
 const config = computed(() => publicationChannels[props.channel])
-const choices = computed(() => config.value.types.flatMap(option => {
+type Choice = {id:ChannelPostType;key:string;grants:InstitutionApplication[];label:string;detail:string}
+const choices = computed(() => config.value.types.flatMap<Choice>(option => {
   const matches = props.publishers.filter(grant => canPublish(grant,option.id))
-  const grants = option.id==='eduTask' ? matches : matches.slice(0,1)
-  return grants.map(grant => ({
-    id:option.id, key:option.id==='eduTask' ? option.id+'-'+grant.type : option.id, grant,
-    label:option.id==='eduTask' ? (grant.type==='petSchool'?'宠物学习任务':'主人学习任务') : publicationLabel(option.id),
-    detail:option.description,
+  if(option.id==='eduTask') return matches.map(grant=>({
+    id:option.id, key:option.id+'-'+grant.type, grants:[grant], label:grant.type==='petSchool'?'宠物学习任务':'主人学习任务',detail:option.description,
   }))
+  return matches.length?[{id:option.id,key:option.id,grants:matches,label:publicationLabel(option.id),detail:option.description}]:[]
 }))
 const choosing = ref(false)
-function close() { choosing.value=false }
+const picked = ref('')
+const shared = computed(()=>choices.value.find(item=>item.key===picked.value))
+function close() { choosing.value=false; picked.value='' }
 watch([() => props.publishers, () => props.channel, () => user.value?.id], close, {flush:'sync'})
 function choose(key:string) {
   const option=choices.value.find(item=>item.key===key)
   if (!option || !user.value) return
+  if(option.grants.length>1){picked.value=option.key;choosing.value=true;return}
   close()
-  openPublicationForm(option.grant,option.id,props.stage)
+  openPublicationForm(option.grants[0],option.id,props.stage)
+}
+function chooseGrant(grant:InstitutionApplication) {
+  const option=shared.value
+  if(!option || !option.grants.some(item=>item.id===grant.id))return
+  close();openPublicationForm(grant,option.id,props.stage)
 }
 </script>
 
@@ -39,12 +46,15 @@ function choose(key:string) {
       <view class="modal-panel choice-panel" role="dialog" aria-label="选择帖子类型">
         <view class="choice-header">
           <view>
-            <text class="choice-heading">选择帖子类型</text>
+            <text class="choice-heading">{{shared?'选择发布资质':'选择帖子类型'}}</text>
 
           </view>
           <button :id="channel + '-cancel'" class="text-button choice-cancel" @tap="close">取消</button>
         </view>
-        <scroll-view scroll-y class="choice-list" :style="{ height: choices.length * 60 + 'px' }">
+        <scroll-view v-if="shared" scroll-y class="choice-list" :style="{height:shared.grants.length*60+'px'}">
+          <button v-for="grant in shared.grants" :key="grant.id" class="choice-row" @tap="chooseGrant(grant)">{{institutionTypes[grant.type]}}<UiIcon name="right" :size="12"/></button>
+        </scroll-view>
+        <scroll-view v-else scroll-y class="choice-list" :style="{ height: choices.length * 60 + 'px' }">
           <button v-for="row in choices" :id="channel + '-option-' + row.key" :key="row.key"
             class="choice-row" hover-class="choice-pressed" @tap="choose(row.key)">
             <view class="choice-copy">

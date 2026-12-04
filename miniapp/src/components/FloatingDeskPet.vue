@@ -16,7 +16,6 @@ const TAB_ROUTES = new Set([
   'pages/orders/index',
   'pages/pets/index',
   'pages/account/index',
-  'pages/storefront/index',
 ])
 
 const active = ref(true)

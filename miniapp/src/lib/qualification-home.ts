@@ -2,6 +2,7 @@ import { qualificationIds, activityPublisherTypes, institutionContent, instituti
 import { go, user } from './client'
 import type { EducationStage } from './education'
 import pages from '../pages.json'
+import { storeActionSection, type StoreChannel } from '../../../shared/storefront.mjs'
 
 export const hasStoreDrafts = pages.pages.some(page => page.path === 'pages/store-drafts/index')
 export const hasStoreProductEditor = pages.pages.some(page => page.path === 'pages/store-product/index')
@@ -27,10 +28,10 @@ export function canPublish(grant: InstitutionApplication, action: PublicationAct
   return institutionPermissions[grant.type].includes(action)
 }
 
-export function openPublicationForm(grant: InstitutionApplication, action: PublicationAction, stage?: EducationStage) {
+export function openPublicationForm(grant: InstitutionApplication, action: PublicationAction, stage?: EducationStage, serviceCategory?:string) {
   if (!user.value || !canPublish(grant, action)) return
   const { storeId, id } = grant
-  if (storeId && action === 'nearby') go('stores', { storeId })
+  if (storeId && action === 'nearby') go('stores', { storeId, ...(serviceCategory && {category:serviceCategory}) })
   else if (storeId && action === 'goods' && hasStoreProductEditor) go('store-product', { storeId })
   else if (action === 'job') go('store-jobs', { qualificationId: id, mode: 'write' })
   else if (storeId && action === 'post') go('feed', { storeId, mode: 'write' })
@@ -131,8 +132,9 @@ export const qualificationSections: Record<QualificationType, HomeSection[]> = {
   ],
 }
 
+export interface StorePublicationOption {key:string;action:PublicationAction;grants:InstitutionApplication[];label:string;section:StoreChannel}
 export function storePublicationOptions(records: InstitutionApplication[]) {
-  const options = new Map<string,{key:string;action:PublicationAction;grant:InstitutionApplication;label:string}>()
+  const options = new Map<string,StorePublicationOption>()
   for (const type of qualificationIds) {
     const grant = records.find(g => g.type === type && g.status === 'approved' && g.available)
     if (!grant) continue
@@ -141,7 +143,9 @@ export function storePublicationOptions(records: InstitutionApplication[]) {
         if (['post','story','video'].includes(action) || !canPublish(grant,action)) continue
         const key = action === 'eduTask' ? action + type : action
         const label = action === 'eduTask' ? (type==='petSchool' ? '宠物学习任务' : '主人学习任务') : publicationLabel(action)
-        if (!options.has(key)) options.set(key,{key,action,grant,label})
+        const existing = options.get(key)
+        if (!existing) options.set(key,{key,action,grants:[grant],label,section:storeActionSection(action)})
+        else if (!existing.grants.some(item=>item.id===grant.id)) existing.grants.push(grant)
       }
     }
   }

@@ -4,7 +4,7 @@ import { go } from '../lib/client'
 import UiIcon from './UiIcon.vue'
 
 defineProps<{ store: BoundStore; canRecruit?: boolean; draftCount?: number; jobSummary?: string; editLabel?: string }>()
-defineEmits<{ edit: [] }>()
+defineEmits<{ edit: []; display: []; published: [] }>()
 
 </script>
 
@@ -22,9 +22,15 @@ defineEmits<{ edit: [] }>()
     <button v-if="store.enabled" id="manage-publish" class="settings-row" @tap="go('institution-hub',{mode:'publish'})">
       <view class="row-icon gold"><UiIcon name="entry-stories" :size="17" /></view><text class="row-copy">发布内容</text><UiIcon name="right" :size="12" />
     </button>
+    <button v-if="store.enabled" id="manage-published" class="settings-row" @tap="$emit('published')">
+      <view class="row-icon mint"><UiIcon name="account-published" :size="17"/></view><text class="row-copy">已发布内容</text><UiIcon name="right" :size="12"/>
+    </button>
+    <button v-if="store.enabled" id="manage-display" class="settings-row" @tap="$emit('display')">
+      <view class="row-icon gold"><UiIcon name="entry-shop" :size="17"/></view><text class="row-copy">首页展示</text><UiIcon name="right" :size="12"/>
+    </button>
     <button id="manage-home-profile" class="settings-row" @tap="go('publisher-tools', { storeId:store.id, mode:'profile' })">
       <view class="row-icon mint"><UiIcon name="account-settings" :size="17" /></view>
-      <text class="row-copy">门店主页资料</text><UiIcon name="right" :size="12" />
+      <text class="row-copy">各项业务资料</text><UiIcon name="right" :size="12" />
     </button>
     <button id="manage-edit-store" class="settings-row" @tap="$emit('edit')">
       <view class="row-icon gold"><UiIcon name="account-settings" :size="17" /></view>

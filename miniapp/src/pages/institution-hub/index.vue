@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { isQualification, type InstitutionApplication, type QualificationType } from '../../../../shared/institutions.mjs'
 import type { BoundStore, MerchantStoreProfile } from '../../../../src/h5/types'
-import { api, go, toast, user } from '../../lib/client'
+import { api, toast, user } from '../../lib/client'
 import { institutionsPath } from '../../lib/institutions'
 import { currentQualification } from '../../lib/qualifications'
-import { storePublicationOptions, openPublicationForm } from '../../lib/qualification-home'
+import StorePublishMenu from '../../components/StorePublishMenu.vue'
 import { pageLoad, submitAction } from '../../lib/page'
 import InstitutionApplicationForm from '../../components/InstitutionApplicationForm.vue'
 import QualificationList from '../../components/QualificationList.vue'
@@ -16,7 +16,6 @@ import LoginCard from '../../components/LoginCard.vue'
 
 const mode = ref('open'), store = ref<BoundStore>(), records = ref<InstitutionApplication[]>([])
 const selected = ref<QualificationType>(), ready = ref(false)
-const actions = computed(() => storePublicationOptions(records.value))
 const {busy,error:actionError,run} = submitAction()
 onLoad(o => {
   mode.value = o?.mode || 'open'
@@ -55,7 +54,6 @@ function withdraw(grant:InstitutionApplication) {
   }})
 }
 async function submitted() { selected.value=undefined; toast('已提交审核'); await refresh() }
-function basePost(page:string) { if (store.value?.enabled) go(page,{storeId:store.value.id,mode:'write'}) }
 function back() { uni.navigateBack({fail:()=>uni.switchTab({url:'/pages/account/index'})}) }
 </script>
 <template>
@@ -70,21 +68,9 @@ function back() { uni.navigateBack({fail:()=>uni.switchTab({url:'/pages/account/
             :initial="currentQualification(records,selected)" @cancel="selected=undefined" @submitted="submitted" />
           <QualificationList v-else :store="store" :records="records" :busy="busy" @apply="selected=$event" @withdraw="withdraw" />
         </template>
-        <template v-else-if="mode==='publish' && store.enabled">
-          <view class="card actions"><text class="heading">门店日常</text>
-            <button @tap="basePost('feed')">社交动态</button><button @tap="basePost('story-article')">图文创作</button><button @tap="basePost('story-video')">视频创作</button>
-          </view>
-          <view v-if="actions.length" class="card actions"><text class="heading">经营业务</text>
-            <button v-for="option in actions" :key="option.key" @tap="openPublicationForm(option.grant,option.action)">{{ option.label }}</button>
-          </view>
-        </template>
+        <StorePublishMenu v-else-if="mode==='publish' && store.enabled" inline :store-id="store.id" :records="records"/>
         <text v-if="store && actionError" class="error">{{ actionError }}</text>
       </template>
     </template>
   </view>
 </template>
-<style scoped>
-.actions { display:flex; flex-wrap:wrap; gap:10px; padding:16px; }
-.actions .heading { width:100%; }
-.actions button { margin:0; padding:7px 12px; background:var(--accent-wash); color:var(--accent-ink); border-radius:12px; }
-</style>

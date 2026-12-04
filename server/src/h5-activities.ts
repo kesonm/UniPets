@@ -76,7 +76,7 @@ function makeCheckinCode() {
   return `PC-ACT-${randomBytes(3).toString('hex').toUpperCase()}`
 }
 
-function activityStatus(row: {
+export function activityStatus(row: {
   startsAt: Date
   endsAt: Date
   signupDeadline: Date
