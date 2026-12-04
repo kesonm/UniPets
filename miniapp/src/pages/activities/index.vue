@@ -237,7 +237,12 @@ function openDetail(item: OfflineActivity) {
 .act-search-input {
   flex: 1;
   min-width: 0;
-  height: 32px;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: #21301e;
   font-size: 12.5px;
 }
