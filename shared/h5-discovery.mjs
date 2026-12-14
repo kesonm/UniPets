@@ -2,6 +2,7 @@ export const postPetTypes = ['cat', 'dog', 'rabbit', 'other']
 export const postPetTypeLabels = { cat: '猫', dog: '狗', rabbit: '兔', other: '其他宠物' }
 
 export const serviceCategories = [
+  { id: 'trimming', label: '宠物修剪', terms: ['修剪', '修毛', '剪毛', '剪指甲'] },
   { id: 'grooming', label: '洗护服务', terms: ['洗护', '美容', '洗澡', '修毛', '剪毛', '剪指甲', '打结'] },
   { id: 'boarding', label: '代养服务', terms: ['代养', '寄养', '托管', '托养', '短期照顾'] },
   { id: 'home-service', label: '上门服务', terms: ['上门', '喂养', '遛狗', '遛宠', '铲屎', '换水'] },

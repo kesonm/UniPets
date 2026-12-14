@@ -27,6 +27,26 @@ page, view, text, input, textarea, picker, button, image, swiper, swiper-item, s
 .tab-screen {
   padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
 }
+.market-home, .cart-page, .identity-page, .account-page, .support-page {
+  --paper: #fffefa;
+  --canvas: #f8f7f1;
+  --ink: #253c33;
+  --muted: #59665e;
+  --border: #e2e4d9;
+  --accent: #b9d0bc;
+  --accent-strong: #264e42;
+  --accent-ink: #305747;
+  --accent-edge: #c9d5c5;
+  --accent-soft: #e6ede2;
+  --accent-wash: #f0f3e9;
+  --accent-header: #fffdf8;
+  --amount-ink: #954523;
+  color: var(--ink);
+}
+.cart-page, .identity-page {
+  min-height: 100vh;
+  background: var(--canvas);
+}
 .screen.tab-screen, .screen.menu-screen { padding-top: var(--tab-start, 14px); }
 .tab-screen .tab-leading, .menu-screen .tab-leading {
   min-height: var(--tab-row-height, 40px);

@@ -3,7 +3,7 @@ import type { ServiceCoordinates } from '../../../shared/h5-discovery.mjs'
 import type { District } from '../../../shared/h5-districts.mjs'
 import { areaLabel } from '../../../src/h5/business'
 import { api, message, toast } from './client'
-import { chooseNativeLocation, district, resolveDistrictAt } from './district'
+import { chooseNativeLocation, deviceCoordinates, district, resolveDistrictAt } from './district'
 
 export interface MapLocation {
   point: ServiceCoordinates
@@ -38,7 +38,10 @@ export async function openMapPicker(select: (location: MapLocation | null) => vo
     if (!isActive() || action === undefined) return
     if (action === 1) return select(null)
 
-    const place = await chooseNativeLocation(initial?.point, isActive)
+    // 微信选点使用 GCJ-02。设备定位不可用时仍允许手动搜索地点。
+    const center = initial?.point ?? await deviceCoordinates('gcj02').catch(() => undefined)
+    if (!isActive()) return
+    const place = await chooseNativeLocation(center && {latitude: center.latitude, longitude: center.longitude}, isActive)
     if (!isActive() || !place) return
 
     const point = {latitude:place.latitude, longitude:place.longitude}
@@ -72,5 +75,5 @@ export async function refreshBrowseDistrict() {
 }
 
 export function changeBrowseLocation() {
-  return openMapPicker(saveBrowseLocation, selectedLocation.value, !!selectedLocation.value)
+  return openMapPicker(saveBrowseLocation, undefined, !!selectedLocation.value)
 }

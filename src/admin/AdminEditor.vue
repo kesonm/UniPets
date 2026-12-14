@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { h5Areas } from '../../shared/h5-areas.mjs'
 import type { ServiceCategory } from '../../shared/h5-discovery.mjs'
 import { api, ApiError, apiUrl } from '../lib/api'
+import AdminHomePromotion from './AdminHomePromotion.vue'
 import { detailTitle, genderNames, kinds, listingGroups, speciesNames, type AdminRecord, type Section, type Store } from './admin'
 
 const props = defineProps<{section:Section;record?:AdminRecord}>()
@@ -212,4 +213,5 @@ onMounted(() => {
       <button class="admin-button admin-primary" type="submit" :disabled="busy || (usesServiceCategories && !localCategories.length)">{{ busy ? '正在保存…' : '保存' }}</button>
     </footer>
   </form>
+  <AdminHomePromotion v-if="item && (product || (item.module==='services' && item.storeId))" :key="item.id" :item-id="item.id" />
 </template>

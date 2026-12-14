@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import { publicShare } from '../../lib/public-share'
+import { onShareAppMessage } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
+import { businessModules } from '../../../../src/h5/business'
 import { adoptionStatuses } from '../../../../shared/institutions.mjs'
 import { areaLabel, type Listing } from '../../../../src/h5/business'
 import ChannelPublisher from '../../components/ChannelPublisher.vue'
 import { api, go, productCover, servicePostImage } from '../../lib/client'
 import { institutionImage } from '../../lib/institutions'
-import { openMapPicker, selectedLocation, type MapLocation } from '../../lib/location'
+import { openMapPicker, type MapLocation } from '../../lib/location'
 import { pageLoad } from '../../lib/page'
 import { useApprovedPublishers } from '../../lib/qualifications'
 import { useMenuLayout } from '../../lib/tab-page'
@@ -94,7 +97,7 @@ function chooseLocation() {
   void openMapPicker(next => {
     location.value = next
     void refresh()
-  }, location.value ?? selectedLocation.value, !!location.value)
+  }, undefined, !!location.value)
 }
 
 function switchTab(tab: CharityTab) {
@@ -133,6 +136,9 @@ function storyTag(item: Listing) {
   if (item.institutionContent === 'rescueNews' || item.category === 'rescue') return '救助进展'
   return '透明日报'
 }
+
+const share = publicShare('charity', () => ({title:'宠物公益慈善'}))
+onShareAppMessage(share.friend)
 </script>
 
 <template>
@@ -164,6 +170,11 @@ function storyTag(item: Listing) {
           <view class="mh-loupe" />
         </button>
       </template>
+    </view>
+
+
+    <view class="charity-categories">
+      <button v-for="part in businessModules.charity.categories" :key="part.id" @tap="go('charity-list',{category:part.id})">{{part.label}}</button>
     </view>
 
     <!-- 公益透明数据看板（点击数字直接切换三大视图） -->
@@ -313,6 +324,8 @@ function storyTag(item: Listing) {
 </template>
 
 <style scoped>
+.charity-categories { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; padding: 14px; }
+.charity-categories button { width: 100%; padding: 8px 3px; border-radius: 8px; color: #573c30; background: #fffaf5; font-size: 13px; }
 .journal-page {
   min-height: 100vh;
   padding-bottom: calc(40px + env(safe-area-inset-bottom));

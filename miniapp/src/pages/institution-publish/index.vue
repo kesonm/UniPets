@@ -198,7 +198,7 @@ function publish() {
           />
           <text class="sub">
             展示于机构主页和「{{
-              template.module === 'shop' ? '宠物品牌超市' : businessModules[template.module].title
+              template.module === 'shop' ? '线上超市' : businessModules[template.module].title
             }}」
           </text>
           <template v-if="product">

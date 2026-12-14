@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { publicShare } from '../../lib/public-share'
 import { computed, getCurrentInstance, ref } from 'vue'
 import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
 import type { PublicStore } from '../../../../src/h5/types'
@@ -119,22 +120,6 @@ onLoad(async options => {
   }
 })
 
-onShareAppMessage(() => {
-  const entries: [string, string][] = []
-  if (storeId.value) entries.push(['id', storeId.value])
-  if (name.value) entries.push(['name', name.value])
-  if (address.value) entries.push(['address', address.value])
-  if (cityCode.value) entries.push(['cityCode', cityCode.value])
-  if (hasCoords.value) {
-    entries.push(['lat', String(latitude.value)])
-    entries.push(['lng', String(longitude.value)])
-  }
-  const query = entries.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&')
-  return {
-    title: `${name.value || '门店位置'} · ${fullAddress.value}`,
-    path: '/pages/store-map/index' + (query ? '?' + query : ''),
-  }
-})
 
 function back() {
   uni.navigateBack({ fail: () => go('home') })
@@ -193,6 +178,9 @@ function copyAddress() {
     success: () => toast('已复制位置信息'),
   })
 }
+
+const share = publicShare('store-map', () => ({title:'门店位置',params:{id:storeId.value}}), { visible: () => Boolean(storeId.value) })
+onShareAppMessage(share.friend)
 </script>
 
 <template>

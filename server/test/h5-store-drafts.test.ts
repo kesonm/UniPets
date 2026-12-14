@@ -238,7 +238,7 @@ test('multi-SKU products, 1-5 main / 1-10 detail images, good/bad reviews, and m
     assert.equal(afterCancel.data.listing.skus[0].stock, 10)
     assert.equal(afterCancel.data.listing.skus[1].stock, 5)
 
-    // 4. Good / Bad Reviews only
+    // Older clients still submit good/bad; only scored reviews contribute to axis averages.
     const revGood = await request(
       `/h5/catalog/${productId}/reviews`,
       { rating: 'good', content: '猫咪非常爱吃！', skuName: sku1.name },
@@ -246,10 +246,13 @@ test('multi-SKU products, 1-5 main / 1-10 detail images, good/bad reviews, and m
     )
     assert.equal(revGood.status, 201)
     assert.equal(revGood.data.summary.goodRate, 100)
+    assert.equal(revGood.data.summary.averages, null)
+    assert.equal(revGood.data.review.scores, null)
 
+    const scores = {quality:3,accuracy:4,packaging:2,fulfillment:4,value:3}
     const revBad = await request(
       `/h5/catalog/${productId}/reviews`,
-      { rating: 'bad', content: '包装稍微有点压扁', skuName: sku2.name },
+      { rating: 'bad', content: '包装稍微有点压扁', skuName: sku2.name, scores },
       owner.cookie,
     )
     assert.equal(revBad.status, 201)
@@ -257,6 +260,13 @@ test('multi-SKU products, 1-5 main / 1-10 detail images, good/bad reviews, and m
     assert.equal(revBad.data.summary.good, 1)
     assert.equal(revBad.data.summary.bad, 1)
     assert.equal(revBad.data.summary.goodRate, 50)
+    assert.equal(revBad.data.summary.scoredCount,1)
+    assert.deepEqual(revBad.data.review.scores,scores)
+    assert.deepEqual(revBad.data.summary.averages,scores)
+    assert.deepEqual((await request('/h5/catalog/'+productId)).data.listing.reviewSummary.averages,scores)
+    for (const invalid of [{...scores,quality:6},{packaging:2}]) {
+      assert.equal((await request('/h5/catalog/'+productId+'/reviews',{rating:'good',content:'测试',scores:invalid},buyer.cookie)).status,400)
+    }
 
     // Invalid rating rejected
     assert.equal(
@@ -267,6 +277,14 @@ test('multi-SKU products, 1-5 main / 1-10 detail images, good/bad reviews, and m
     const onlyBad = await request(`/h5/catalog/${productId}/reviews?rating=bad`)
     assert.equal(onlyBad.data.reviews.length, 1)
     assert.equal(onlyBad.data.reviews[0].rating, 'bad')
+    assert.deepEqual(onlyBad.data.reviews[0].scores,scores)
+    const nextRating=await request('/h5/catalog/'+productId+'/reviews',
+      {rating:'good',content:'第二次购物体验',scores:{...scores,quality:4}},buyer.cookie)
+    assert.equal(nextRating.status,201)
+    assert.equal(nextRating.data.summary.scoredCount,2)
+    assert.equal(nextRating.data.summary.averages.quality,3.5)
+    const removeScored=await request('/h5/catalog/'+productId+'/reviews/'+nextRating.data.review.id,{},buyer.cookie,'DELETE')
+    assert.deepEqual(removeScored.data.summary.averages,scores)
 
     // Buyer deletes own review
     const delRev = await request(`/h5/catalog/${productId}/reviews/${revGood.data.review.id}`, {}, buyer.cookie, 'DELETE')

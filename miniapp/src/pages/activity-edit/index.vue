@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { areaLabel } from '../../../../src/h5/business'
 import {
-  activitySafetyPresets,
+  activitySafetyPresets, performanceLabels, type PerformanceType,
   createActivity,
   type ActivityAllowedSpecies,
   type ActivityPetPolicy,
@@ -21,6 +21,7 @@ function defaultDate(daysOffset: number) {
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`
 }
 
+const performance = ref<PerformanceType>()
 const qualificationId = ref('')
 const orgName = ref('')
 const title = ref('')
@@ -42,6 +43,7 @@ const photoPaths = ref<string[]>([])
 
 onLoad(async o => {
   qualificationId.value = o?.id || ''
+  if (o?.performance && Object.prototype.hasOwnProperty.call(performanceLabels, o.performance)) performance.value = o.performance as PerformanceType
   if (!qualificationId.value) return
   try {
     const res = await api<{ profile: QualificationProfile }>(
@@ -119,6 +121,7 @@ function submit() {
     const images = await Promise.all(photoPaths.value.map(p => readPhoto(p, postPhotoLimitMb)))
     const { id } = await createActivity({
       qualificationId: qualificationId.value,
+      performanceType: performance.value,
       title: cleanTitle,
       description: cleanDesc,
       startsAt,
@@ -149,7 +152,7 @@ function submit() {
     <view class="card">
       <text class="heading">发布同城线下活动</text>
       <text class="sub">
-        {{ orgName ? `主办机构：${orgName} · ` : '' }}无需选择分类，请在活动介绍中写清楚活动主题、流程与亮点。
+        {{ orgName ? `主办机构：${orgName} · ` : '' }}{{ performance ? performanceLabels[performance] : '同城活动' }}
       </text>
 
       <text class="label">活动配图（1–3 张，每张最多 {{ postPhotoLimitMb }} MB，首张为封面）</text>

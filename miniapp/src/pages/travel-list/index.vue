@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { publicShare } from '../../lib/public-share'
+import { computed, ref, watch } from 'vue'
+import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
 import { areaLabel, type Listing } from '../../../../src/h5/business'
 import { matchingTransportRoutes, type RouteEndpoints } from '../../../../src/h5/transport-routes'
-import { go, productCover, servicePostImage } from '../../lib/client'
+import { api, go, message, productCover, servicePostImage, user } from '../../lib/client'
 import { institutionImage } from '../../lib/institutions'
-import { openMapPicker, selectedLocation, type MapLocation } from '../../lib/location'
+import { openMapPicker, type MapLocation } from '../../lib/location'
 import { pageLoad } from '../../lib/page'
 import { useMenuLayout } from '../../lib/tab-page'
 import { useApprovedPublishers } from '../../lib/qualifications'
@@ -14,7 +15,8 @@ import { travelListings, type TravelCategory } from '../../lib/travel'
 import RouteCityFilter from '../../components/RouteCityFilter.vue'
 
 const metaMap: Record<TravelCategory, { title: string; note: string; badge: string }> = {
-  places: { title: '宠物专线', note: '选择出发城市或到达城市，可只选一项', badge: '托运专线' },
+  places: { title: '活体物流', note: '按起讫城市找专线，选择宠物并提交托运申请', badge: '托运专线' },
+  hotels: { title: '酒店入住', note: '选择目的地，查看携宠规则并预约入住', badge: '携宠酒店' },
   packages: { title: '出游组队', note: '周末轻露营、森林徒步与宠友主题派对', badge: '组队活动' },
   guides: { title: '带宠攻略', note: '', badge: '出行攻略' },
 }
@@ -23,17 +25,34 @@ const layout = useMenuLayout()
 const publishers = useApprovedPublishers()
 const category = ref<TravelCategory>('places')
 const keyword = ref('')
+const historyOpen=ref(false), historyError=ref(''), historyLoading=ref(false)
+const history=ref<{id:string;itemId:string;title:string;petName:string;status:string;travelDay:string;checkoutDay:string|null}[]>([])
+const statusLabels=computed<Record<string,string>>(()=>({requested:'待受理',accepted:'已受理',started:category.value==='hotels'?'已入住':'运输中',completed:category.value==='hotels'?'已退房':'已签收',cancelled:'已取消'}))
+async function toggleHistory(){
+  historyOpen.value=!historyOpen.value
+  history.value=[]
+  historyError.value=''
+  if(!historyOpen.value || !user.value)return
+  historyLoading.value=true
+  const account=user.value.id
+  try{
+    const result=await api<{bookings:typeof history.value}>('/h5/catalog/travel-bookings/mine?category='+category.value)
+    if(user.value?.id===account) history.value=result.bookings
+  }catch(error){historyError.value=message(error)}
+  finally{historyLoading.value=false}
+}
 const location = ref<MapLocation | null>(null)
 const routeFilter = ref<RouteEndpoints>({ from: '', to: '' })
 const items = ref<Listing[]>([])
 let request = 0
 
+watch(()=>user.value?.id,()=>{historyOpen.value=false;history.value=[]})
 function queryText(value = '') {
   try { return decodeURIComponent(value) } catch { return value }
 }
 
 onLoad(o => {
-  if (o?.category === 'packages' || o?.category === 'guides') category.value = o.category
+  if (o?.category === 'packages' || o?.category === 'guides' || o?.category === 'hotels') category.value = o.category
   keyword.value = queryText(o?.q)
   routeFilter.value = { from: queryText(o?.from), to: queryText(o?.to) }
 })
@@ -68,7 +87,7 @@ function chooseLocation() {
   void openMapPicker(next => {
     location.value = next
     void refresh()
-  }, location.value ?? selectedLocation.value, !!location.value)
+  }, undefined, !!location.value)
 }
 
 function coverUrl(item: Listing) {
@@ -93,6 +112,9 @@ function priceText(cents: number | null) {
 function openItem(item: Listing) {
   go('directory', { module: 'travel', id: item.id })
 }
+
+const share = publicShare('travel-list', () => ({title:currentMeta.value.title,params:{category:category.value}}))
+onShareAppMessage(share.friend)
 </script>
 
 <template>
@@ -104,16 +126,25 @@ function openItem(item: Listing) {
       <text class="tlist-topbar-title">{{ currentMeta.title }}</text>
     </view>
 
+
     <view class="tlist-head">
       <text v-if="currentMeta.note" class="tlist-note">{{ currentMeta.note }}</text>
 
+      <button v-if="user && (isRouteList || category==='hotels')" class="tlist-reset" @tap="toggleHistory">{{historyOpen?'收起记录': isRouteList?'我的托运单':'我的入住预约'}}</button>
+      <view v-if="historyOpen" class="card">
+        <text v-if="historyLoading">读取中…</text><text v-else-if="historyError" class="error">{{historyError}}</text>
+        <text v-else-if="!history.length" class="sub">暂无预约</text>
+        <button v-for="record in history" :key="record.id" @tap="go('directory',{module:'travel',id:record.itemId})">
+          {{record.title}} · {{record.petName}} · {{statusLabels[record.status]}}<text class="sub">{{record.travelDay}} {{record.checkoutDay ? '至 '+record.checkoutDay : ''}}</text>
+        </button>
+      </view>
       <!-- 宠物专线：起点 → 终点搜索条 -->
       <view v-if="isRouteList" class="route-finder">
         <RouteCityFilter :filter="routeFilter" @search="routeFilter = $event" />
       </view>
 
       <view class="tlist-meta">
-        <text class="tlist-count">共 {{ visibleItems.length }} {{ isRouteList ? '条专线' : category === 'guides' ? '篇攻略' : '项活动' }}</text>
+        <text class="tlist-count">共 {{ visibleItems.length }} {{ isRouteList ? '条专线' : category === 'guides' ? '篇攻略' : category === 'hotels' ? '家酒店' : '项活动' }}</text>
         <button v-if="isRouteList && (routeFilter.from || routeFilter.to || keyword)" class="tlist-reset" @tap="clearRouteFilter">查看全部专线</button>
         <button v-else-if="!isRouteList" class="tlist-loc" aria-label="地图选位置" @tap="chooseLocation">
           <text class="tlist-loc-text">{{ location?.district.name || '全国' }}</text>

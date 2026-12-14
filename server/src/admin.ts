@@ -5,6 +5,8 @@ import { z } from 'zod'
 import { photoThumbnail } from './assets.js'
 import { adminLogin, authLimiter, requireAuth } from './auth.js'
 import { adminSupportRouter } from './support.js'
+import { managePromotions } from './home-promotions.js'
+import { partnerReviewRouter } from './partners.js'
 import { catalogStore, catalogValues, catalogVisible, createCatalogItem, managedCatalogInput, managedCatalogUpdate } from './catalog.js'
 import { db, rows, transaction } from './db.js'
 import { HttpError } from './errors.js'
@@ -64,6 +66,8 @@ adminRouter.use(requireAuth,(req,_res,next) => {
 })
 adminRouter.get('/me',(req,res) => res.json({user:req.user}))
 adminRouter.use('/support', adminSupportRouter)
+adminRouter.use('/home-promotions', managePromotions)
+adminRouter.use('/partners', partnerReviewRouter)
 adminRouter.use('/stores/institutions',institutionReviewRouter)
 adminRouter.get('/recommendation-labels',async (_req,res) => res.json(await getRecommendationLabelSettings()))
 adminRouter.put('/recommendation-labels',async (req,res) => res.json(await updateRecommendationLabelSettings(req.body)))

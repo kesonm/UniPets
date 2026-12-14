@@ -4,13 +4,17 @@ import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { z } from 'zod'
 import { institutionContent, type ContentType } from '../../shared/institutions.mjs'
 import { applicationFrom, approvedApplication, catalogInstitutionId, catalogQualificationId } from './institution-access.js'
-import { requireAuth } from './auth.js'
+import { requireAuth, optionalAuth } from './auth.js'
 import { catalogArea, catalogKinds, catalogModules, catalogProductHasCover, catalogProvider, catalogStore, catalogVenue, catalogVisible, h5Area } from './catalog.js'
-import { rows, transaction } from './db.js'
+import { db, rows, transaction } from './db.js'
 import { districtAreaIds, districtById, knownDistrictInput } from './districts.js'
 import { HttpError } from './errors.js'
+import { publicPromotions } from './home-promotions.js'
 
+import { travelBookingRouter } from './travel-bookings.js'
 export const h5DirectoryRouter = Router()
+h5DirectoryRouter.use('/catalog/travel-bookings',travelBookingRouter)
+h5DirectoryRouter.use('/catalog/home-promotions', publicPromotions)
 export { h5Area } from './catalog.js'
 const uuid = z.string().uuid()
 
@@ -100,18 +104,59 @@ h5DirectoryRouter.get('/catalog', async (req, res) => {
   res.json({listings:(filter.page ? listings.slice(0,20) : listings).map(publicListing),hasMore:!!filter.page && listings.length>20})
 })
 
+const score = z.number().int().min(1).max(5)
+const storeReview = z.object({
+  quality:score, attitude:score, hygiene:score, value:score, accuracy:score,
+  content:z.string().trim().max(500).default(''),
+}).strict()
+h5DirectoryRouter.get('/catalog/stores/:id/reviews', optionalAuth, async (req,res) => {
+  const id = uuid.parse(req.params.id)
+  const [store] = await rows('SELECT id FROM h5_stores WHERE id=? AND enabled=TRUE',[id])
+  if (!store) throw new HttpError(404,'门店不存在')
+  const [summary] = await rows(`SELECT COUNT(*) AS total, ROUND(AVG(quality),1) AS quality,
+    ROUND(AVG(attitude),1) AS attitude, ROUND(AVG(hygiene),1) AS hygiene,
+    ROUND(AVG(value_score),1) AS value, ROUND(AVG(accuracy),1) AS accuracy FROM h5_store_reviews WHERE store_id=?`,[id])
+  const fields = 'quality,attitude,hygiene,value_score AS value,accuracy,content'
+  const reviews = await rows(`SELECT ${fields},u.display_name AS author,r.updated_at AS updatedAt
+    FROM h5_store_reviews r JOIN users u ON u.id=r.user_id WHERE store_id=? ORDER BY r.updated_at DESC,user_id LIMIT 30`,[id])
+  const [mine] = req.user ? await rows(`SELECT ${fields} FROM h5_store_reviews WHERE store_id=? AND user_id=?`,[id,req.user.id]) : []
+  res.json({summary,reviews,mine:mine??null})
+})
+h5DirectoryRouter.put('/catalog/stores/:id/reviews/mine', requireAuth, async (req,res) => {
+  const id = uuid.parse(req.params.id)
+  const data = storeReview.parse(req.body)
+  const [store] = await rows<{owner:string}>('SELECT owner_user_id AS owner FROM h5_stores WHERE id=? AND enabled=TRUE',[id])
+  if (!store) throw new HttpError(404,'门店不存在')
+  if (store.owner===req.user.id) throw new HttpError(403,'不能评价自己的门店')
+  await db.execute(`INSERT INTO h5_store_reviews (store_id,user_id,quality,attitude,hygiene,value_score,accuracy,content)
+    VALUES (?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE quality=VALUES(quality),attitude=VALUES(attitude),
+    hygiene=VALUES(hygiene),value_score=VALUES(value_score),accuracy=VALUES(accuracy),content=VALUES(content)`,
+    [id,req.user.id,data.quality,data.attitude,data.hygiene,data.value,data.accuracy,data.content])
+  res.json({ok:true})
+})
+
+const star = z.number().int().min(1,'请为每一项选择评分').max(5,'评分最高为 5 星')
+const productScores = z.object({quality:star,accuracy:star,packaging:star,fulfillment:star,value:star}).strict()
+type ProductScores = z.infer<typeof productScores>
+const reviewScoresSql = `IF(r.quality_score IS NULL,NULL,JSON_OBJECT(
+  'quality',r.quality_score,'accuracy',r.accuracy_score,'packaging',r.packaging_score,
+  'fulfillment',r.fulfillment_score,'value',r.value_score)) AS scores`
+
 async function productReviewSummary(itemId: string) {
-  const counts = await rows<{ rating: 'good' | 'bad'; total: number }>(
-    'SELECT rating, COUNT(*) AS total FROM h5_product_reviews WHERE item_id=? GROUP BY rating',
+  const [summary] = await rows<{total:number; good:number; scoredCount:number; averages:ProductScores}>(
+    `SELECT COUNT(*) AS total,COUNT(IF(rating='good',1,NULL)) AS good,COUNT(quality_score) AS scoredCount,
+       JSON_OBJECT('quality',ROUND(AVG(quality_score),1),'accuracy',ROUND(AVG(accuracy_score),1),
+       'packaging',ROUND(AVG(packaging_score),1),'fulfillment',ROUND(AVG(fulfillment_score),1),
+       'value',ROUND(AVG(value_score),1)) AS averages FROM h5_product_reviews WHERE item_id=?`,
     [itemId],
   )
-  const good = Number(counts.find(c => c.rating === 'good')?.total ?? 0)
-  const bad = Number(counts.find(c => c.rating === 'bad')?.total ?? 0)
-  const total = good + bad
+  const {total,good,scoredCount,averages} = summary
   return {
     total,
     good,
-    bad,
+    bad:total-good,
+    scoredCount,
+    averages:scoredCount ? averages : null,
     goodRate: total > 0 ? Math.round((good / total) * 100) : null,
   }
 }
@@ -242,7 +287,7 @@ h5DirectoryRouter.get('/catalog/:id/reviews', async (req, res) => {
       createdAt: Date
     }>(
       `SELECT r.id, r.item_id AS itemId, r.user_id AS userId, u.display_name AS author,
-        r.rating, r.content, r.sku_name AS skuName, r.created_at AS createdAt
+        r.rating, r.content, r.sku_name AS skuName, ${reviewScoresSql}, r.created_at AS createdAt
        FROM h5_product_reviews r
        JOIN users u ON u.id=r.user_id
        WHERE r.item_id=? ${query.rating ? 'AND r.rating=?' : ''}
@@ -270,6 +315,7 @@ h5DirectoryRouter.post('/catalog/:id/reviews', requireAuth, async (req, res) => 
   const body = z
     .object({
       rating: z.enum(['good', 'bad']),
+      scores:productScores.optional(),
       content: z.string().trim().min(1, '请填写评价内容').max(500, '评价内容最多 500 字'),
       skuName: z.string().trim().max(80).nullable().optional(),
     })
@@ -285,9 +331,11 @@ h5DirectoryRouter.post('/catalog/:id/reviews', requireAuth, async (req, res) => 
   const id = randomUUID()
   await transaction(async conn => {
     await conn.execute(
-      `INSERT INTO h5_product_reviews (id, item_id, user_id, rating, content, sku_name)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [id, itemId, req.user.id, body.rating, body.content, body.skuName || null],
+      `INSERT INTO h5_product_reviews (id,item_id,user_id,rating,content,sku_name,
+        quality_score,accuracy_score,packaging_score,fulfillment_score,value_score)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      [id,itemId,req.user.id,body.rating,body.content,body.skuName || null,body.scores?.quality ?? null,
+        body.scores?.accuracy ?? null,body.scores?.packaging ?? null,body.scores?.fulfillment ?? null,body.scores?.value ?? null],
     )
   })
 
@@ -303,7 +351,7 @@ h5DirectoryRouter.post('/catalog/:id/reviews', requireAuth, async (req, res) => 
       createdAt: Date
     }>(
       `SELECT r.id, r.item_id AS itemId, r.user_id AS userId, u.display_name AS author,
-        r.rating, r.content, r.sku_name AS skuName, r.created_at AS createdAt
+        r.rating, r.content, r.sku_name AS skuName, ${reviewScoresSql}, r.created_at AS createdAt
        FROM h5_product_reviews r JOIN users u ON u.id=r.user_id WHERE r.id=?`,
       [id],
     ),

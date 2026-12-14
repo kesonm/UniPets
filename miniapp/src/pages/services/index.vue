@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { publicShare } from '../../lib/public-share'
+import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, nextTick, ref } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onLoad, onShow, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { servicePhone, sortsByDistance, type ServiceCategory, type ServiceSort } from '../../../../shared/h5-discovery.mjs'
 import { serviceRegions } from '../../../../shared/h5-service-regions.mjs'
 import type { H5Comment, ServicePost } from '../../../../src/h5/types'
@@ -242,6 +244,11 @@ function comment() {
     reply.value = ''
   })
 }
+
+const canShareDetail = computed(() => !loading.value && !error.value && !loginDialog.value && !!id.value && post.value?.id === id.value)
+const share = publicShare('services', () => ({title:post.value?.title || '宠物养护服务',params:{id:post.value?.id}}), { timeline: canShareDetail })
+onShareAppMessage(share.friend)
+onShareTimeline(share.timeline)
 </script>
 
 <template>
@@ -278,10 +285,11 @@ function comment() {
 
       <view class="salon-hero-copy">
         <text class="salon-eyebrow">✦  甄选实名门店 · 安心托付</text>
-        <text class="salon-title">宠物门店服务</text>
+        <text class="salon-title">宠物养护服务</text>
         <text class="salon-sub">精致洗护 SPA · 居家代养 · 上门照护 · 萌宠写真</text>
       </view>
     </view>
+
 
     <!-- 极简流光类目导航 + 地区选择 -->
     <view class="salon-controls">
@@ -362,6 +370,8 @@ function comment() {
   <!-- 详情模式 -->
   <view v-else class="screen menu-screen salon-detail-page" :style="layout">
     <BrowseToolbar title="服务详情" />
+    <TimelineShare v-if="canShareDetail" />
+
     <LoadState :error="error" :loading="loading" @retry="refresh" />
     <template v-if="post && !error">
       <ServicePostCard :post="post" detail @like="like(post)" @comment="viewComments" />

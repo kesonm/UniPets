@@ -1,53 +1,41 @@
 <script setup lang="ts">
+import { publicShare } from '../../lib/public-share'
 import { ref, watch } from 'vue'
-import { onHide, onShow } from '@dcloudio/uni-app'
+import { onHide, onShow, onShareAppMessage } from '@dcloudio/uni-app'
 import type { Listing, StorySummary } from '../../../../src/h5/business'
 import type { ServicePost } from '../../../../src/h5/types'
-import { homeEntries, homeSearchKinds } from '../../../../src/h5/home'
-import {
-  activityImage,
-  activityStatusLabels,
-  formatActivityFee,
-  formatActivityRange,
-  listActivities,
-  petPolicyLabels,
-  type OfflineActivity,
-} from '../../lib/activities'
-import { money } from '../../lib/cart'
-import { api, go, message, servicePostImage } from '../../lib/client'
+import { homeSearchKinds } from '../../../../src/h5/home'
+import HomeOfferCarousel from '../../components/HomeOfferCarousel.vue'
+import { api, go, message } from '../../lib/client'
 import { locateIfAuthorized, locatingDistrict } from '../../lib/district'
-import {
-  educationStageMeta,
-  educationTaskCover,
-  formatTuition,
-  listEducationTasks,
-  type EducationTask,
-} from '../../lib/education'
 import { browseDistrict, openMapPicker, refreshBrowseDistrict, saveBrowseLocation, selectedLocation } from '../../lib/location'
 import { useTabPage } from '../../lib/tab-page'
 import FeedSection from '../../components/FeedSection.vue'
 import ShopShelf from '../../components/ShopShelf.vue'
 import UiIcon from '../../components/UiIcon.vue'
 
-const entries = homeEntries.map(entry => {
-  if (entry.id === 'friends') return { id: 'stories', label: '宠物创作', tone: entry.tone } as const
-  if (entry.id === 'stories') return { id: 'jobs', label: '宠物人才就业', tone: entry.tone } as const
-  return entry
-})
-type Destination = (typeof entries)[number]['id'] | 'activities'
+type Entry = { id: string; label: string; page: string; params?: Record<string,string> }
+const entries: Entry[] = [
+  {id:'services',label:'养护服务',page:'services'},
+  {id:'shop',label:'线上超市',page:'directory',params:{module:'shop'}},
+  {id:'medical',label:'医疗医药',page:'directory',params:{module:'medical'}},
+  {id:'travel',label:'旅游出行',page:'travel'},
+  {id:'logistics',label:'宠物物流',page:'travel-list',params:{category:'places',channel:'logistics'}},
+  {id:'activities',label:'活动交友',page:'activities'},
+  {id:'feed',label:'种草科普',page:'feed'},
+  {id:'performances',label:'演出比赛',page:'performances'},
+  {id:'education',label:'升学教育',page:'education'},
+  {id:'charity',label:'公益慈善',page:'charity'},
+  {id:'immortality',label:'数字永生',page:'immortality'},
+  {id:'care',label:'临终关怀',page:'immortality-list',params:{category:'care'}},
+  {id:'jobs',label:'求职招聘',page:'jobs'},
+  {id:'franchise',label:'招商加盟',page:'partner',params:{type:'franchise'}},
+  {id:'creator',label:'达人入驻',page:'partner',params:{type:'creator'}},
+]
 type SearchKind = (typeof homeSearchKinds)[number]['id']
 
 const tabLayout = useTabPage('pages/home/index')
 const active = ref(false)
-const actSlide = ref(0)
-const eduSlide = ref(0)
-const svcSlide = ref(0)
-
-const bannerActivities = ref<OfflineActivity[]>([])
-const bannerEducation = ref<EducationTask[]>([])
-const bannerServices = ref<ServicePost[]>([])
-let bannerReq = 0
-
 const queryInput = ref('')
 const query = ref('')
 const kind = ref<SearchKind>('shop')
@@ -68,67 +56,8 @@ onShow(() => {
 })
 onHide(() => { active.value = false })
 
-async function loadHomeBanners(area?: string) {
-  const current = ++bannerReq
-  const [actRes, eduRes, svcRes] = await Promise.all([
-    listActivities({ district: area }).catch(() => ({ activities: [] as OfflineActivity[] })),
-    listEducationTasks().catch(() => ({ tasks: [] as EducationTask[], earnedBadges: [] })),
-    api<{ posts: ServicePost[] }>(
-      '/h5/catalog/service-posts' + (area ? '?district=' + encodeURIComponent(area) : ''),
-    ).catch(() => ({ posts: [] as ServicePost[] })),
-  ])
-  if (current !== bannerReq) return
-
-  let acts = actRes.activities
-  if (!acts.length && area) {
-    const fallback = await listActivities().catch(() => ({ activities: [] as OfflineActivity[] }))
-    if (current !== bannerReq) return
-    acts = fallback.activities
-  }
-  bannerActivities.value = acts.slice(0, 6)
-  if (actSlide.value >= bannerActivities.value.length) actSlide.value = 0
-
-  bannerEducation.value = eduRes.tasks.slice(0, 6)
-  if (eduSlide.value >= bannerEducation.value.length) eduSlide.value = 0
-
-  let svcs = svcRes.posts
-  if (!svcs.length && area) {
-    const fallback = await api<{ posts: ServicePost[] }>('/h5/catalog/service-posts').catch(() => ({ posts: [] as ServicePost[] }))
-    if (current !== bannerReq) return
-    svcs = fallback.posts
-  }
-  bannerServices.value = svcs.slice(0, 6)
-  if (svcSlide.value >= bannerServices.value.length) svcSlide.value = 0
-}
-
-watch(
-  [active, () => browseDistrict.value?.id],
-  ([isActive, area]) => {
-    if (!isActive) return
-    void loadHomeBanners(area)
-  },
-  { immediate: true },
-)
-
-function openEntry(id: Destination) {
-  if (
-    id === 'stories' ||
-    id === 'jobs' ||
-    id === 'immortality' ||
-    id === 'services' ||
-    id === 'travel' ||
-    id === 'charity' ||
-    id === 'education' ||
-    id === 'activities'
-  ) {
-    go(id)
-  } else {
-    go('directory', { module: id })
-  }
-}
-
 function chooseHomeLocation() {
-  return openMapPicker(saveBrowseLocation, selectedLocation.value)
+  return openMapPicker(saveBrowseLocation)
 }
 
 async function search() {
@@ -177,202 +106,60 @@ watch([query, kind, () => browseDistrict.value?.id, retry], async ([term, target
     if (current) loading.value = false
   }
 })
+
+const share = publicShare('home', () => ({title:'拼宠宠 · 首页'}))
+onShareAppMessage(share.friend)
 </script>
 
 <template>
   <view class="market-home tab-screen" :style="tabLayout">
     <view class="market-top">
-      <view class="tab-leading market-controls">
+      <view class="tab-leading masthead">
+        <view class="wordmark"><image src="/static/brand-mark.png" mode="aspectFill" aria-hidden="true" /><text>拼宠宠</text></view>
         <button id="home-location" class="market-location" :aria-label="'地图选位置 ' + (browseDistrict?.name || '')" @tap="chooseHomeLocation">
           <UiIcon name="location" :size="13" />
           <text>{{ locatingDistrict ? '定位中' : browseDistrict?.name || '定位' }}</text>
+          <view class="chevron-down" aria-hidden="true" />
         </button>
-        <view class="market-search">
-          <UiIcon name="search" :size="15" />
-          <input v-model="queryInput" :always-embed="true" maxlength="60" placeholder="服务、商品、动态" confirm-type="search" aria-label="搜索服务、商品或动态" @confirm="search" />
-          <button @tap="search">搜索</button>
-        </view>
+      </view>
+      <view class="market-search">
+        <UiIcon name="search" :size="18" />
+        <input v-model="queryInput" :always-embed="true" maxlength="60" placeholder="搜服务、商品、宠友动态" placeholder-style="color:#75776f" confirm-type="search" aria-label="搜索服务、商品或动态" @confirm="search" />
+        <button @tap="search">搜索</button>
       </view>
     </view>
 
     <template v-if="!query">
-      <!-- 9 宫格 3D 图标入口 -->
-      <view class="market-entrances-wrap">
+      <view class="directory">
+        <view class="section-heading"><text class="section-title">全部服务</text></view>
         <view class="market-entrances" aria-label="宠物服务入口">
-          <button v-for="entry in entries" :key="entry.id" :id="'entry-' + entry.id" class="market-entry" @tap="openEntry(entry.id)">
-            <view class="market-entry-icon">
-              <image class="market-entry-art" :src="'/static/icons/home-grid-' + entry.id + '.jpg'" mode="aspectFit" aria-hidden="true" />
-            </view>
+          <button v-for="entry in entries" :key="entry.id" :id="'entry-' + entry.id" class="market-entry"
+            hover-class="entry-pressed" @tap="go(entry.page,entry.params)">
+            <image class="market-entry-art" :src="'/static/icons/channel-' + entry.id + '.png'" mode="aspectFit" aria-hidden="true" />
             <text class="market-entry-label">{{ entry.label }}</text>
           </button>
         </view>
       </view>
 
-      <!-- 三行精选 Banner（每行右上角均带「更多 ›」） -->
-      <view class="home-banners">
-        <!-- 第 1 行 Banner：同城线下活动（3D 居中景深全图轮播） -->
-        <view class="banner-block">
-          <view class="banner-head">
-            <view class="banner-head-left">
-              <view class="banner-bar forest" />
-              <text class="banner-title">同城线下活动</text>
-              <text class="banner-sub">携宠见面 · 扫码核销</text>
-            </view>
-            <button class="banner-more" @tap="go('activities')">
-              <text>更多</text>
-              <text class="banner-more-arrow">›</text>
-            </button>
-          </view>
-
-          <swiper
-            v-if="bannerActivities.length"
-            class="act-banner-swiper"
-            :current="Math.min(actSlide, bannerActivities.length - 1)"
-            :autoplay="active && bannerActivities.length > 1"
-            :interval="5000"
-            :duration="480"
-            :circular="bannerActivities.length > 1"
-            previous-margin="20px"
-            next-margin="20px"
-            @change="actSlide = $event.detail.current"
-          >
-            <swiper-item v-for="(act, idx) in bannerActivities" :key="act.id" class="act-slide-item">
-              <view
-                class="act-banner-card"
-                :class="actSlide === idx ? 'is-active' : 'is-side'"
-                @tap="go('activity-detail', { id: act.id })"
-              >
-                <image v-if="act.imageCount" class="act-bg" :src="activityImage(act.id, 1)" mode="aspectFill" lazy-load />
-                <view v-else class="act-bg act-bg-fallback" />
-                <view class="act-veil" />
-                <view class="act-overlay">
-                  <view class="act-top">
-                    <text class="act-pill status">{{ activityStatusLabels[act.status] }} · {{ petPolicyLabels[act.petPolicy] }}</text>
-                    <text class="act-pill fee">{{ formatActivityFee(act.priceCents) }}</text>
-                  </view>
-                  <view class="act-bottom">
-                    <text class="act-card-title">{{ act.title }}</text>
-                    <view class="act-meta-row">
-                      <text class="act-meta-txt">{{ formatActivityRange(act.startsAt, act.endsAt) }} · {{ act.provider }}</text>
-                      <text class="act-seats-txt">余 {{ act.remainingSeats }} 席</text>
-                    </view>
-                  </view>
-                </view>
-              </view>
-            </swiper-item>
-          </swiper>
-          <button v-else class="banner-fallback forest" @tap="go('activities')">
-            <text class="fb-title">探索同城线下宠友活动</text>
-            <text class="fb-sub">认证机构发起 · 查看近期聚会与领养日 ›</text>
-          </button>
-        </view>
-
-        <!-- 第 2 行 Banner：宠物升学与培训（学院墨蓝烫金横幅轮播） -->
-        <view class="banner-block">
-          <view class="banner-head">
-            <view class="banner-head-left">
-              <view class="banner-bar navy" />
-              <text class="banner-title">宠物升学与培训</text>
-              <text class="banner-sub">报名解锁任务 · 结业颁证</text>
-            </view>
-            <button class="banner-more" @tap="go('education')">
-              <text>更多</text>
-              <text class="banner-more-arrow">›</text>
-            </button>
-          </view>
-
-          <swiper
-            v-if="bannerEducation.length"
-            class="edu-banner-swiper"
-            :current="Math.min(eduSlide, bannerEducation.length - 1)"
-            :circular="bannerEducation.length > 2"
-            :duration="420"
-            previous-margin="14px"
-            next-margin="42px"
-            @change="eduSlide = $event.detail.current"
-          >
-            <swiper-item v-for="(task, idx) in bannerEducation" :key="task.id" class="edu-slide-item">
-              <view
-                class="edu-banner-card"
-                :class="eduSlide === idx ? 'is-active' : 'is-side'"
-                @tap="go('education-task', { id: task.id })"
-              >
-                <view class="edu-media">
-                  <image v-if="task.hasCover" class="edu-img" :src="educationTaskCover(task.id)" mode="aspectFill" lazy-load />
-                  <view v-else class="edu-img edu-img-empty">🎓</view>
-                  <text class="edu-stage-tag">{{ educationStageMeta[task.stage]?.label }}</text>
-                </view>
-                <view class="edu-copy">
-                  <text class="edu-org">{{ task.provider }} · {{ task.durationLabel }}</text>
-                  <text class="edu-card-title">{{ task.title }}</text>
-                  <text class="edu-cert">{{ task.certificateTitle }}</text>
-                  <view class="edu-foot">
-                    <text class="edu-price">{{ formatTuition(task.priceCents) }}</text>
-                    <text class="edu-cta">看大纲报名 ›</text>
-                  </view>
-                </view>
-              </view>
-            </swiper-item>
-          </swiper>
-          <button v-else class="banner-fallback navy" @tap="go('education')">
-            <text class="fb-title">宠物升学与主人培训课程</text>
-            <text class="fb-sub">启蒙幼教 → 行为小学 → 技能进阶 · 点此选课 ›</text>
-          </button>
-        </view>
-
-        <!-- 第 3 行 Banner：门店精选服务（暖奶油质感横幅轮播） -->
-        <view class="banner-block">
-          <view class="banner-head">
-            <view class="banner-head-left">
-              <view class="banner-bar warm" />
-              <text class="banner-title">门店精选服务</text>
-              <text class="banner-sub">洗护美容 · 上门喂养 · 寄养摄影</text>
-            </view>
-            <button class="banner-more" @tap="go('services')">
-              <text>更多</text>
-              <text class="banner-more-arrow">›</text>
-            </button>
-          </view>
-
-          <swiper
-            v-if="bannerServices.length"
-            class="svc-banner-swiper"
-            :current="Math.min(svcSlide, bannerServices.length - 1)"
-            :circular="bannerServices.length > 2"
-            :duration="420"
-            previous-margin="14px"
-            next-margin="48px"
-            @change="svcSlide = $event.detail.current"
-          >
-            <swiper-item v-for="(svc, idx) in bannerServices" :key="svc.id" class="svc-slide-item">
-              <view
-                class="svc-banner-card"
-                :class="svcSlide === idx ? 'is-active' : 'is-side'"
-                @tap="go('services', { id: svc.id })"
-              >
-                <image v-if="svc.imageCount" class="svc-img" :src="servicePostImage(svc.id, 1)" mode="aspectFill" lazy-load />
-                <view v-else class="svc-img svc-img-empty">✨</view>
-                <view class="svc-copy">
-                  <view class="svc-top">
-                    <text class="svc-cat">{{ svc.categoryLabel || '到店/上门服务' }}</text>
-                    <text class="svc-org">{{ svc.provider }}</text>
-                  </view>
-                  <text class="svc-card-title">{{ svc.title }}</text>
-                  <view class="svc-foot">
-                    <text v-if="svc.priceCents !== null" class="svc-price">{{ money(svc.priceCents).replace(/\.00$/, '') }}</text>
-                    <text v-else class="svc-price consult">到店咨询</text>
-                    <text class="svc-cta">预约详情 ›</text>
-                  </view>
-                </view>
-              </view>
-            </swiper-item>
-          </swiper>
-          <button v-else class="banner-fallback warm" @tap="go('services')">
-            <text class="fb-title">同城实名宠物门店服务</text>
-            <text class="fb-sub">洗护 SPA · 上门喂猫 · 精致寄养 · 立即浏览 ›</text>
-          </button>
-        </view>
+      <view class="home-offers">
+        <HomeOfferCarousel placement="deal" :active="active" />
+        <HomeOfferCarousel placement="hot" :active="active" />
       </view>
+
+      <button class="partner-banner" @tap="go('partner',{type:'host'})">
+        <view class="partner-copy">
+          <text class="partner-title">主理人入驻</text>
+          <text class="partner-detail">星级 · 白金 · 钻石礼包</text>
+          <text class="partner-link">查看权益 <text aria-hidden="true">→</text></text>
+        </view>
+        <view class="member-art" aria-hidden="true">
+          <view class="member-card card-back" />
+          <view class="member-card card-front">
+            <view class="pass-chip" /><view class="pass-line" />
+            <view class="pass-seal"><view class="seal-pad" /><view class="seal-toe toe-one" /><view class="seal-toe toe-two" /><view class="seal-toe toe-three" /></view>
+          </view>
+        </view>
+      </button>
     </template>
 
     <view v-else class="market-search-tabs">
@@ -412,481 +199,61 @@ watch([query, kind, () => browseDistrict.value?.id, retry], async ([term, target
 </template>
 
 <style scoped>
-.market-home { max-width: 500px; min-height: 100vh; margin: auto; }
-.market-top {
-  padding: var(--tab-start, 10px) 14px 4px;
-  background: var(--accent-header);
+.market-home {
+  max-width: 500px;
+  min-height: 100vh;
+  margin: auto;
+  background: #fffdf8;
+  color: #242d27;
 }
-.market-controls { display: flex; align-items: center; gap: 6px; }
-.market-search {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  min-height: 36px;
-  padding: 2px 4px 2px 10px;
-  border-radius: 22px;
-  background: var(--paper);
-}
-.market-search input {
-  flex: 1;
-  min-width: 0;
-  height: 28px;
-  min-height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  font-size: 12px;
-}
-.market-search button {
-  flex: none;
-  padding: 5px 8px;
-  border: 0;
-  border-radius: 20px;
-  background: var(--accent-strong);
-  color: var(--paper);
-  font-size: 12px;
-}
+.market-top { padding: var(--tab-start, 40px) 16px 0; }
+.masthead, .wordmark, .market-location, .market-search, .section-heading { display: flex; align-items: center; }
+.masthead { gap: 13px; }
+.wordmark { gap: 7px; flex: none; font-size: 23px; font-weight: 850; letter-spacing: -1.4px; }
+.wordmark image { width: 29px; height: 29px; border-radius: 9px; }
 .market-location {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 3px;
-  min-height: 36px;
-  max-width: 92px;
-  padding: 5px 7px;
-  border: 0;
-  border-radius: 22px;
-  background: var(--accent-wash);
-  color: var(--accent-ink);
-  font-size: 12px;
-  font-weight: 600;
+  gap: 4px; min-width: 0; min-height: 32px; max-width: 100px; padding: 0 2px;
+  background: transparent; border: 0; color: #575d52; font-weight: 550; font-size: 12px;
 }
 .market-location text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 350px) {
-  .market-controls { gap: 4px; }
-  .market-search { gap: 4px; padding-left: 7px; }
-  .market-search input { font-size: 11px; }
-  .market-search button { padding-inline: 6px; }
+.chevron-down { width: 5px; height: 5px; margin: -2px 2px 0 1px; transform: rotate(45deg); border: solid #686d61; border-width: 0 1px 1px 0; }
+.market-search {
+  gap: 9px; margin: 9px 0 14px; padding: 4px 5px 4px 12px; min-height: 40px;
+  background: #f3f2eb; border: 1px solid #e8e7df; border-radius: 13px;
 }
-.market-entrances-wrap { padding: 8px 14px 0; background: linear-gradient(var(--accent-header), var(--accent-soft) 39px, var(--canvas) 115px); }
-.market-entrances {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px 4px;
-  padding: 14px 8px 13px;
-  border: 1px solid rgba(215, 226, 205, 0.85);
-  border-radius: 20px;
-  background: #fff;
-  box-shadow: 0 10px 26px -18px rgba(36, 58, 28, 0.18);
-}
-.market-entry {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  padding: 2px 0;
-  border: 0;
-  border-radius: 14px;
-  background: transparent;
-  color: #263123;
-  font-size: 11.5px;
-  font-weight: 650;
-  line-height: 1.35;
-  transition: transform 0.16s ease;
-}
-.market-entry:active { transform: scale(0.94); }
-.market-entry-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 52px;
-  height: 52px;
-}
-.market-entry-art { display: block; width: 52px; height: 52px; }
-.market-entry-label { letter-spacing: 0.15px; }
+.market-search input { flex: 1; min-width: 0; height: 30px; min-height: 30px; padding: 0; border: 0; background: transparent; font-size: 13px; }
+.market-search button { padding: 5px 15px; border: 0; border-radius: 9px; color: #fffdf5; background: #284b3b; font-size: 12px; }
 
-/* 三行精选 Banner 公共抬头（右上角统一「更多 ›」） */
-.home-banners {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  margin-top: 14px;
-}
-.banner-block {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.banner-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0 14px;
-}
-.banner-head-left {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-}
-.banner-bar {
-  flex: none;
-  width: 4px;
-  height: 15px;
-  border-radius: 999px;
-}
-.banner-bar.forest { background: linear-gradient(180deg, #2d5526, #87b563); }
-.banner-bar.navy { background: linear-gradient(180deg, #1b3154, #d8a336); }
-.banner-bar.warm { background: linear-gradient(180deg, #b86a27, #e8b06d); }
-.banner-title {
-  color: #1f2e1c;
-  font-size: 15.5px;
-  font-weight: 800;
-  white-space: nowrap;
-}
-.banner-sub {
-  overflow: hidden;
-  color: #7d8979;
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.banner-more {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-  height: 24px;
-  margin: 0;
-  padding: 0 9px;
-  border: 1px solid #d9e3d0;
-  border-radius: 999px;
-  background: #fff;
-  color: #465b40;
-  font-size: 11px;
-  font-weight: 650;
-}
-.banner-more::after { border: 0; }
-.banner-more-arrow { font-size: 13px; line-height: 1; }
+.home-offers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 0 16px; }
 
-/* 行 1：同城线下活动 3D 居中景深 Banner */
-.act-banner-swiper { height: 186px; }
-.act-slide-item {
-  display: flex;
-  align-items: center;
-  padding: 2px 5px 14px;
-  box-sizing: border-box;
-}
-.act-banner-card {
-  position: relative;
-  width: 100%;
-  height: 168px;
-  overflow: hidden;
-  border-radius: 20px;
-  background: #22381d;
-  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.34s ease, box-shadow 0.34s ease;
-}
-.act-banner-card.is-active {
-  transform: scale(1);
-  opacity: 1;
-  box-shadow: 0 14px 26px -14px rgba(26, 48, 22, 0.42);
-}
-.act-banner-card.is-side {
-  transform: scale(0.92);
-  opacity: 0.76;
-}
-.act-bg, .act-veil { position: absolute; inset: 0; width: 100%; height: 100%; }
-.act-bg-fallback { background: linear-gradient(135deg, #2d4d26, #4b743f); }
-.act-veil { background: linear-gradient(180deg, rgba(16, 28, 14, 0.24) 0%, rgba(16, 28, 14, 0.14) 38%, rgba(15, 27, 13, 0.84) 100%); }
-.act-overlay {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  height: 100%;
-  padding: 12px 14px;
-  box-sizing: border-box;
-}
-.act-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.act-pill {
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 700;
-}
-.act-pill.status {
-  background: rgba(24, 44, 20, 0.72);
-  color: #e4f5d0;
-  backdrop-filter: blur(6px);
-}
-.act-pill.fee {
-  background: rgba(255, 255, 255, 0.94);
-  color: #a95119;
-}
-.act-bottom {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.act-card-title {
-  display: -webkit-box;
-  overflow: hidden;
-  color: #fff;
-  font-size: 16px;
-  font-weight: 800;
-  line-height: 1.32;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-.act-meta-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.act-meta-txt {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: rgba(238, 246, 230, 0.88);
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.act-seats-txt {
-  flex: none;
-  color: #d7f0b7;
-  font-size: 11px;
-  font-weight: 700;
-}
+.directory { padding: 0 12px 16px; }
+.section-heading { justify-content: space-between; padding: 0 5px; }
+.section-title { font-size: 20px; font-weight: 800; letter-spacing: -.7px; }
+.market-entrances { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 5px 0; margin-top: 8px; }
+.market-entry { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: 62px; padding: 3px 0; border: 0; border-radius: 12px; background: transparent; }
+.market-entry-art { display: block; width: 44px; height: 44px; }
+.market-entry-label { font-size: 12px; line-height: 18px; font-weight: 600; color: #30372f; white-space: nowrap; }
+.entry-pressed { background: #f4f1e8; }
 
-/* 行 2：宠物升学与培训 学院墨蓝横幅 Banner */
-.edu-banner-swiper { height: 146px; }
-.edu-slide-item {
-  padding: 2px 10px 12px 0;
-  box-sizing: border-box;
-}
-.edu-banner-card {
-  display: flex;
-  align-items: stretch;
-  gap: 11px;
-  height: 132px;
-  padding: 10px;
-  overflow: hidden;
-  border: 1px solid rgba(235, 196, 108, 0.34);
-  border-radius: 18px;
-  background: linear-gradient(145deg, #1b3154 0%, #264370 100%);
-  color: #f8f5ee;
-  box-sizing: border-box;
-  transition: transform 0.3s ease, opacity 0.3s ease;
-}
-.edu-banner-card.is-active {
-  transform: scale(1);
-  opacity: 1;
-  box-shadow: 0 12px 24px -16px rgba(20, 38, 68, 0.55);
-}
-.edu-banner-card.is-side {
-  transform: scale(0.96);
-  transform-origin: left center;
-  opacity: 0.88;
-}
-.edu-media {
-  position: relative;
-  flex: none;
-  width: 98px;
-  height: 110px;
-  overflow: hidden;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.1);
-}
-.edu-img { display: block; width: 100%; height: 100%; }
-.edu-img-empty { display: flex; align-items: center; justify-content: center; font-size: 28px; }
-.edu-stage-tag {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: rgba(216, 163, 54, 0.92);
-  color: #192b48;
-  font-size: 9.5px;
-  font-weight: 800;
-}
-.edu-copy {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  flex-direction: column;
-  gap: 4px;
-}
-.edu-org {
-  overflow: hidden;
-  color: rgba(218, 228, 244, 0.84);
-  font-size: 10.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.edu-card-title {
-  display: -webkit-box;
-  overflow: hidden;
-  color: #fffdf8;
-  font-size: 13.5px;
-  font-weight: 750;
-  line-height: 1.35;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-.edu-cert {
-  overflow: hidden;
-  color: #f6d992;
-  font-size: 10.5px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.edu-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: auto;
-}
-.edu-price {
-  color: #fae0a2;
-  font-size: 14px;
-  font-weight: 850;
-}
-.edu-cta {
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: rgba(250, 224, 162, 0.18);
-  color: #fbe5b2;
-  font-size: 10.5px;
-  font-weight: 700;
-}
-
-/* 行 3：门店精选服务 暖奶油沙龙横幅 Banner */
-.svc-banner-swiper { height: 132px; }
-.svc-slide-item {
-  padding: 2px 10px 12px 0;
-  box-sizing: border-box;
-}
-.svc-banner-card {
-  display: flex;
-  align-items: stretch;
-  gap: 11px;
-  height: 118px;
-  padding: 10px;
-  overflow: hidden;
-  border: 1px solid #ede2d0;
-  border-radius: 18px;
-  background: linear-gradient(145deg, #fffdf9 0%, #faf3e8 100%);
-  box-sizing: border-box;
-  transition: transform 0.3s ease, opacity 0.3s ease;
-}
-.svc-banner-card.is-active {
-  transform: scale(1);
-  opacity: 1;
-  box-shadow: 0 10px 22px -15px rgba(132, 84, 34, 0.28);
-}
-.svc-banner-card.is-side {
-  transform: scale(0.96);
-  transform-origin: left center;
-  opacity: 0.9;
-}
-.svc-img {
-  flex: none;
-  width: 96px;
-  height: 96px;
-  border-radius: 12px;
-  background: #f0e6d6;
-}
-.svc-img-empty { display: flex; align-items: center; justify-content: center; font-size: 26px; }
-.svc-copy {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  flex-direction: column;
-  gap: 5px;
-}
-.svc-top {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.svc-cat {
-  flex: none;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: #f3e2c8;
-  color: #8c531b;
-  font-size: 10px;
-  font-weight: 700;
-}
-.svc-org {
-  overflow: hidden;
-  color: #8b7762;
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.svc-card-title {
-  display: -webkit-box;
-  overflow: hidden;
-  color: #362719;
-  font-size: 13.5px;
-  font-weight: 750;
-  line-height: 1.36;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-.svc-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: auto;
-}
-.svc-price {
-  color: #b8531b;
-  font-size: 15px;
-  font-weight: 850;
-}
-.svc-price.consult { font-size: 12px; color: #8c531b; }
-.svc-cta {
-  color: #7c4d21;
-  font-size: 11px;
-  font-weight: 700;
-}
-
-/* 兜底 Banner */
-.banner-fallback {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  margin: 0 14px;
-  padding: 16px;
-  border: 0;
-  border-radius: 18px;
-  text-align: left;
-}
-.banner-fallback.forest { background: linear-gradient(135deg, #2d4d26, #436a39); color: #fff; }
-.banner-fallback.navy { background: linear-gradient(135deg, #1b3154, #2b4a7a); color: #fff; }
-.banner-fallback.warm { background: linear-gradient(135deg, #f8eee0, #f2dfc4); color: #462f1a; }
-.fb-title { font-size: 15px; font-weight: 800; }
-.fb-sub { font-size: 11.5px; opacity: 0.86; }
-
-.market-content { padding: 14px 14px 0; }
-.market-search-tabs { display: flex; align-items: center; justify-content: space-between; padding: 2px 14px 0; }
+.partner-banner { position: relative; display: flex; align-items: center; overflow: hidden; margin: 8px 16px 0; padding: 15px 18px; min-height: 93px; border: 0; border-radius: 16px; background: #284b3b; color: #fff8dc; text-align: left; }
+.partner-copy { z-index:1; display: flex; flex-direction: column; align-items: flex-start; }
+.partner-title { font-size: 21px; font-weight: 750; letter-spacing: -.6px; line-height:1.3; }
+.partner-detail { font-size: 11px; color: #e2e7ce; margin-top: 2px; font-weight: 500; }
+.partner-link { margin-top: 7px; font-size: 11px; color: #ffeab1; line-height: 1.2; }
+.partner-link text { padding-left: 3px; }
+.member-art { position:absolute; top:0; right:clamp(64px,20vw,84px); width:109px; height:100%; }
+.member-card { position:absolute; width:83px; height:53px; border-radius:7px; border:1px solid rgba(255,255,255,.5); }
+.card-back { top:18px; right:17px; transform:rotate(-18deg); background:#99ab8c; }
+.card-front { top:32px; right:4px; transform:rotate(8deg); background:linear-gradient(115deg,#f1d395,#fff3c9 55%,#d5b978); }
+.pass-chip { width:13px; height:9px; border:1px solid #987f4c; border-radius:3px; position:absolute; top:10px; left:10px; }
+.pass-line { width:28px; height:2px; background:#a48e60; position:absolute; left:10px; bottom:10px; }
+.pass-seal { position:absolute; right:9px; top:10px; width:24px; height:24px; transform:rotate(-12deg); }
+.seal-toe,.seal-pad { position:absolute; background:#8b7447; }
+.seal-pad { bottom:2px; left:6px; width:14px; height:11px; border-radius:60% 60% 40% 40%; }
+.seal-toe { width:5px; height:7px; border-radius:50%; }
+.toe-one { top:5px; left:3px; transform:rotate(-25deg); }.toe-two { left:10px; top:1px; }.toe-three { left:17px; top:4px; transform:rotate(24deg); }
+.market-content { padding: 14px 16px 0; }
+.market-search-tabs { display: flex; align-items: center; justify-content: space-between; padding: 2px 16px 0; }
 .market-result { display: block; width: 100%; text-align: left; }
+@media(max-width:350px){ .home-offers{margin:0 12px;gap:7px}.market-entry-label{font-size:11px}.directory{padding-left:8px;padding-right:8px} }
 </style>

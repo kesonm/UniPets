@@ -11,6 +11,8 @@ export const h5OrdersRouter = Router()
 const uuid = z.string().uuid()
 const orderInput = z.object({
   requestKey: uuid,
+  points: z.number().int().positive().max(1_000_000).optional(),
+  expectedPercent: z.number().int().min(1).max(100).optional(),
   items: z.array(z.object({
     itemId: uuid,
     skuId: uuid.nullable().optional(),
@@ -53,7 +55,8 @@ export async function withOrderItems<T extends {id:string}>(orders:T[]) {
 }
 
 h5OrdersRouter.get('/orders', requireAuth, async (req,res) => {
-  const orders = await rows<Ticket>(`SELECT o.id,o.status,o.total_cents AS totalCents,o.created_at AS createdAt,
+  const orders = await rows<Ticket>(`SELECT o.id,o.status,o.total_cents AS totalCents,o.points_spent AS pointsSpent,
+    o.discount_percent AS discountPercent,o.created_at AS createdAt,
     s.message AS supportMessage,s.resolved AS supportResolved
     FROM h5_orders o LEFT JOIN h5_order_support s ON s.order_id=o.id WHERE o.user_id=?
     ORDER BY o.created_at DESC,o.id LIMIT 100`, [req.user.id])
@@ -61,12 +64,13 @@ h5OrdersRouter.get('/orders', requireAuth, async (req,res) => {
 })
 
 h5OrdersRouter.post('/orders', requireAuth, async (req,res) => {
-  const {requestKey,items} = orderInput.parse(req.body)
+  const {requestKey,items,points,expectedPercent} = orderInput.parse(req.body)
+  if (points && (items.length!==1 || items[0].quantity!==1)) throw new HttpError(400,'请逐件兑换商品')
   const userId = req.user.id
   const order = await transaction(async conn => {
     await conn.execute('SELECT id FROM users WHERE id=? FOR UPDATE', [userId])
     const [[previous]] = await conn.execute<Ticket[]>(
-      'SELECT id,status,total_cents AS totalCents FROM h5_orders WHERE user_id=? AND request_key=?',
+      'SELECT id,status,total_cents AS totalCents,points_spent AS pointsSpent FROM h5_orders WHERE user_id=? AND request_key=?',
       [userId,requestKey])
     if (previous) {
       const [lines] = await conn.execute<OrderLine[]>(`SELECT ${lineFields} FROM h5_order_items WHERE order_id=?`, [previous.id])
@@ -75,17 +79,18 @@ h5OrdersRouter.post('/orders', requireAuth, async (req,res) => {
         (line.skuId ?? null) === (item.skuId ?? null) &&
         line.quantity === item.quantity &&
         line.unitCents === item.unitCents))
-      if (!matching) throw new HttpError(409, '此结算编号已用于另一笔订单')
-      return previous
+      if (!matching || previous.pointsSpent !== (points ?? 0)) throw new HttpError(409, '此结算编号已用于另一笔订单')
+      return {id:previous.id,status:previous.status,totalCents:previous.totalCents}
     }
 
     const sorted = items.slice().sort((a,b) => `${a.itemId}:${a.skuId ?? ''}`.localeCompare(`${b.itemId}:${b.skuId ?? ''}`))
     const orderId = randomUUID()
     const snapshots: Array<(typeof items)[number] & {skuId: string|null; skuName: string|null; title:string; provider:string}> = []
     for (const item of sorted) {
-      const [[product]] = await conn.execute<RowDataPacket[]>(`SELECT i.title,${catalogProvider} AS provider,i.price_cents AS unitCents,i.stock
+      const [[product]] = await conn.execute<RowDataPacket[]>(`SELECT i.title,${catalogProvider} AS provider,i.price_cents AS unitCents,i.stock,i.reward_points AS points
         FROM h5_catalog_items i ${catalogStore} WHERE i.id=? AND ${catalogVisible} AND i.kind='product' FOR UPDATE OF i`, [item.itemId])
       if (!product) throw new HttpError(409, '购物车内有商品已下架，请重新选择')
+      if (points && product.points !== points) throw new HttpError(409,'所需积分已更新，请重新确认兑换')
 
       let resolvedSkuId: string | null = item.skuId ?? null
       let resolvedSkuName: string | null = null
@@ -120,9 +125,21 @@ h5OrdersRouter.post('/orders', requireAuth, async (req,res) => {
       }
       snapshots.push({...item, skuId: resolvedSkuId, skuName: resolvedSkuName, title: product.title, provider: product.provider})
     }
-    const totalCents = snapshots.reduce((total,item) => total + item.quantity * item.unitCents,0)
-    await conn.execute('INSERT INTO h5_orders (id,user_id,request_key,total_cents) VALUES (?,?,?,?)',
-      [orderId,userId,requestKey,totalCents])
+    const [[host]] = await conn.execute<RowDataPacket[]>(`SELECT discount_percent AS percent FROM h5_partner_applications
+      WHERE user_id=? AND kind='host' AND status='approved'`,[userId])
+    const percent = points ? 100 : Number(host?.percent ?? 100)
+    if (expectedPercent !== undefined && expectedPercent!==percent) throw new HttpError(409,'会员折扣已更新，请重新确认结算')
+    const subtotal = snapshots.reduce((total,item) => total + item.quantity * item.unitCents,0)
+    const totalCents = points ? 0 : Math.round(subtotal*percent/100)
+    if (points) {
+      const [[account]] = await conn.execute<RowDataPacket[]>(
+        "SELECT COALESCE(SUM(quantity),0) AS balance FROM h5_wallet_entries WHERE user_id=? AND currency='points'",[userId])
+      if (Number(account.balance)<points) throw new HttpError(409,'当前积分不足')
+      await conn.execute("INSERT INTO h5_wallet_entries(id,user_id,currency,quantity,label) VALUES (?,?,'points',?,?)",
+        [randomUUID(),userId,-points,'兑换 '+snapshots[0].title.slice(0,110)])
+    }
+    await conn.execute('INSERT INTO h5_orders (id,user_id,request_key,total_cents,points_spent,discount_percent) VALUES (?,?,?,?,?,?)',
+      [orderId,userId,requestKey,totalCents,points ?? 0,percent])
     for (const item of snapshots) {
       await conn.execute(`INSERT INTO h5_order_items (order_id,item_id,sku_key,sku_id,sku_name,title,provider,unit_cents,quantity)
         VALUES (?,?,?,?,?,?,?,?,?)`, [orderId,item.itemId,item.skuId ?? '',item.skuId,item.skuName,item.title,item.provider,item.unitCents,item.quantity])
@@ -139,7 +156,8 @@ h5OrdersRouter.post('/orders', requireAuth, async (req,res) => {
 h5OrdersRouter.post('/orders/:id/cancel', requireAuth, async (req,res) => {
   const id = uuid.parse(req.params.id)
   await transaction(async conn => {
-    const [[order]] = await conn.execute<Ticket[]>('SELECT status FROM h5_orders WHERE id=? AND user_id=? FOR UPDATE', [id,req.user.id])
+    await conn.execute('SELECT id FROM users WHERE id=? FOR UPDATE',[req.user.id])
+    const [[order]] = await conn.execute<Ticket[]>('SELECT status,points_spent AS pointsSpent FROM h5_orders WHERE id=? AND user_id=? FOR UPDATE', [id,req.user.id])
     if (!order) throw new HttpError(404, '订单不存在')
     if (order.status === 'cancelled') return
     if (order.status !== 'submitted') throw new HttpError(409, '请通过售后申请处理这笔订单')
@@ -151,6 +169,10 @@ h5OrdersRouter.post('/orders/:id/cancel', requireAuth, async (req,res) => {
       await conn.execute('UPDATE h5_catalog_items SET stock=COALESCE(stock,0)+? WHERE id=?', [line.quantity,line.itemId])
     }
     await conn.execute("UPDATE h5_orders SET status='cancelled' WHERE id=?", [id])
+    if (order.pointsSpent) {
+      await conn.execute("INSERT INTO h5_wallet_entries(id,user_id,currency,quantity,label) VALUES (?,?,'points',?,'取消兑换退还积分')",
+        [randomUUID(),req.user.id,order.pointsSpent])
+    }
   })
   res.json({ok:true})
 })

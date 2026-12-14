@@ -13,10 +13,13 @@ test('WeChat code exchange, concurrent registration and private pet sessions', a
   const first = 'test_wechat_' + randomUUID()
   const second = first.toUpperCase()
   const wechatCodes = new Map([
+    ['check-new', first],
     ['first', first],
     ['concurrent', first],
     ['returning', first],
+    ['legacy-returning', first],
     ['other', second],
+    ['other-returning', second],
     ['bad-avatar', first + '-unused'],
   ])
   const publicFetch = globalThis.fetch
@@ -69,8 +72,8 @@ test('WeChat code exchange, concurrent registration and private pet sessions', a
         cookie: response.headers.get('set-cookie'),
       }
     }
-    const login = (code: string, profile?: { displayName?: string; avatarImage?: string }) =>
-      request('/auth/wechat', 'POST', { code, ...profile })
+    const login = (code: string, data?: { mode?: 'login' | 'register'; displayName?: string; avatarImage?: string }) =>
+      request('/auth/wechat', 'POST', { code, ...data })
     assert.equal((await request('/auth/wechat', 'POST', { code: 'first', openid: first })).status, 400)
     assert.equal(
       (await request('/auth/wechat', 'POST', { code: 'first' }, '', { 'X-PetCloud-Client': '' })).status,
@@ -84,14 +87,19 @@ test('WeChat code exchange, concurrent registration and private pet sessions', a
     assert.equal(exchange.mock.callCount(), 0)
     assert.equal((await login('invalid')).status, 401)
     assert.equal((await login('offline')).status, 502)
+    const unknown = await login('check-new', { mode: 'login' })
+    assert.equal(unknown.status, 200)
+    assert.equal(unknown.cookie, null)
+    assert.deepEqual(unknown.data, { needsRegistration: true })
+    assert.deepEqual(await rows('SELECT id FROM users WHERE wechat_appid=?', [appId]), [])
     const avatar = await sharp({
       create: { width: 640, height: 480, channels: 3, background: '#ffe34e' },
     }).png().toBuffer()
     const avatarImage = 'data:image/png;base64,' + avatar.toString('base64')
     assert.equal((await login('bad-avatar', { avatarImage: 'data:image/png;base64,AAAA' })).status, 400)
     const [a, b] = await Promise.all([
-      login('first', { displayName: ' 初见 ', avatarImage }),
-      login('concurrent'),
+      login('first', { mode: 'register', displayName: ' 初见 ', avatarImage }),
+      login('concurrent', { mode: 'register', displayName: ' 相遇 ', avatarImage }),
     ])
     assert.deepEqual([a.status, b.status].sort(), [200, 201])
     assert.equal(a.cookie, null)
@@ -101,7 +109,9 @@ test('WeChat code exchange, concurrent registration and private pet sessions', a
     assert.deepEqual(Object.keys(a.data.user).sort(), ['avatarVersion', 'createdAt', 'displayName', 'id', 'publicId', 'username'])
     assert.match(a.data.user.publicId, /^[A-Z]{3}[0-9]{3}$/)
     assert.equal(a.data.user.publicId, b.data.user.publicId)
-    assert.equal(a.data.user.displayName, '初见')
+    const registeredName = a.status === 201 ? '初见' : '相遇'
+    assert.equal(a.data.user.displayName, registeredName)
+    assert.equal(b.data.user.displayName, registeredName)
     assert.match(a.data.user.avatarVersion, /^[a-f0-9]{16}$/)
     assert.match(a.data.token, /^[a-f0-9]{64}$/)
     assert.deepEqual((await request('/pets', 'GET', undefined, a.data.token)).data, { pets: [] })
@@ -112,16 +122,30 @@ test('WeChat code exchange, concurrent registration and private pet sessions', a
     const id = pet.data.pet.id
     assert.equal(pet.data.pet.identityNumber, null)
     assert.equal((await request('/pets/'+id+'/identity/codes/qrcode', 'GET', undefined, a.data.token)).status, 404)
-    const again = await login('returning'),
-      other = await login('other')
+    const differentImage = await sharp(avatar).resize(32, 32).png().toBuffer()
+    const legacy = await login('legacy-returning', {
+      displayName: '旧客户端提交的新昵称',
+      avatarImage: 'data:image/png;base64,' + differentImage.toString('base64'),
+    })
+    assert.equal(legacy.status, 200)
+    assert.equal(legacy.data.user.displayName, registeredName)
+    assert.equal(legacy.data.user.avatarVersion, a.data.user.avatarVersion)
+    const again = await login('returning', { mode: 'login' })
+    const other = await login('other')
     assert.equal(again.status, 200)
     assert.equal(other.status, 201)
     assert.notEqual(other.data.user.id, a.data.user.id)
     assert.notEqual(other.data.user.publicId, a.data.user.publicId)
     assert.equal(again.data.user.publicId, a.data.user.publicId)
-    assert.equal(again.data.user.displayName, '初见')
+    assert.equal(again.data.user.displayName, registeredName)
     assert.equal(again.data.user.avatarVersion, a.data.user.avatarVersion)
+    const stored = await publicFetch(base + '/auth/profile/avatar', { headers: { Authorization: 'Bearer ' + again.data.token } })
+    assert.equal(stored.status, 200)
+    assert.equal((await sharp(Buffer.from(await stored.arrayBuffer())).metadata()).width, 256)
     assert.equal(other.data.user.avatarVersion, null)
+    const otherReturning = await login('other-returning', { mode: 'login' })
+    assert.equal(otherReturning.status, 200)
+    assert.deepEqual(otherReturning.data.user, other.data.user)
     assert.equal((await request('/pets', 'GET', undefined, again.data.token)).data.pets[0].id, id)
     assert.deepEqual((await request('/pets', 'GET', undefined, other.data.token)).data.pets, [])
     const update = { name: '小云的新名字', species: 'cat' }
@@ -219,7 +243,7 @@ test('WeChat code exchange, concurrent registration and private pet sessions', a
     )
     await db.execute('UPDATE users SET disabled_at=UTC_TIMESTAMP(3) WHERE id=?',[a.data.user.id])
     wechatCodes.set('disabled',first)
-    assert.equal((await login('disabled')).status,403)
+    assert.equal((await login('disabled', { mode: 'login' })).status,403)
     assert.equal((await request('/auth/me','GET',undefined,again.data.token)).status,401)
   } finally {
     config.wechatAppId = originalApp

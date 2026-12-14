@@ -128,7 +128,21 @@ test('approved institutions publish activities, tasks, guides and reviewed jobs 
         publishedIds.push(result.data.id)
       }
     }
-    for (const type of ['guide','blessing'] as const) {
+    const guest = await member()
+    const pet = await request('/pets',guest.cookie,'POST',{name:'小团',species:'cat'})
+    assert.equal(pet.status,201)
+    const show = await request('/h5/activities',owner.cookie,'POST',{...meeting,qualificationId:agency,performanceType:'runway'})
+    assert.equal(show.status,201)
+    publishedIds.push(show.data.id)
+    assert.ok((await request('/h5/activities?performance=runway')).data.activities.some((a:{id:string})=>a.id===show.data.id))
+    const showPath='/h5/activities/'+show.data.id
+    const entrant={contactPhone:'0791-12345678',participantRole:'contestant'}
+    assert.equal((await request(showPath+'/signup',guest.cookie,'POST',entrant)).status,400)
+    assert.equal((await request(showPath+'/signup',guest.cookie,'POST',{...entrant,petId:pet.data.pet.id})).status,201)
+    assert.equal((await request(showPath+'/signup',admin.cookie,'POST',{...entrant,participantRole:'spectator'})).status,201)
+    const roster=await request(showPath+'/signups',owner.cookie)
+    assert.deepEqual(new Set(roster.data.signups.map((s:{participantRole:string})=>s.participantRole)),new Set(['contestant','spectator']))
+    for (const type of ['guide','blessing','place','hotel'] as const) {
       const template = institutionContent[type]
       const posted = await request(root + '/applications/' + agency + '/publications', owner.cookie, 'POST', {
         type, title:'频道展示 ' + type, description:'查询对应机构发布的内容', requestKey:randomUUID(), images:[photo],
@@ -136,9 +150,45 @@ test('approved institutions publish activities, tasks, guides and reviewed jobs 
       assert.equal(posted.status, 201)
       items.push(posted.data.id)
       publishedIds.push(posted.data.id)
+      if (type === 'hotel' || type === 'place') {
+        const path='/h5/catalog/travel-bookings/'+posted.data.id
+        const payload={petId:pet.data.pet.id,travelDay:'2099-03-01',...(type==='hotel'?{checkoutDay:'2099-03-02'}:{}),phone:'+86 18888888888',details:'交接前电话联系'}
+        const first=await request(path,guest.cookie,'POST',payload)
+        assert.equal(first.status,201,JSON.stringify(first.data))
+        assert.equal((await request(path,guest.cookie,'POST',payload)).data.id,first.data.id)
+        const update=path+'/'+first.data.id+'/status'
+        assert.equal((await request(update,guest.cookie,'POST',{status:'started'})).status,403)
+        for(const status of ['accepted','started','completed']) assert.equal((await request(update,owner.cookie,'POST',{status})).status,200)
+        assert.equal((await request(path,guest.cookie)).data.bookings[0].status,'completed')
+      }
       const channel = await request('/h5/catalog?module=' + template.module + '&category=' + template.category + '&q=' + type)
       assert.ok(channel.data.listings.some((i:{id:string;qualificationId:string}) => i.id === posted.data.id && i.qualificationId === agency))
     }
+    const charityTypes = ['rescueNews','adoption','donation','petition','projectNews','volunteer','recruitment','ambassador','charityBundle'] as const
+    const testedCategories = new Set<string>()
+    for(const type of charityTypes){
+      const template = institutionContent[type]
+      const grant = type==='adoption' || type==='rescueNews' ? rescue : ids.get('charity')
+      const publication = await request(root+'/applications/'+grant+'/publications',owner.cookie,'POST',{
+        type,title:'公益栏目实测 '+type,description:'查看活动详情、机构及参与方式',requestKey:randomUUID(),
+        ...(template.kind==='enrollment' ? {startsAt:meeting.startsAt,stock:3} : {}),
+        ...(type==='adoption' ? {adoption:{petName:'小团',petType:'cat',city:'南昌市',requirements:'按时喂养'}} : {}),
+      })
+      assert.equal(publication.status,201,type+': '+JSON.stringify(publication.data))
+      const itemId=publication.data.id
+      items.push(itemId);publishedIds.push(itemId);testedCategories.add(template.category)
+      const listings=await request('/h5/catalog?module=charity&category='+template.category+'&q='+type)
+      assert.ok(listings.data.listings.some((i:{id:string})=>i.id===itemId),type)
+      assert.equal((await request('/h5/catalog/'+itemId)).data.listing.institutionContent,type)
+      if(template.kind==='enrollment'){
+        const enrollment=await request('/h5/catalog/'+itemId+'/participation',guest.cookie,'POST',{note:'公益物资或志愿活动报名'})
+        assert.equal(enrollment.status,200)
+        assert.equal(enrollment.data.engagement.status,'joined')
+      }else if(type==='adoption'){
+        assert.equal((await request(root+'/items/'+itemId+'/adoption/apply',guest.cookie,'POST',{phone:'13912345678',note:'有养宠经验'})).status,201)
+      }
+    }
+    assert.equal(testedCategories.size,9)
     const lesson = {title:'每周学习计划', badgeName:'完成训练', steps:[{title:'第一项任务'},{title:'第二项任务'}]}
     for (const type of ['petSchool','training'] as const) {
       const id = ids.get(type)!
@@ -176,7 +226,10 @@ test('approved institutions publish activities, tasks, guides and reviewed jobs 
   } finally {
     server.close()
     server.closeAllConnections()
-    for (const id of items) await db.execute('DELETE FROM h5_catalog_items WHERE id=?', [id])
+    for (const id of items) {
+      await db.execute('DELETE FROM h5_engagements WHERE item_id=?', [id])
+      await db.execute('DELETE FROM h5_catalog_items WHERE id=?', [id])
+    }
     for (const id of users) {
       await db.execute('DELETE FROM h5_institutions WHERE owner_user_id=?', [id])
       await db.execute('DELETE FROM h5_stores WHERE owner_user_id=?', [id])

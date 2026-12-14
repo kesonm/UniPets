@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { publicShare } from '../../lib/public-share'
 import { computed, ref, watch } from 'vue'
 import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
 import {
@@ -167,19 +168,6 @@ onLoad(o => {
   mineTab.value = o?.tab === 'favorites' ? 'favorites' : o?.tab === 'drafts' ? 'drafts' : 'published'
 })
 
-onShareAppMessage(() => {
-  const activeVideo = isDouyinFeed.value ? stories.value[activeVideoIdx.value] : undefined
-  if (activeVideo) {
-    return {
-      title: activeVideo.title || '拼宠宠 · 宠物视频创作',
-      path: '/pages/stories/index?id=' + activeVideo.id,
-    }
-  }
-  return {
-    title: story.value?.title || '拼宠宠 · 宠物创作社区',
-    path: '/pages/stories/index' + (mode.value === 'read' ? '?id=' + id.value : ''),
-  }
-})
 
 const isDouyinFeed = computed(
   () => mode.value === 'all' && activeTab.value === 'video' && stories.value.length > 0,
@@ -690,6 +678,12 @@ function formatDate(iso: string) {
   const d = new Date(ts)
   return `${d.getMonth() + 1}月${d.getDate()}日`
 }
+
+const share = publicShare('stories', () => {
+  const item = mode.value==='read' ? story.value : isDouyinFeed.value ? stories.value[activeVideoIdx.value] : undefined
+  return {title:item?.title || '宠物创作',params:{id:item?.id}}
+}, { visible: () => mode.value==='all' || mode.value==='read' })
+onShareAppMessage(share.friend)
 </script>
 
 <template>
@@ -726,6 +720,7 @@ function formatDate(iso: string) {
         </button>
       </view>
     </view>
+
 
     <view v-if="loading || error || actionError" class="story-state-wrap">
       <LoadState :loading="loading" :error="error" @retry="refresh" />
@@ -1260,6 +1255,7 @@ function formatDate(iso: string) {
         </swiper-item>
       </swiper>
     </template>
+
 
     <!-- 3B. 双列卡片流模式（全部 / 图文 / 我的作品 / 视频空态） -->
     <template v-else>

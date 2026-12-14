@@ -1,12 +1,13 @@
 <script setup lang="ts">
+import { publicShare } from '../../lib/public-share'
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
 import { institutionContent, institutionPermissions } from '../../../../shared/institutions.mjs'
 import { areaLabel, type Listing } from '../../../../src/h5/business'
 import UiIcon from '../../components/UiIcon.vue'
 import { api, go, productCover, servicePostImage } from '../../lib/client'
 import { institutionImage } from '../../lib/institutions'
-import { openMapPicker, selectedLocation, type MapLocation } from '../../lib/location'
+import { openMapPicker, type MapLocation } from '../../lib/location'
 import { pageLoad } from '../../lib/page'
 import { useApprovedPublisher } from '../../lib/qualifications'
 import { useMenuLayout } from '../../lib/tab-page'
@@ -32,6 +33,12 @@ onLoad(options => {
   if (match) contentType.value = match
 })
 
+const careTypes=Object.keys(notes) as MemorialType[]
+function chooseType(type:MemorialType){
+  if(contentType.value===type)return
+  contentType.value=type
+  void refresh()
+}
 const publisher = useApprovedPublisher(grant => institutionPermissions[grant.type]?.includes(contentType.value))
 
 function openPublisher() {
@@ -72,7 +79,7 @@ function chooseLocation() {
   void openMapPicker(next => {
     location.value = next
     void refresh()
-  }, location.value ?? selectedLocation.value, !!location.value)
+  }, undefined, !!location.value)
 }
 
 function coverUrl(item: Listing) {
@@ -91,6 +98,9 @@ function priceText(cents: number | null) {
 function openItem(item: Listing) {
   go('directory', { module: 'immortality', id: item.id })
 }
+
+const share = publicShare('immortality-list', () => ({title:contentTemplate.value.label,params:{category:contentTemplate.value.category}}))
+onShareAppMessage(share.friend)
 </script>
 
 <template>
@@ -101,6 +111,8 @@ function openItem(item: Listing) {
       </button>
       <text class="star-topbar-title">{{ contentTemplate.label }}</text>
     </view>
+    <view class="care-types"><button v-for="type in careTypes" :key="type" :class="{chosen:type===contentType}" @tap="chooseType(type)">{{institutionContent[type].label}}</button></view>
+
 
     <view class="star-list-head">
       <text class="star-list-note">{{ notes[contentType] }}</text>
@@ -154,6 +166,9 @@ function openItem(item: Listing) {
 </template>
 
 <style scoped>
+.care-types { display:flex; flex-wrap:wrap; gap:6px; margin:12px; }
+.care-types button { font-size:12px; border-radius:16px; background:#222c40; color:#e3e9f2; }
+.care-types .chosen { color:#1d2536; background:#f0d8a3; }
 .star-list-page {
   min-height: 100vh;
   padding-bottom: calc(32px + env(safe-area-inset-bottom));

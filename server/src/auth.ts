@@ -90,34 +90,38 @@ export const authLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 20, standar
 authRouter.post('/wechat', authLimiter, async (req, res) => {
   const data = z.object({
     code: z.string().trim().min(1).max(256),
+    mode: z.enum(['login', 'register']).optional(),
     displayName: profileName.optional(),
     avatarImage: avatarImage.optional(),
   }).strict().parse(req.body)
   const openid = await exchangeWeChatCode(data.code)
-  const image = data.avatarImage === undefined ? undefined : await resizeAvatar(data.avatarImage)
   const token = randomBytes(32).toString('hex')
   const findAccount = async () => (await rows<{id: string}>(
     'SELECT id FROM users WHERE wechat_appid=? AND wechat_openid=?', [config.wechatAppId, openid],
   ))[0]
-  const signIn = (id: string, create = false) => transaction(async conn => {
+  const signIn = (id: string, create = false, avatar?: Buffer) => transaction(async conn => {
     if (create) {
       // A reserved username and a non-scrypt marker keep this identity exclusively on WeChat login.
       await conn.execute(
         'INSERT INTO users (id,username,display_name,password_hash,wechat_appid,wechat_openid) VALUES (?,?,?,?,?,?)',
-        [id, 'wx-' + randomBytes(14).toString('hex'), '微信用户', 'wechat', config.wechatAppId, openid],
+        [id, 'wx-' + randomBytes(14).toString('hex'), data.displayName ?? '微信用户', 'wechat', config.wechatAppId, openid],
       )
       await conn.execute('INSERT INTO desktop_profiles (user_id) VALUES (?)', [id])
+      if (avatar) await storeAvatar(conn, id, avatar)
     }
     await storeSession(conn, id, token)
-    if (image) await storeAvatar(conn, id, image, data.displayName)
-    else if (data.displayName) await conn.execute('UPDATE users SET display_name=? WHERE id=?', [data.displayName, id])
     const [[account]] = await conn.execute<(RowDataPacket & AccountRow)[]>(`SELECT ${userSelect} FROM users WHERE id=?`, [id])
     return accountUser(account)
   })
   let existing = await findAccount()
   if (!existing) {
+    if (data.mode === 'login') {
+      res.json({ needsRegistration: true })
+      return
+    }
+    const avatar = data.avatarImage === undefined ? undefined : await resizeAvatar(data.avatarImage)
     try {
-      const user = await signIn(randomUUID(), true)
+      const user = await signIn(randomUUID(), true, avatar)
       res.status(201).json({ user, token })
       return
     } catch (error) {

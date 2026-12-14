@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { onShareAppMessage } from '@dcloudio/uni-app'
 import type { H5Order, WalletSummary } from '../../../../src/h5/business'
 import type { BoundStore, PersonalContentCounts, PersonalContentTab } from '../../../../src/h5/types'
-import { api, go, user } from '../../lib/client'
+import { api, go, loggingIn, user } from '../../lib/client'
 import { pageLoad } from '../../lib/page'
 import { useTabPage } from '../../lib/tab-page'
 import { orderShortcuts, type OrderFilter } from '../../lib/orders'
@@ -22,7 +22,7 @@ const emptyCounts: PersonalContentCounts = { published: 0, likes: 0, favorites: 
 const counts = ref<PersonalContentCounts>(emptyCounts)
 
 const statItems = computed<StatItem[]>(() => [
-  { id: 'points', label: '积分', value: points.value, icon: 'account-assets', run: () => openActivity('assets') },
+  { id: 'points', label: '积分', value: points.value, icon: 'account-assets', run: () => go('rewards') },
   { id: 'published', label: '发布', value: counts.value.published, icon: 'account-published', run: () => openContent('published') },
   { id: 'received-likes', label: '获赞', value: counts.value.receivedLikes ?? '—', run: () => openContent('receivedLikes') },
 ])
@@ -128,7 +128,7 @@ onShareAppMessage(() => ({
           <text v-if="user?.publicId" class="account-id">ID {{ user.publicId }}</text>
           <text v-else-if="!user" class="account-id">登录后同步宠物档案</text>
         </button>
-        <button v-if="!user" id="open-wechat-login" class="small primary account-login" @tap="loginDialog = true">登录 / 注册</button>
+        <button v-if="!user" id="open-wechat-login" class="small primary account-login" :loading="loggingIn" :disabled="loggingIn" @tap="loginDialog = true">登录 / 注册</button>
         <button v-else id="edit-account-profile" class="account-settings" aria-label="编辑资料与设置" @tap="editProfile">
           <UiIcon name="account-settings" :size="20" />
         </button>

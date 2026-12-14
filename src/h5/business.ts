@@ -7,15 +7,17 @@ export const businessModules = {
   immortality: {title:'宠物数字永生', categories:[
     {id:'care',label:'临终关怀'}, {id:'farewell',label:'告别仪式'}, {id:'ashes-storage',label:'骨灰存放'}, {id:'temple-blessing',label:'寺庙祈福'},
   ]},
-  services: {title:'宠物门店服务', categories:[...serviceCategories, {id:'self-service',label:'自助洗护烘干'}]},
+  services: {title:'宠物养护服务', categories:[...serviceCategories, {id:'self-service',label:'自助洗护烘干'}]},
   charity: {title:'宠物公益慈善', categories:[
-    {id:'activity',label:'公益活动'}, {id:'rescue',label:'救助资讯'}, {id:'adoption',label:'领养匹配'}, {id:'donation',label:'爱心捐赠'}, {id:'knowledge',label:'生命科普'},
+    {id:'rescue',label:'救助'}, {id:'adoption',label:'领养'}, {id:'donation',label:'捐赠'}, {id:'petition',label:'请愿'},
+    {id:'disclosure',label:'公示'}, {id:'activity',label:'线下活动'}, {id:'volunteers',label:'志愿者招募'},
+    {id:'ambassadors',label:'公益达人'}, {id:'bundles',label:'公益套餐'},
   ]},
   medical: {title:'宠物医疗医药', categories:[
     {id:'hospital',label:'附近医院'}, {id:'consultation',label:'问诊与转诊'}, {id:'medicine',label:'医药与护理'}, {id:'senior',label:'老年照护'},
   ]},
   travel: {title:'宠物旅游出行', categories:[
-    {id:'places',label:'宠物专线'}, {id:'packages',label:'出行套餐'}, {id:'guides',label:'带宠攻略'}, {id:'ecology',label:'户外纪念'},
+    {id:'places',label:'宠物专线'}, {id:'hotels',label:'酒店入住'}, {id:'packages',label:'出行套餐'}, {id:'guides',label:'带宠攻略'}, {id:'ecology',label:'户外纪念'},
   ]},
   education: {title:'宠物升学教育', categories:[
     {id:'online',label:'线上课程'}, {id:'training',label:'线下训练'}, {id:'creators',label:'达人教学'}, {id:'vocational',label:'职业培训'},
@@ -43,8 +45,10 @@ export interface ProductSku {
 }
 
 export type ProductReviewRating = 'good' | 'bad'
+export type ProductReviewScores = Record<'quality'|'accuracy'|'packaging'|'fulfillment'|'value',number>
 
 export interface ProductReview {
+  scores?:ProductReviewScores|null
   id: string
   itemId: string
   userId: string
@@ -56,6 +60,8 @@ export interface ProductReview {
 }
 
 export interface ProductReviewSummary {
+  scoredCount?:number
+  averages?:ProductReviewScores|null
   total: number
   good: number
   bad: number
@@ -115,6 +121,8 @@ export interface Engagement {
 }
 
 export interface H5Order {
+  pointsSpent?: number
+  discountPercent?: number
   id: string
   status: 'submitted'|'confirmed'|'completed'|'cancelled'
   totalCents: number

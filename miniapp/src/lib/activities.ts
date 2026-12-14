@@ -2,11 +2,15 @@ import type { District } from '../../../shared/h5-districts.mjs'
 import type { QualificationType } from '../../../shared/institutions.mjs'
 import { api, publicImage } from './client'
 
+export const performanceLabels = { runway: '宠物走秀', contest: '宠物赛事', show: '宠物表演', exhibition: '宠物展览' } as const
+export type PerformanceType = keyof typeof performanceLabels
+export type ParticipantRole = 'contestant' | 'spectator'
 export type ActivityPetPolicy = 'required' | 'optional' | 'none'
 export type ActivityAllowedSpecies = 'all' | 'dog' | 'cat'
 export type ActivityStatus = 'open' | 'full' | 'closed' | 'ended'
 
 export interface ActivitySignupSummary {
+  participantRole?: ParticipantRole|null
   id: string
   petId: string | null
   petName: string
@@ -25,6 +29,8 @@ export interface ActivityRosterItem extends ActivitySignupSummary {
 }
 
 export interface OfflineActivity {
+  performanceType?: PerformanceType|null
+  distanceMeters?: number|null
   id: string
   qualificationId: string
   qualificationType: QualificationType
@@ -113,14 +119,18 @@ export function formatActivityDeadline(iso: string) {
 }
 
 export function listActivities(params: {
+  performance?: PerformanceType|'all'
   page?: number
   district?: string
+  origin?: {latitude:number;longitude:number}
   cityCode?: string
   qualificationId?: string
   mine?: boolean
   q?: string
 } = {}) {
   const entries: Array<[string, string]> = []
+  if (params.origin) entries.push(['originLat',params.origin.latitude.toFixed(3)],['originLng',params.origin.longitude.toFixed(3)])
+  if (params.performance) entries.push(['performance',params.performance])
   if (params.page) entries.push(['page', String(params.page)])
   if (params.district) entries.push(['district', params.district])
   if (params.cityCode) entries.push(['cityCode', params.cityCode])
@@ -136,6 +146,7 @@ export function getActivity(id: string) {
 }
 
 export function createActivity(body: {
+  performanceType?: PerformanceType
   qualificationId: string
   title: string
   description: string
@@ -162,7 +173,7 @@ export function deleteActivity(id: string) {
 
 export function signupActivity(
   id: string,
-  body: { petId?: string | null; contactPhone: string; attendeeCount: number; note?: string },
+  body: { participantRole?: ParticipantRole; petId?: string | null; contactPhone: string; attendeeCount: number; note?: string },
 ) {
   return api<{ id: string; checkinCode: string; paidCents: number }>(
     '/h5/activities/' + encodeURIComponent(id) + '/signup',

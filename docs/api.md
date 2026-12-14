@@ -11,7 +11,7 @@
 | GET | /health | MySQL 连通性 |
 | POST | /auth/register | username, password, displayName? |
 | POST | /auth/login | username, password |
-| POST | /auth/wechat | 小程序发送一次性 `code`，可同时提交 `displayName`、`avatarImage`。首次登录自动建号并返回 201，响应为 `{ user, token }` |
+| POST | /auth/wechat | 小程序发送一次性 `code` 和 `mode: "login"`。已有账号返回 200 和 `{ user, token }`，新用户返回 200 和 `{ needsRegistration: true }`。用户确认后，使用新的 `code` 和 `mode: "register"` 提交可选的 `displayName`、`avatarImage`。创建成功返回 201 和 `{ user, token }`。若账号已存在则返回 200，沿用已保存的资料。旧客户端可省略 `mode`，自动登录或注册。 |
 | GET | /auth/me | 当前账号，`publicId` 为固定的 6 位用户 ID |
 | POST | /auth/logout | 撤销当前会话 |
 | PATCH / PUT | /auth/profile | displayName |
@@ -98,6 +98,10 @@
 小程序的门店选点使用 GCJ-02 经纬度。服务端识别城市和区县后以 WGS84 保存坐标。边界数据无法识别城市时，绑定和修改接口允许提交手动选择的 `cityCode`。
 
 `GET /admin/stores/bound` 分页读取已绑定门店，支持按门店名称、地址或电话搜索，并按营业状态筛选。
+
+管理员在「首页推荐」维护今日特惠（`deal`）和今日爆品（`hot`）。`GET /admin/home-promotions?placement=deal` 读取已选项目，`GET /admin/home-promotions/candidates?kind=service&q=关键词` 搜索可选服务，将 `kind` 改为 `product` 可搜索商品。向 `POST /admin/home-promotions` 提交 `{ placement, itemId }` 即可添加，带上原项目的 `replaceId` 会在原位置替换。使用 `DELETE /admin/home-promotions/:id?placement=deal` 移除。
+
+小程序从 `GET /h5/catalog/home-promotions?placement=deal` 分页读取同一份清单。推荐长期有效。下架或门店停用期间暂停公开展示，恢复上架或营业后沿用原配置。
 
 `GET /admin/stores/binding-codes` 返回当前 10 个绑定码和对应的二维码 `qrCode`。`GET /admin/stores/binding-codes/:slot/qr` 可单独读取一条。二维码包含 `petcloud:store:` 前缀及绑定码。商户成功绑定后会自动补发对应位置的新码，一个账号可以通过多个码登记多家门店。
 

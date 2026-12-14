@@ -48,7 +48,7 @@ function openStore() {
     </view>
 
     <view class="salon-body">
-      <text class="salon-card-title">{{ post.title }}</text>
+      <text class="salon-card-title">{{ [post.provider, post.title].filter(Boolean).join(' · ') }}</text>
 
       <view class="salon-provider-row">
         <text class="salon-provider" @tap.stop="openStore">{{ post.provider }}</text>

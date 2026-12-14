@@ -4,14 +4,24 @@
       "path": "pages/home/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarBackgroundColor": "#c2d7a7"
+        "navigationBarBackgroundColor": "#fffdf8"
       }
+    },
+    { "path": "pages/meetups/index", "style": { "navigationBarTitleText": "宠友拼玩" } },
+    {
+      "path": "pages/performances/index",
+      "style": { "navigationBarTitleText": "演出比赛" }
+    },
+    {
+      "path": "pages/digital-companion/index",
+      "style": { "navigationBarTitleText": "数字永生" }
     },
     {
       "path": "pages/pets/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarBackgroundColor": "#f6f8f2"
+        "navigationBarBackgroundColor": "#f8f7f1",
+        "backgroundColor": "#f8f7f1"
       }
     },
     {
@@ -33,7 +43,8 @@
       "path": "pages/account/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarBackgroundColor": "#c2d7a7"
+        "navigationBarBackgroundColor": "#fffdf8",
+        "backgroundColor": "#f8f7f1"
       }
     },
     {
@@ -169,7 +180,7 @@
       "path": "pages/services/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarTitleText": "宠物门店服务",
+        "navigationBarTitleText": "宠物养护服务",
         "navigationBarTextStyle": "white",
         "navigationBarBackgroundColor": "#5a3f28",
         "backgroundColor": "#faf7f2"
@@ -179,7 +190,7 @@
       "path": "pages/jobs/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarTitleText": "宠物人才就业",
+        "navigationBarTitleText": "求职招聘",
         "navigationBarBackgroundColor": "#f6f8f2"
       }
     },
@@ -306,14 +317,19 @@
       "path": "pages/orders/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarBackgroundColor": "#f6f8f2"
+        "navigationBarBackgroundColor": "#f8f7f1",
+        "backgroundColor": "#f8f7f1"
       }
+    },
+    {
+      "path": "pages/offers/index",
+      "style": { "navigationBarTitleText": "今日精选" }
     },
     {
       "path": "pages/support/index",
       "style": {
         "navigationBarTitleText": "帮助与客服",
-        "navigationBarBackgroundColor": "#f6f8f2",
+        "navigationBarBackgroundColor": "#f8f7f1",
         "disableScroll": true
       }
     },
@@ -331,6 +347,14 @@
       }
     },
     {
+      "path": "pages/partner/index",
+      "style": { "navigationBarTitleText": "合作入驻" }
+    },
+    {
+      "path": "pages/rewards/index",
+      "style": { "navigationBarTitleText": "签到与积分兑换" }
+    },
+    {
       "path": "pages/demo/index",
       "style": {
         "navigationBarTitleText": "云上宠物"
@@ -344,9 +368,9 @@
   },
   "tabBar": {
     "custom": true,
-    "color": "#5e695a",
-    "selectedColor": "#354e2c",
-    "backgroundColor": "#ffffff",
+    "color": "#66706b",
+    "selectedColor": "#254d44",
+    "backgroundColor": "#fffefa",
     "borderStyle": "white",
     "list": [
       {
@@ -356,10 +380,10 @@
         "selectedIconPath": "static/icons/nav-home-selected.png"
       },
       {
-        "pagePath": "pages/friends/index",
-        "text": "交友",
-        "iconPath": "static/icons/nav-friends.png",
-        "selectedIconPath": "static/icons/nav-friends-selected.png"
+        "pagePath": "pages/support/index",
+        "text": "客服",
+        "iconPath": "static/icons/nav-support.png",
+        "selectedIconPath": "static/icons/nav-support-selected.png"
       },
       {
         "pagePath": "pages/orders/index",

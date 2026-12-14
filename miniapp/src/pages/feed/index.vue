@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { publicShare } from '../../lib/public-share'
 import { ref, computed, watch } from 'vue'
 import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
 import type { H5Post, H5Comment, H5Social } from '../../../../src/h5/types'
 import { areaLabel } from '../../../../src/h5/business'
-import { examplePosts, feedSorting } from '../../../../src/h5/home'
+import { examplePosts } from '../../../../src/h5/home'
 import type { Pet, Asset } from '../../../../src/lib/types'
 import { api, user, go, publicImage, confirm, toast, downloadAsset } from '../../lib/client'
 import { deleteStoreDraft, getStoreDraft, saveStoreDraft } from '../../lib/drafts'
@@ -11,8 +12,9 @@ import { publishingStoreOptions } from '../../lib/stores'
 import { listPets } from '../../lib/pets'
 import { pageLoad, submitAction } from '../../lib/page'
 import { homeImage } from '../../lib/home'
-import { changeBrowseLocation, openMapPicker, selectedLocation, selectedLocationLabel, type MapLocation } from '../../lib/location'
+import { browseDistrict, changeBrowseLocation, openMapPicker, selectedLocation, selectedLocationLabel, type MapLocation } from '../../lib/location'
 import { useMenuLayout } from '../../lib/tab-page'
+import ListingAttachment from '../../components/ListingAttachment.vue'
 import BrowseToolbar from '../../components/BrowseToolbar.vue'
 import LoadState from '../../components/LoadState.vue'
 import LoginCard from '../../components/LoginCard.vue'
@@ -26,6 +28,9 @@ const mode = ref('all'),
   sort = ref('recommended'),
   page = ref(1),
   more = ref(false)
+const feedSorting = [{id:'following',name:'关注'},{id:'recommended',name:'推荐'},{id:'city',name:'同城'}]
+const attachment = ref<NonNullable<H5Post['attachment']> | null>(null)
+let feedRequest = 0
 const example = computed(() => examplePosts.find((post) => post.id === id.value))
 const postLocation = ref<MapLocation | null>(null)
 const topic = ref('daily'),
@@ -110,12 +115,14 @@ onLoad((q) => {
   if (mode.value === 'write') uni.setNavigationBarTitle({ title: draftId.value ? '编辑动态草稿' : '发动态' })
   if (q?.tab === 'favorites') mineTab.value = 'favorites'
 })
-onShareAppMessage(() => ({
-  title: current.value?.title || '拼宠宠社区',
-  path: '/pages/feed/index' + (id.value ? '?id=' + id.value : ''),
-}))
 async function fetchPage(n: number) {
-  const district = sort.value === 'near' ? selectedLocation.value?.district.id : undefined
+  const request = ++feedRequest
+  const district = sort.value === 'city' ? browseDistrict.value?.id : undefined
+  if ((sort.value === 'following' && !user.value) || (sort.value === 'city' && !district)) {
+    posts.value = []
+    more.value = false
+    return
+  }
   const result = await api<{ posts: H5Post[]; hasMore: boolean }>(
     '/h5/posts?sort=' +
       sort.value +
@@ -125,6 +132,7 @@ async function fetchPage(n: number) {
       encodeURIComponent(query.value) +
       (district ? '&district=' + encodeURIComponent(district) : ''),
   )
+  if (request !== feedRequest) return
   posts.value = n === 1 ? result.posts : posts.value.concat(result.posts)
   more.value = result.hasMore
   page.value = n
@@ -149,6 +157,7 @@ async function load() {
         if (typeof d.topic === 'string' && topics.some(t => t.id === d.topic)) topic.value = d.topic
         if (typeof d.petType === 'string' && otherPetTypes.some(t => t.id === d.petType)) petType.value = d.petType
         if (typeof d.storeId === 'string') storeId.value = d.storeId
+        if (d.attachment && typeof d.attachment === 'object') attachment.value = d.attachment as NonNullable<H5Post['attachment']>
         if (d.location && typeof d.location === 'object') postLocation.value = d.location as MapLocation
         setTimeout(() => { restoringDraft.value = false }, 0)
       }
@@ -193,6 +202,7 @@ const { error, loading, refresh } = pageLoad(load, () => {
   storeId.value = ''
   draftHydrated.value = false
   editingStore.value = false
+  attachment.value = null
 })
 const { run, busy, error: actionError } = submitAction()
 function setSort(value: string) {
@@ -224,6 +234,7 @@ function saveFeedDraft() {
         petType: petType.value,
         storeId: storeId.value || draftTargetStoreId.value,
         location: postLocation.value,
+        attachment: attachment.value,
       },
     })
     draftId.value = saved.id
@@ -238,6 +249,7 @@ function publish() {
       title: title.value,
       body: body.value,
       area: postLocation.value?.district.id ?? null,
+      itemId: attachment.value?.id,
       topic: topic.value,
       ...(storeId.value ? {storeId:storeId.value} : {}),
       ...(selectedPet.value?.species === 'other' ? { petType: petType.value } : {}),
@@ -246,6 +258,15 @@ function publish() {
     uni.redirectTo({ url: '/pages/feed/index?id=' + r.post.id })
   })
 }
+function followAuthor() {
+  if (!user.value) return toast('请先登录后关注')
+  return run(async () => {
+    if (!current.value) return
+    const {following} = await api<{following:boolean}>('/h5/posts/'+id.value+'/follow','PUT',{active:!current.value.following})
+    current.value.following = following
+  })
+}
+watch(() => browseDistrict.value?.id, () => { if (sort.value === 'city') void refresh() })
 function editStore() {
   return run(async () => {
     const options = await publishingStoreOptions()
@@ -303,7 +324,7 @@ const favorited = computed(() => Boolean(social.value?.savedIds.includes(id.valu
 const nonDetailTitle = computed(() => {
   if (mode.value === 'write') return draftId.value ? '编辑动态草稿' : '发动态'
   if (mode.value === 'mine') return '我的动态'
-  return '社区动态'
+  return '种草科普'
 })
 function back() {
   uni.navigateBack({ fail: () => go('home') })
@@ -329,6 +350,9 @@ function openPhotoSheet() {
 function previewPostImage() {
   if (postImageUrl.value) uni.previewImage({ urls: [postImageUrl.value], current: postImageUrl.value })
 }
+
+const share = publicShare('feed', () => ({title:current.value?.title || '种草科普',params:{id:mode.value==='detail' ? current.value?.id : undefined}}), { visible: () => mode.value==='all' || mode.value==='detail' })
+onShareAppMessage(share.friend)
 </script>
 <template>
   <!-- 动态详情页（自定义顶栏 + 满宽大图 + 下方标题文案） -->
@@ -366,6 +390,7 @@ function previewPostImage() {
       </view>
     </view>
 
+
     <view v-if="loading || error || actionError || (!user && mode === 'private')" class="post-state-wrap">
       <LoadState :error="error" :loading="loading" @retry="refresh" />
       <text v-if="actionError" class="error">{{ actionError }}</text>
@@ -387,6 +412,10 @@ function previewPostImage() {
         <text class="post-article-title">{{ current.title }}</text>
         <text v-if="current.body" class="post-article-body">{{ current.body }}</text>
 
+        <button v-if="user && !owned && !example && mode === 'detail'" class="small" :disabled="busy" @tap="followAuthor">{{ current.following ? '已关注作者' : '关注作者' }}</button>
+        <button v-if="current.attachment" class="attachment-card" @tap="go('directory', {id: current.attachment.id, module: current.attachment.module})">
+          {{ current.attachment.kind === 'product' ? '相关商品' : '相关服务' }} · {{ current.attachment.title }} ›
+        </button>
         <view class="post-meta-bar">
           <text v-if="current.petName" class="post-meta-chip"># {{ current.petName }}</text>
           <text v-if="current.storeId && current.author" class="post-meta-chip">作者 {{ current.author }}</text>
@@ -618,6 +647,7 @@ function previewPostImage() {
             </view>
           </view>
 
+          <ListingAttachment v-model="attachment" />
           <view v-if="stores.length > 1" class="compose-row">
             <view class="compose-row-icon"><UiIcon name="entry-shop" :size="17" /></view>
             <text class="compose-row-label">发布门店</text>
@@ -682,6 +712,7 @@ function previewPostImage() {
   <!-- 列表 / 我的 模式 -->
   <view v-else class="screen menu-screen" :style="layout">
     <BrowseToolbar :title="nonDetailTitle" />
+
     <LoadState :error="error" :loading="loading" @retry="refresh" />
     <text v-if="actionError" class="error">{{ actionError }}</text>
     <LoginCard v-if="!user && mode === 'mine'" />
@@ -711,16 +742,17 @@ function previewPostImage() {
         </view>
         <button class="small primary" @tap="go('feed', { mode: 'write' })">发动态</button>
       </view>
-      <button v-if="sort === 'near'" class="text-button" @tap="changeBrowseLocation">{{ selectedLocationLabel }}</button>
+      <button v-if="sort === 'city'" class="text-button" @tap="changeBrowseLocation">{{ browseDistrict?.name || selectedLocationLabel }}</button>
     </view>
     <view v-if="mode === 'mine' && user" class="chips">
       <button :class="['chip', { active: mineTab === 'published' }]" @tap="mineTab = 'published'">我的发布</button>
       <button :class="['chip', { active: mineTab === 'favorites' }]" @tap="mineTab = 'favorites'">收藏</button>
       <button v-if="mineTab === 'favorites'" class="chip" @tap="go('stories', { mode: 'mine', tab: 'favorites' })">短剧收藏</button>
     </view>
+    <LoginCard v-if="mode === 'all' && sort === 'following' && !user" />
     <template v-if="mode === 'all' || (mode === 'mine' && user)">
       <PostGrid :posts="visiblePosts" @view="go('feed', { id: $event.id, mode: $event.hidden ? 'private' : 'detail' })" />
-      <text v-if="!loading && !error && !visiblePosts.length" class="empty">暂无动态</text>
+      <text v-if="!loading && !error && !visiblePosts.length" class="empty">{{ sort === 'city' && !browseDistrict ? '请选择城市查看同城内容' : sort === 'following' ? '关注作者后，可在这里看到新动态' : '暂无动态' }}</text>
       <button v-if="more && mode === 'all'" :disabled="busy" @tap="run(() => fetchPage(page + 1))">
         加载更多
       </button>
@@ -729,6 +761,7 @@ function previewPostImage() {
 </template>
 
 <style scoped>
+.attachment-card { margin: 12px 0; padding: 10px 14px; border-radius: 12px; background: #eef4e8; color: #315536; text-align: left; font-size: 14px; }
 .post-detail-page {
   min-height: 100vh;
   background: #ffffff;

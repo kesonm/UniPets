@@ -8,8 +8,9 @@ const stored: Session | undefined = uni.getStorageSync(sessionKey) || undefined
 let token = stored?.token || ''
 export const user = ref<User | null>(stored?.user || null)
 export const loggingIn = ref(false)
-export const loginError = ref('')
-let pending: Promise<boolean> | undefined
+type LoginResult = 'signedIn' | 'needsRegistration'
+type RegistrationProfile = { displayName?: string; avatarPath?: string }
+let pending: Promise<LoginResult> | undefined
 
 function apiOrigin() {
   const origin = (import.meta.env.VITE_PETCLOUD_API_ORIGIN || '').trim().replace(/\/+$/, '')
@@ -110,7 +111,7 @@ export function openPrivacyGuide() {
   if (typeof uni.openPrivacyContract === 'function') uni.openPrivacyContract({ fail: unavailable })
   else unavailable()
 }
-const tabPages = new Set(['home', 'friends', 'orders', 'pets', 'account'])
+const tabPages = new Set(['home', 'support', 'orders', 'pets', 'account'])
 export function go(page: string, args: Record<string, string> = {}) {
   if (tabPages.has(page)) {
     uni.switchTab({ url: '/pages/' + page + '/index' })
@@ -171,36 +172,39 @@ export async function restoreSession() {
     /* Offline users can retry in the page. */
   }
 }
-export function login(profile: { displayName?: string; avatarPath?: string }) {
-  if (pending) return pending
+async function wechatLogin(profile?: RegistrationProfile): Promise<LoginResult> {
+  const avatarImage = profile?.avatarPath ? await readPhoto(profile.avatarPath) : undefined
+  const code = await new Promise<string>((resolve, reject) =>
+    uni.login({
+      provider: 'weixin',
+      success: (r) => (r.code ? resolve(r.code) : reject(new Error('微信未返回登录凭证'))),
+      fail: () => reject(new Error('微信登录未完成，请重试')),
+    }),
+  )
+  const result = await api<Session | { needsRegistration: true }>('/auth/wechat', 'POST', {
+    code,
+    mode: profile ? 'register' : 'login',
+    ...(profile?.displayName ? { displayName: profile.displayName } : {}),
+    ...(avatarImage ? { avatarImage } : {}),
+  })
+  if ('needsRegistration' in result && result.needsRegistration === true && !profile) return 'needsRegistration'
+  if (!('token' in result) || !result.token || !result.user?.id) throw new Error('微信登录失败，请重试')
+  token = result.token
+  updateUser(result.user)
+  return 'signedIn'
+}
+
+export function login(profile?: RegistrationProfile): Promise<LoginResult> {
+  if (user.value && token) return Promise.resolve('signedIn')
+  if (pending) {
+    if (!profile) return pending
+    return pending.then(result => result === 'needsRegistration' ? login(profile) : result)
+  }
   loggingIn.value = true
-  loginError.value = ''
-  pending = (async () => {
-    try {
-      const avatarImage = profile.avatarPath ? await readPhoto(profile.avatarPath) : undefined
-      const code = await new Promise<string>((resolve, reject) =>
-        uni.login({
-          provider: 'weixin',
-          success: (r) => (r.code ? resolve(r.code) : reject(new Error('微信未返回登录凭证'))),
-          fail: () => reject(new Error('微信登录未完成，请重试')),
-        }),
-      )
-      const result = await api<Session>('/auth/wechat', 'POST', {
-        code,
-        ...(profile.displayName ? { displayName: profile.displayName } : {}),
-        ...(avatarImage ? { avatarImage } : {}),
-      })
-      token = result.token
-      updateUser(result.user)
-      return true
-    } catch (err) {
-      loginError.value = message(err)
-      return false
-    } finally {
-      loggingIn.value = false
-      pending = undefined
-    }
-  })()
+  pending = wechatLogin(profile).finally(() => {
+    loggingIn.value = false
+    pending = undefined
+  })
   return pending
 }
 export async function logout() {

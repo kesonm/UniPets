@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { publicShare } from '../../lib/public-share'
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
 import type { Listing } from '../../../../src/h5/business'
 import type { Pet } from '../../../../src/lib/types'
 import { money } from '../../lib/cart'
@@ -175,6 +176,9 @@ function progressPercent(task: EducationTask) {
   if (!task.stepCount) return 0
   return Math.min(100, Math.round((task.completedCount / task.stepCount) * 100))
 }
+
+const share = publicShare('education-stage', () => ({title:stageInfo.value.label,params:{stage:stage.value,track:track.value}}))
+onShareAppMessage(share.friend)
 </script>
 
 <template>
@@ -200,6 +204,7 @@ function progressPercent(task: EducationTask) {
         <text class="st-desc">{{ stageInfo.summary }}</text>
       </view>
     </view>
+
 
     <!-- 分类筛选条 -->
     <view class="st-filters">

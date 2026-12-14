@@ -27,11 +27,13 @@ import { pageLoad, submitAction } from '../../lib/page'
 import { listPets } from '../../lib/pets'
 import { choosePhotoPath, postPhotoLimitMb, readPhoto } from '../../lib/photo'
 import { publishingStoreOptions } from '../../lib/stores'
+import { takeCompanionVideo } from '../../lib/companion-scene'
 import { useMenuLayout } from '../../lib/tab-page'
 
 const layout = useMenuLayout()
 const id = ref('')
 const draftId = ref('')
+let fromCompanion=false
 const initialStoreId = ref('')
 const pets = ref<Pet[]>([])
 const petId = ref('')
@@ -71,6 +73,7 @@ const canPublish = computed(
 onLoad(o => {
   id.value = o?.id || ''
   draftId.value = o?.draftId || ''
+  fromCompanion=o?.from==='companion'
   initialStoreId.value = o?.storeId || ''
   if (initialStoreId.value) storeId.value = initialStoreId.value
 })
@@ -119,6 +122,11 @@ async function load() {
       loadedDraft = true
     } else {
       petId.value = ''
+      if(fromCompanion){
+        const clip=takeCompanionVideo(user.value.id)
+        if(clip){videoLocalPath.value=clip.filePath;videoDuration.value=6;title.value=clip.title}
+        fromCompanion=false
+      }
       storeId.value = initialStoreId.value || ''
       loadedDraft = true
     }

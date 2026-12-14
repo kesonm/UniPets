@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS h5_pet_meetups (
+  id CHAR(36) PRIMARY KEY, owner_id CHAR(36) NOT NULL, title VARCHAR(80) NOT NULL, venue VARCHAR(120) NOT NULL,
+  starts_at DATETIME(3) NOT NULL, capacity SMALLINT UNSIGNED NOT NULL, district_id VARCHAR(40) NOT NULL,
+  city_code VARCHAR(32) NOT NULL, latitude DOUBLE NOT NULL, longitude DOUBLE NOT NULL,
+  INDEX(city_code, starts_at), FOREIGN KEY(owner_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS h5_pet_meetup_members (
+  meetup_id CHAR(36) NOT NULL, user_id CHAR(36) NOT NULL, PRIMARY KEY(meetup_id,user_id),
+  FOREIGN KEY(meetup_id) REFERENCES h5_pet_meetups(id) ON DELETE CASCADE,
+  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

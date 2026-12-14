@@ -20,7 +20,7 @@ export type ContentType =
   | 'admission'
   | 'classNotice'
   | 'goods'
-  | 'place'
+  | 'place' | 'hotel' | 'donation' | 'petition' | 'recruitment' | 'ambassador' | 'charityBundle'
   | 'outing'
   | 'guide'
   | 'farewell'

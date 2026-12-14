@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { publicShare } from '../../lib/public-share'
+import { onShareAppMessage } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 import type { Listing } from '../../../../src/h5/business'
 import type { Pet } from '../../../../src/lib/types'
@@ -122,6 +124,9 @@ function openStage(stage: EducationStage) {
     ...(track.value === 'pet' && activePetId.value ? { petId: activePetId.value } : {}),
   })
 }
+
+const share = publicShare('education', () => ({title:'宠物升学教育'}))
+onShareAppMessage(share.friend)
 </script>
 
 <template>
@@ -141,6 +146,10 @@ function openStage(stage: EducationStage) {
         </view>
       </view>
 
+      <view class="actions">
+        <button class="edu-pill-btn gold" @tap="go('education-stage', { track: 'owner', stage: 'career' })">职业考证</button>
+        <button class="edu-pill-btn gold" @tap="go('jobs')">就业岗位</button>
+      </view>
       <!-- 双轨切换：宠物升学 | 主人培训 -->
       <view class="track-switch" role="tablist">
         <button
@@ -165,6 +174,7 @@ function openStage(stage: EducationStage) {
         </button>
       </view>
     </view>
+
 
     <!-- 加载 / 错误态 -->
     <view v-if="loading" class="edu-state">

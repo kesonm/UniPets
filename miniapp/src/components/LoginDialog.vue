@@ -1,11 +1,31 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { login, loginError, loggingIn, openPrivacyGuide } from '../lib/client'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { login, loggingIn, message, openPrivacyGuide, toast, user } from '../lib/client'
 import AccountAvatar from './AccountAvatar.vue'
 
 const emit = defineEmits<{ close: [] }>()
 const avatar = ref('')
-loginError.value = ''
+const needsRegistration = ref(false)
+const loginError = ref('')
+let active = true
+
+onBeforeUnmount(() => { active = false })
+onMounted(async () => {
+  try {
+    const result = await login()
+    if (!active) return
+    if (result === 'needsRegistration') needsRegistration.value = true
+    else emit('close')
+  } catch (error) {
+    if (!active) return
+    toast(message(error))
+    emit('close')
+  }
+})
+
+watch(() => user.value?.id, id => {
+  if (id && needsRegistration.value) emit('close')
+})
 
 function close() {
   if (!loggingIn.value) emit('close')
@@ -16,24 +36,29 @@ function chooseAvatar(event: { detail?: { avatarUrl?: string } }) {
 }
 
 async function signIn(event: Event) {
-  if (loggingIn.value) return
+  if (!needsRegistration.value || loggingIn.value) return
   const form = (event as CustomEvent<{ value?: { nickname?: string } }>).detail
   const displayName = form?.value?.nickname?.trim()
-  if (await login({ displayName, avatarPath: avatar.value })) emit('close')
+  loginError.value = ''
+  try {
+    await login({ displayName, avatarPath: avatar.value })
+  } catch (error) {
+    loginError.value = message(error)
+  }
 }
 </script>
 
 <template>
-  <view class="modal-scrim" @tap="close" @touchmove.stop.prevent>
-    <view class="modal-panel login-panel" role="dialog" aria-label="登录拼宠宠" @tap.stop>
+  <view v-if="needsRegistration && !user" class="modal-scrim" @tap="close" @touchmove.stop.prevent>
+    <view class="modal-panel login-panel" role="dialog" aria-label="注册拼宠宠" @tap.stop>
       <view class="login-head">
         <button class="text-button login-cancel" :disabled="loggingIn" @tap="close">取消</button>
         <view class="login-brand">
           <image class="login-mark" src="/static/brand-mark.png" mode="aspectFit" aria-hidden="true" />
-          <text class="heading login-heading">登录拼宠宠</text>
+          <text class="heading login-heading">注册拼宠宠</text>
         </view>
       </view>
-      <text class="sub login-description">首次登录自动注册，头像和昵称选填。</text>
+      <text class="sub login-description">首次使用，您可以选择头像和昵称。</text>
       <form @submit="signIn">
         <view class="login-fields">
           <button
@@ -67,7 +92,7 @@ async function signIn(event: Event) {
         </view>
         <text v-if="loginError" class="error" role="status">{{ loginError }}</text>
         <button id="confirm-wechat-login" class="primary login-button" form-type="submit" :loading="loggingIn" :disabled="loggingIn" @tap.stop>
-          微信登录
+          注册并登录
         </button>
       </form>
       <button class="text-button privacy-guide" @tap="openPrivacyGuide">小程序用户隐私保护指引</button>

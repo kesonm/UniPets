@@ -16,6 +16,8 @@ export type FeedOrder = 'recommended'|'latest'|'hot'|'near'
 export type PostTopic = 'daily'|'travel'|'rescue'|'help'
 
 export interface H5Post {
+  following?: boolean
+  attachment?: {id:string;title:string;kind:string;module:string}|null
   id: string
   storeId?: string|null
   storeName?: string|null

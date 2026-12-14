@@ -1,12 +1,13 @@
 <script setup lang="ts">
+import { publicShare } from '../../lib/public-share'
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
 import { adoptionStatuses } from '../../../../shared/institutions.mjs'
-import { areaLabel, type Listing } from '../../../../src/h5/business'
+import { areaLabel, businessModules, type Listing } from '../../../../src/h5/business'
 import ChannelPublisher from '../../components/ChannelPublisher.vue'
 import { api, go, productCover, servicePostImage } from '../../lib/client'
 import { institutionImage } from '../../lib/institutions'
-import { openMapPicker, selectedLocation, type MapLocation } from '../../lib/location'
+import { openMapPicker, type MapLocation } from '../../lib/location'
 import { pageLoad } from '../../lib/page'
 import { useApprovedPublishers } from '../../lib/qualifications'
 import { useMenuLayout } from '../../lib/tab-page'
@@ -17,6 +18,7 @@ const metaMap: Record<string, { title: string; note: string }> = {
   stories: { title: '救助进展与公益项目', note: 'TNR 绝育周报、伤病康复追踪与专项账目透明公示' },
 }
 
+const category = ref('')
 const layout = useMenuLayout()
 const publishers = useApprovedPublishers()
 const tab = ref<'adoption' | 'volunteer' | 'stories'>('adoption')
@@ -25,12 +27,17 @@ const items = ref<Listing[]>([])
 let request = 0
 
 onLoad(o => {
+  category.value = businessModules.charity.categories.find(row => row.id === o?.category)?.id || ''
   if (o?.tab === 'adoption' || o?.tab === 'volunteer' || o?.tab === 'stories') tab.value = o.tab
 })
 
-const currentMeta = computed(() => metaMap[tab.value] || metaMap.adoption)
+const currentMeta = computed(() => {
+  const selected = businessModules.charity.categories.find(row => row.id === category.value)
+  return selected ? {title:selected.label,note:''} : metaMap[tab.value]
+})
 
 const visibleItems = computed(() => {
+  if (category.value) return items.value
   if (tab.value === 'adoption') {
     return items.value.filter(item => item.category === 'adoption' || item.institutionContent === 'adoption')
   }
@@ -54,7 +61,7 @@ const { error, loading, refresh } = pageLoad(async () => {
   let page = 1
   while (true) {
     const result = await api<{ listings: Listing[]; hasMore?: boolean }>(
-      '/h5/catalog?module=charity' +
+      '/h5/catalog?module=charity' + (category.value ? '&category=' + category.value : '') +
         (district ? '&district=' + encodeURIComponent(district) + '&local=1' : '') +
         '&page=' +
         page,
@@ -79,7 +86,7 @@ function chooseLocation() {
   void openMapPicker(next => {
     location.value = next
     void refresh()
-  }, location.value ?? selectedLocation.value, !!location.value)
+  }, undefined, !!location.value)
 }
 
 function coverUrl(item: Listing) {
@@ -96,6 +103,7 @@ function shortDate(iso?: string | null) {
 }
 
 function badgeText(item: Listing) {
+  if (category.value) return item.adoptionStatus ? adoptionStatuses[item.adoptionStatus] : currentMeta.value.title
   if (tab.value === 'adoption') return item.adoptionStatus ? adoptionStatuses[item.adoptionStatus] : '待领养'
   if (tab.value === 'volunteer') return '公益免费'
   if (item.institutionContent === 'project') return '公益项目'
@@ -106,6 +114,9 @@ function badgeText(item: Listing) {
 function openItem(item: Listing) {
   go('directory', { module: 'charity', id: item.id })
 }
+
+const share = publicShare('charity-list', () => ({title:currentMeta.value.title,params:{category:category.value,tab:tab.value}}))
+onShareAppMessage(share.friend)
 </script>
 
 <template>
@@ -117,8 +128,9 @@ function openItem(item: Listing) {
       <text class="clist-topbar-title">{{ currentMeta.title }}</text>
     </view>
 
+
     <view class="clist-head">
-      <text class="clist-note">{{ currentMeta.note }}</text>
+      <text v-if="currentMeta.note" class="clist-note">{{ currentMeta.note }}</text>
       <view class="clist-meta">
         <text class="clist-count">共 {{ visibleItems.length }} 项</text>
         <button class="clist-loc" aria-label="地图选位置" @tap="chooseLocation">

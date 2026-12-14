@@ -20,7 +20,10 @@ const petPolicyInput = z.enum(['required', 'optional', 'none'])
 const allowedSpeciesInput = z.enum(['all', 'dog', 'cat'])
 const phoneInput = z.string().trim().min(6, '请填写有效的联系电话').max(32)
 
+const performanceType = z.enum(['runway', 'contest', 'show', 'exhibition'])
 interface ActivityRow {
+  performanceType: string|null
+  distanceMeters?:number|null
   id: string
   qualificationId: string
   qualificationType: string
@@ -51,6 +54,7 @@ interface ActivityRow {
 }
 
 interface SignupRow {
+  participantRole: string|null
   id: string
   activityId: string
   petId: string | null
@@ -97,7 +101,7 @@ export const activityFrom = `FROM h5_offline_activities act
 
 const activityFields = `act.id, act.qualification_id AS qualificationId, a.type AS qualificationType,
   act.user_id AS userId, ${publicName} AS provider, a.phone AS institutionPhone,
-  act.title, act.description, act.starts_at AS startsAt, act.ends_at AS endsAt,
+  act.title, act.description, act.performance_type AS performanceType, act.starts_at AS startsAt, act.ends_at AS endsAt,
   act.signup_deadline AS signupDeadline, act.district_code AS districtCode,
   act.city_code AS cityCode, act.city_name AS cityName, act.venue,
   CAST(act.latitude AS DOUBLE) AS latitude, CAST(act.longitude AS DOUBLE) AS longitude,
@@ -119,6 +123,7 @@ function serializeActivity(row: ActivityRow, viewerId?: string, mySignup?: Signu
     provider: row.provider,
     isPublisher: Boolean(viewerId && viewerId === row.userId),
     title: row.title,
+    performanceType: row.performanceType,
     description: row.description,
     startsAt: row.startsAt,
     endsAt: row.endsAt,
@@ -158,6 +163,7 @@ function serializeActivity(row: ActivityRow, viewerId?: string, mySignup?: Signu
             contactPhone: mySignup.contactPhone,
             attendeeCount: Number(mySignup.attendeeCount || 1),
             note: mySignup.note,
+            participantRole: mySignup.participantRole,
             checkinCode: mySignup.checkinCode,
             paidCents: Number(mySignup.paidCents || 0),
             createdAt: mySignup.createdAt,
@@ -171,9 +177,12 @@ function serializeActivity(row: ActivityRow, viewerId?: string, mySignup?: Signu
 h5ActivitiesRouter.get('/activities', optionalAuth, async (req, res) => {
   const query = z
     .object({
+      originLat:z.coerce.number().min(-90).max(90).optional(),
+      originLng:z.coerce.number().gt(-180).max(180).optional(),
       district: knownDistrictInput.optional(),
       cityCode: z.string().trim().max(32).optional(),
       qualificationId: uuid.optional(),
+      performance: z.union([performanceType,z.literal('all')]).optional(),
       page: z.coerce.number().int().min(1).max(100000).optional(),
       mine: z.literal('1').optional(),
       q: z.string().trim().max(60).default(''),
@@ -183,6 +192,11 @@ h5ActivitiesRouter.get('/activities', optionalAuth, async (req, res) => {
   const conditions = ['act.published = 1', approvedApplication]
   const params: Array<string | number> = []
 
+  if (query.performance === 'all') conditions.push('act.performance_type IS NOT NULL')
+  else if (query.performance) {
+    conditions.push('act.performance_type = ?')
+    params.push(query.performance)
+  }
   if (query.mine === '1') {
     if (!req.user) throw new HttpError(401, '请先登录')
     conditions.push(
@@ -224,13 +238,16 @@ h5ActivitiesRouter.get('/activities', optionalAuth, async (req, res) => {
     params.push(query.q)
   }
 
+  const origin = query.originLat !== undefined && query.originLng !== undefined ? [query.originLng,query.originLat] : []
+  const distanceField = origin.length ? ', ST_Distance_Sphere(POINT(?,?), POINT(act.longitude,act.latitude)) AS distanceMeters' : ''
+  const distanceOrder = origin.length ? 'distanceMeters IS NULL, distanceMeters ASC,' : ''
   const size = query.page ? 18 : 100
   const selected = await rows<ActivityRow>(
-    `SELECT ${activityFields} ${activityFrom}
+    `SELECT ${activityFields}${distanceField} ${activityFrom}
      WHERE ${conditions.join(' AND ')}
-     ORDER BY (act.ends_at < UTC_TIMESTAMP(3)) ASC, act.starts_at ASC, act.created_at DESC, act.id DESC
+     ORDER BY ${distanceOrder} (act.ends_at < UTC_TIMESTAMP(3)) ASC, act.starts_at ASC, act.created_at DESC, act.id DESC
      LIMIT ? OFFSET ?`,
-    [...params, size + 1, ((query.page ?? 1) - 1) * size],
+    [...origin, ...params, size + 1, ((query.page ?? 1) - 1) * size],
   )
   const list = selected.slice(0, size)
 
@@ -241,7 +258,7 @@ h5ActivitiesRouter.get('/activities', optionalAuth, async (req, res) => {
     const signups = await rows<SignupRow>(
       `SELECT id, activity_id AS activityId, pet_id AS petId, pet_name AS petName,
               pet_species AS petSpecies, pet_breed AS petBreed, contact_phone AS contactPhone,
-              attendee_count AS attendeeCount, note, checkin_code AS checkinCode,
+              attendee_count AS attendeeCount, participant_role AS participantRole, note, checkin_code AS checkinCode,
               paid_cents AS paidCents, status, created_at AS createdAt
        FROM h5_offline_activity_signups
        WHERE user_id = ? AND status = 'confirmed' AND activity_id IN (${ids.map(() => '?').join(',')})`,
@@ -251,7 +268,7 @@ h5ActivitiesRouter.get('/activities', optionalAuth, async (req, res) => {
   }
 
   res.json({
-    activities: list.map(row => serializeActivity(row, viewerId, signupMap.get(row.id) ?? null)),
+    activities: list.map(row => ({...serializeActivity(row, viewerId, signupMap.get(row.id) ?? null), distanceMeters:row.distanceMeters ?? null})),
     hasMore: selected.length > size,
   })
 })
@@ -282,7 +299,7 @@ h5ActivitiesRouter.get('/activities/:id', optionalAuth, async (req, res) => {
     const [found] = await rows<SignupRow>(
       `SELECT id, activity_id AS activityId, pet_id AS petId, pet_name AS petName,
               pet_species AS petSpecies, pet_breed AS petBreed, contact_phone AS contactPhone,
-              attendee_count AS attendeeCount, note, checkin_code AS checkinCode,
+              attendee_count AS attendeeCount, participant_role AS participantRole, note, checkin_code AS checkinCode,
               paid_cents AS paidCents, status, created_at AS createdAt
        FROM h5_offline_activity_signups
        WHERE activity_id = ? AND user_id = ? AND status = 'confirmed' LIMIT 1`,
@@ -302,6 +319,7 @@ const isoDate = z
 const createActivityInput = z
   .object({
     qualificationId: uuid,
+    performanceType: performanceType.optional(),
     title: z.string().trim().min(2, '请填写活动标题').max(120),
     description: z.string().trim().min(10, '请详细介绍活动内容与流程（至少 10 个字）').max(3000),
     startsAt: isoDate,
@@ -359,16 +377,17 @@ h5ActivitiesRouter.post('/activities', requireAuth, async (req, res) => {
 
     await conn.execute(
       `INSERT INTO h5_offline_activities
-         (id, qualification_id, user_id, title, description, starts_at, ends_at, signup_deadline,
+         (id, qualification_id, user_id, title, description, performance_type, starts_at, ends_at, signup_deadline,
           district_code, city_code, city_name, venue, latitude, longitude, capacity, price_cents,
           pet_policy, allowed_species, safety_tags, contact_phone, published)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
       [
         id,
         input.qualificationId,
         req.user.id,
         input.title,
         input.description,
+        input.performanceType ?? null,
         new Date(startMs),
         new Date(endMs),
         new Date(deadlineMs),
@@ -415,6 +434,7 @@ h5ActivitiesRouter.post('/activities/:id/signup', requireAuth, async (req, res) 
       petId: uuid.nullable().optional(),
       contactPhone: phoneInput,
       attendeeCount: z.number().int().min(1, '到场人数至少为 1').max(10, '单次最多报名 10 人').default(1),
+      participantRole: z.enum(['contestant','spectator']).optional(),
       note: z.string().trim().max(300).default(''),
     })
     .strict()
@@ -424,7 +444,7 @@ h5ActivitiesRouter.post('/activities/:id/signup', requireAuth, async (req, res) 
     const [[act]] = await conn.execute<RowDataPacket[]>(
       `SELECT act.id, act.starts_at AS startsAt, act.ends_at AS endsAt, act.signup_deadline AS signupDeadline,
               act.capacity, act.price_cents AS priceCents, act.pet_policy AS petPolicy,
-              act.allowed_species AS allowedSpecies
+              act.allowed_species AS allowedSpecies, act.performance_type AS performanceType
        ${activityFrom}
        WHERE act.id = ? AND act.published = 1 AND ${approvedApplication}
        FOR UPDATE OF act`,
@@ -459,7 +479,9 @@ h5ActivitiesRouter.post('/activities/:id/signup', requireAuth, async (req, res) 
     let petSpecies = ''
     let petBreed = ''
 
-    if (act.petPolicy !== 'none') {
+    if (Boolean(act.performanceType) !== Boolean(body.participantRole)) throw new HttpError(400, '请为演出比赛选择报名身份')
+    const contestant = body.participantRole === 'contestant'
+    if (contestant || (act.petPolicy !== 'none' && body.participantRole !== 'spectator')) {
       if (body.petId) {
         const [[pet]] = await conn.execute<RowDataPacket[]>(
           'SELECT id, name, species, breed FROM pets WHERE id = ? AND user_id = ?',
@@ -477,7 +499,7 @@ h5ActivitiesRouter.post('/activities/:id/signup', requireAuth, async (req, res) 
         petName = String(pet.name || '')
         petSpecies = sp
         petBreed = String(pet.breed || '')
-      } else if (act.petPolicy === 'required') {
+      } else if (contestant || act.petPolicy === 'required') {
         throw new HttpError(400, '本场活动需携宠参加，请先选择宠物档案')
       }
     }
@@ -489,7 +511,7 @@ h5ActivitiesRouter.post('/activities/:id/signup', requireAuth, async (req, res) 
       await conn.execute(
         `UPDATE h5_offline_activity_signups
          SET pet_id = ?, pet_name = ?, pet_species = ?, pet_breed = ?,
-             contact_phone = ?, attendee_count = ?, note = ?, paid_cents = ?,
+             participant_role = ?, contact_phone = ?, attendee_count = ?, note = ?, paid_cents = ?,
              status = 'confirmed', updated_at = UTC_TIMESTAMP(3)
          WHERE id = ?`,
         [
@@ -497,6 +519,7 @@ h5ActivitiesRouter.post('/activities/:id/signup', requireAuth, async (req, res) 
           petName,
           petSpecies,
           petBreed,
+          body.participantRole ?? null,
           body.contactPhone,
           body.attendeeCount,
           body.note,
@@ -511,8 +534,8 @@ h5ActivitiesRouter.post('/activities/:id/signup', requireAuth, async (req, res) 
     await conn.execute(
       `INSERT INTO h5_offline_activity_signups
          (id, activity_id, user_id, pet_id, pet_name, pet_species, pet_breed,
-          contact_phone, attendee_count, note, checkin_code, paid_cents, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed')`,
+          participant_role, contact_phone, attendee_count, note, checkin_code, paid_cents, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed')`,
       [
         signupId,
         activityId,
@@ -521,6 +544,7 @@ h5ActivitiesRouter.post('/activities/:id/signup', requireAuth, async (req, res) 
         petName,
         petSpecies,
         petBreed,
+        body.participantRole ?? null,
         body.contactPhone,
         body.attendeeCount,
         body.note,
@@ -574,7 +598,7 @@ h5ActivitiesRouter.get('/activities/:id/signups', requireAuth, async (req, res) 
   }>(
     `SELECT s.id, COALESCE(NULLIF(u.display_name, ''), u.username) AS userName,
             s.pet_id AS petId, s.pet_name AS petName, s.pet_species AS petSpecies, s.pet_breed AS petBreed,
-            s.contact_phone AS contactPhone, s.attendee_count AS attendeeCount,
+            s.participant_role AS participantRole, s.contact_phone AS contactPhone, s.attendee_count AS attendeeCount,
             s.note, s.checkin_code AS checkinCode, s.paid_cents AS paidCents, s.created_at AS createdAt
      FROM h5_offline_activity_signups s
      JOIN users u ON u.id = s.user_id

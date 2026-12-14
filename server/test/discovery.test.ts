@@ -88,8 +88,8 @@ test('nearby merchant posts, community filters and personalized home feed', { ti
     const gzOwner = await signup('gz')
     await db.execute('UPDATE users SET is_admin=TRUE WHERE id=?',[manager.id])
     const defaultCategories = await request('/h5/catalog/service-categories')
-    assert.deepEqual(defaultCategories.data.items.slice(0,6).map((item:{label:string}) => item.label),
-      ['洗护','代养','上门','拍摄','套餐','其他'])
+    assert.deepEqual(defaultCategories.data.items.slice(0,7).map((item:{label:string}) => item.label),
+      ['洗护','宠物修剪','代养','上门','拍摄','套餐','其他'])
     assert.equal((await request('/admin/service-categories','POST',{label:'剪甲'},dogOwner.token)).status,403)
     assert.equal((await request('/admin/service-categories','POST',{label:'宠物剪甲护理'},manager.token)).status,400)
     const custom = await request('/admin/service-categories','POST',{label:'宠物剪甲'},manager.token)

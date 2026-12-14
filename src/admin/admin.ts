@@ -1,4 +1,4 @@
-import { ChatDotRound, CollectionTag, Film, FirstAidKit, Goods, Shop, User } from '@element-plus/icons-vue'
+import { ChatDotRound, CollectionTag, Film, FirstAidKit, Goods, Shop, Star, User } from '@element-plus/icons-vue'
 import { h5Areas } from '../../shared/h5-areas.mjs'
 import { serviceRegions } from '../../shared/h5-service-regions.mjs'
 import { businessModules, type Listing } from '../h5/business'
@@ -6,6 +6,8 @@ import { categories } from '../h5/catalog'
 import type { PostTopic } from '../h5/types'
 
 type Choice = { id: string; label: string }
+export const promotionLabels = { deal:'今日特惠', hot:'今日爆品' } as const
+export type PromotionPlacement = keyof typeof promotionLabels
 export const sections = [
   {id:'users',title:'用户管理',icon:User,search:'搜索昵称、账号或用户 ID',
     columns:['用户','登录方式','宠物档案','注册时间','状态'],
@@ -15,6 +17,7 @@ export const sections = [
     filters:[{id:'enabled',label:'营业中'},{id:'disabled',label:'已停用'}]},
   {id:'products',title:'商品管理',icon:Goods,search:'搜索商品或门店',create:'新增商品',
     columns:['商品','门店 / 提供方','价格','库存','状态'],filters:catalogFilters()},
+  {id:'home-promotions',title:'首页推荐',icon:Star,search:'',columns:[],filters:[]},
   {id:'pets',title:'宠物管理',icon:CollectionTag,search:'搜索宠物、主人或宠物编号',
     columns:['宠物','所属用户','宠物编号','建档时间'],
     filters:[{id:'cat',label:'猫'},{id:'dog',label:'狗'},{id:'other',label:'其他'}]},

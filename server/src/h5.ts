@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
+import { meetups } from './pet-meetups.js'
 import { userSupportRouter } from './support.js'
+import { partnerRouter } from './partners.js'
 import type { ResultSetHeader } from 'mysql2/promise'
 import sharp from 'sharp'
 import { z } from 'zod'
@@ -8,6 +10,7 @@ import { availableCatClip, catClips, catDefaultAction, catIdleGroups, catInterac
 import { areaDistance, h5Areas } from '../../shared/h5-areas.mjs'
 import { postPetTypes, type PostPetType } from '../../shared/h5-discovery.mjs'
 import { ownedAsset, ownedPet, photoThumbnail, storagePath, type Asset } from './assets.js'
+import { catalogStore, catalogVisible } from './catalog.js'
 import { optionalAuth, requireAuth } from './auth.js'
 import { config } from './config.js'
 import { db, rows, transaction } from './db.js'
@@ -31,9 +34,11 @@ import { h5EducationRouter } from './h5-education.js'
 import { h5ActivitiesRouter } from './h5-activities.js'
 import { additionalRecommendationPosts, recommendedPosts, type PublicPost } from './h5-recommendations.js'
 import { getRecommendationLabelSettings } from './recommendation-labels.js'
-import { districtAreaIds, districtInput, districtRouter, knownDistrictInput, withDistrict } from './districts.js'
+import { districtById, districtsInServiceRegion, districtAreaIds, districtInput, districtRouter, knownDistrictInput, withDistrict } from './districts.js'
 
 export const h5Router = Router()
+h5Router.use('/activities/meetups',meetups)
+h5Router.use('/catalog/partners',partnerRouter)
 h5Router.use('/catalog/institutions', institutionsRouter)
 h5Router.use('/operations',h5OperationsRouter)
 h5Router.use(districtRouter,h5ServicePostsRouter,h5StoreBindingRouter,h5MyContentRouter,h5JobsRouter,h5StorefrontRouter,h5StoreDraftsRouter,
@@ -160,8 +165,8 @@ const postSelect = `SELECT post.id,post.title,post.body,post.area,post.topic,pos
   LEFT JOIN h5_stores merchant ON merchant.id=post.store_id AND merchant.owner_user_id=post.user_id AND merchant.enabled=TRUE`
 type PostWithArea = PublicPost & {area: string | null}
 
-h5Router.get('/posts', async (req, res) => {
-  const query = z.object({sort:z.enum(['recommended','latest','hot','near']).default('recommended'),
+h5Router.get('/posts', optionalAuth, async (req, res) => {
+  const query = z.object({sort:z.enum(['recommended','latest','hot','near','following','city']).default('recommended'),
     area:area.optional(), district:knownDistrictInput.optional(), q:z.string().trim().max(60).default(''), species:species.optional(),
     petType:petTypeInput.optional(), breed:z.string().trim().max(80).default(''),
     topic:topics.optional(),page:z.coerce.number().int().min(1).max(200).default(1)}).parse(req.query)
@@ -186,14 +191,27 @@ h5Router.get('/posts', async (req, res) => {
     rank = `COALESCE(NULLIF(FIELD(post.area,${nearby.map(() => '?').join(',')}),0),?) ASC,`
     order.push(...nearby.map(item => item.id),nearby.length+1)
   }
+  const filterValues: string[] = []
+  let scope = ''
+  if (query.sort === 'following') {
+    if (!req.user) throw new HttpError(401, '请先登录查看关注动态')
+    scope = 'AND EXISTS (SELECT 1 FROM h5_author_follows f WHERE f.author_id=post.user_id AND f.follower_id=?)'
+    filterValues.push(req.user.id)
+  } else if (query.sort === 'city') {
+    if (!query.district) return res.json({posts: [], hasMore: false})
+    const city = districtById(query.district)?.serviceCityCode
+    const areas = districtAreaIds(city ? districtsInServiceRegion(city) : [query.district])
+    scope = `AND post.area IN (${areas.map(() => '?').join(',')})`
+    filterValues.push(...areas)
+  }
   const records = await rows<PostWithArea>(`${postSelect}
-    WHERE post.hidden_at IS NULL AND (? IS NULL OR post.topic=?)
+    WHERE post.hidden_at IS NULL ${scope} AND (? IS NULL OR post.topic=?)
       AND (? IS NULL OR ${postPetType}=?)
       AND (?='' OR p.breed=?)
       AND (?='' OR LOCATE(?,CONCAT_WS(' ',post.title,post.body,p.name,p.breed,u.display_name,
         CASE ${postPetType} WHEN 'cat' THEN '猫 猫咪' WHEN 'dog' THEN '狗 狗狗 犬' WHEN 'rabbit' THEN '兔 兔子' ELSE '' END))>0)
     ORDER BY ${rank} post.created_at DESC,post.id DESC LIMIT ? OFFSET ?`,
-  [query.topic??null,query.topic??null,query.petType??null,query.petType??null,query.breed,query.breed,
+  [...filterValues,query.topic??null,query.topic??null,query.petType??null,query.petType??null,query.breed,query.breed,
     query.q,query.q,...order,pageSize+1,(query.page-1)*pageSize])
   res.json({ posts:records.slice(0,pageSize).map(withDistrict), hasMore:records.length>pageSize })
 })
@@ -222,10 +240,16 @@ h5Router.get('/posts/recommendations', optionalAuth, async (req, res) => {
   res.json({ items: await recommendedPosts(posts.map(withDistrict), services, extra, owner, query.seed, query.interest), labels: labelSettings?.labels })
 })
 
-h5Router.get('/posts/:id', async (req, res) => {
+h5Router.get('/posts/:id', optionalAuth, async (req, res) => {
   const [post] = await rows<PostWithArea>(`${postSelect} WHERE post.id=? AND post.hidden_at IS NULL`, [uuid.parse(req.params.id)])
   if (!post) throw new HttpError(404, '动态不存在')
-  res.json({post:withDistrict(post)})
+  const postId = req.params.id as string
+  const [attachment] = await rows<{id:string;title:string;kind:string;module:string}>(`SELECT i.id,i.title,i.kind,i.module
+    FROM h5_post_listings link JOIN h5_catalog_items i ON i.id=link.item_id ${catalogStore}
+    WHERE link.post_id=? AND ${catalogVisible}`,[postId])
+  const follow = req.user ? await rows(`SELECT 1 FROM h5_author_follows f JOIN h5_posts p ON p.user_id=f.author_id
+    WHERE f.follower_id=? AND p.id=?`,[req.user.id,postId]) : []
+  res.json({post:{...withDistrict(post), attachment:attachment ?? null, following:follow.length>0}})
 })
 
 h5Router.get('/posts/:id/image', async (req, res) => {
@@ -258,8 +282,19 @@ h5Router.get('/me', async (req, res) => {
     savedIds:reactions.filter(item=>item.kind==='favorite').map(item=>item.id)})
 })
 
+h5Router.put('/posts/:id/follow', async (req,res) => {
+  const id = uuid.parse(req.params.id)
+  const {active} = z.object({active:z.boolean()}).parse(req.body)
+  const [author] = await rows<{id:string}>('SELECT user_id AS id FROM h5_posts WHERE id=? AND hidden_at IS NULL',[id])
+  if (!author) throw new HttpError(404,'动态不存在')
+  if (author.id===req.user.id) throw new HttpError(400,'不能关注自己')
+  if (active) await db.execute('INSERT IGNORE INTO h5_author_follows (follower_id,author_id) VALUES (?,?)',[req.user.id,author.id])
+  else await db.execute('DELETE FROM h5_author_follows WHERE follower_id=? AND author_id=?',[req.user.id,author.id])
+  res.json({following:active})
+})
+
 h5Router.post('/posts', async (req, res) => {
-  const input = z.object({petId:uuid.nullable().default(null), assetId:uuid.nullable().default(null), area:postArea.nullable().default(null),
+  const input = z.object({itemId:uuid.nullable().optional(),petId:uuid.nullable().default(null), assetId:uuid.nullable().default(null), area:postArea.nullable().default(null),
     petType:z.enum(['rabbit','other']).optional(), storeId:uuid.nullable().optional(),
     topic:topics.default('daily'),title:z.string().trim().min(1,'请填写标题').max(100), body:z.string().trim().max(3000).default('')}).parse(req.body)
   const owner = req.user.id
@@ -276,6 +311,11 @@ h5Router.post('/posts', async (req, res) => {
       VALUES (?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3))`,
     [id,owner,input.petId,input.assetId,input.title,input.body,input.area,input.topic,
       pet?.species==='other' ? input.petType ?? null : null,input.storeId??null])
+    if (input.itemId) {
+      const [linked] = await connection.execute<ResultSetHeader>(`INSERT INTO h5_post_listings (post_id,item_id)
+        SELECT ?,i.id FROM h5_catalog_items i ${catalogStore} WHERE i.id=? AND (i.kind='product' OR i.module='services') AND ${catalogVisible}`,[id,input.itemId])
+      if (!linked.affectedRows) throw new HttpError(400,'关联的商品或服务已下架')
+    }
   })
   const [post] = await rows<PostWithArea>(`${postSelect} WHERE post.id=?`, [id])
   res.status(201).json({post:withDistrict(post)})

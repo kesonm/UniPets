@@ -9,6 +9,8 @@ import AdminRecommendationLabels from './AdminRecommendationLabels.vue'
 import AdminServiceCategories from './AdminServiceCategories.vue'
 import AdminStoreJobs from './AdminStoreJobs.vue'
 import AdminInstitutions from './AdminInstitutions.vue'
+import AdminPartners from './AdminPartners.vue'
+import AdminPromotionBoard from './AdminPromotionBoard.vue'
 import AdminSupportInbox from './AdminSupportInbox.vue'
 import { canReview, detailTitle, recordAction, sections, tableCells, type AdminRecord } from './admin'
 import './admin.css'
@@ -37,7 +39,7 @@ const working = ref('')
 const drawer = ref<{record?:AdminRecord}|null>(null)
 const categoryManager = ref(false)
 const isStores = computed(() => active.value.id === 'stores')
-const storeTab = ref<'stores'|'jobs'|'institutions'>('institutions')
+const storeTab = ref<'stores'|'jobs'|'institutions'|'partners'>('institutions')
 const isStoreJobs = computed(() => isStores.value && storeTab.value === 'jobs')
 const postTab = ref<'posts'|'labels'>('posts')
 const isRecommendationLabels = computed(() => active.value.id === 'posts' && postTab.value === 'labels')
@@ -57,7 +59,7 @@ const errorMessage = (cause: unknown, fallback: string) => cause instanceof Erro
 let revision = 0
 
 async function load() {
-  if (!user.value || supportInbox.value || (isStores.value && storeTab.value!=='stores') || isRecommendationLabels.value) return
+  if (!user.value || active.value.id==='home-promotions' || supportInbox.value || (isStores.value && storeTab.value!=='stores') || isRecommendationLabels.value) return
   const current = ++revision
   loading.value = true
   listError.value = ''
@@ -269,6 +271,8 @@ onBeforeUnmount(() => {
             @click="storeTab='institutions'">资质审核</button>
           <button class="admin-button" :class="{'admin-primary':isStoreJobs}" type="button" :aria-pressed="isStoreJobs"
             @click="storeTab='jobs'">招聘岗位</button>
+          <button class="admin-button" :class="{'admin-primary':storeTab==='partners'}" type="button"
+            @click="storeTab='partners'">合作与积分</button>
         </div>
         <div v-else-if="active.id==='posts'" class="admin-section-tabs" role="group" aria-label="动态管理栏目">
           <button class="admin-button" :class="{'admin-primary':postTab==='posts'}" type="button" :aria-pressed="postTab==='posts'"
@@ -277,8 +281,10 @@ onBeforeUnmount(() => {
             @click="postTab='labels'">推荐标签</button>
         </div>
         <AdminSupportInbox v-if="supportInbox" />
+        <AdminPromotionBoard v-else-if="active.id==='home-promotions'" />
         <AdminStoreJobs v-else-if="isStoreJobs" />
         <AdminInstitutions v-else-if="isStores && storeTab==='institutions'" />
+        <AdminPartners v-else-if="isStores && storeTab==='partners'" />
         <AdminRecommendationLabels v-else-if="isRecommendationLabels" />
         <div v-else :class="{'admin-store-workspace':isStores}">
           <section class="admin-panel" :class="{'admin-bound-stores':isStores}" :aria-label="listTitle" :aria-busy="loading">

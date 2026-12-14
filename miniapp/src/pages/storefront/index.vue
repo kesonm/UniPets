@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { publicShare } from '../../lib/public-share'
 import { computed, nextTick, ref, watch } from 'vue'
 import { onLoad, onReachBottom, onShareAppMessage } from '@dcloudio/uni-app'
 import { jobCityLabel } from '../../../../shared/h5-jobs.mjs'
@@ -21,6 +22,7 @@ import { isStoreSection } from '../../lib/store-publication'
 import { useStorefrontOwner } from '../../lib/storefront-owner'
 import UiIcon from '../../components/UiIcon.vue'
 import LoadState from '../../components/LoadState.vue'
+import StoreReviews from '../../components/StoreReviews.vue'
 import StoreDetailsForm from '../../components/StoreDetailsForm.vue'
 import StorefrontSettings from '../../components/StorefrontSettings.vue'
 import StoreHomeDisplay from '../../components/StoreHomeDisplay.vue'
@@ -144,17 +146,6 @@ onLoad((o) => {
     input.value = query.value
   }
 })
-onShareAppMessage(() => ({
-  title: store.value?.name || '门店主页',
-  path:
-    '/pages/storefront/index?id=' +
-    encodeURIComponent(id.value) +
-    (tab.value === 'business' && section.value
-      ? '&tab=business&section=' + section.value
-      : tab.value === 'content'
-        ? '&tab=content'
-        : ''),
-}))
 let version = 0
 async function readOverview() {
   if (!id.value) throw new Error('缺少门店信息')
@@ -292,11 +283,15 @@ function cancelEdit() {
   uni.navigateBack({ fail: () => switchTab('manage') })
 }
 onReachBottom(() => list.value?.loadMore())
+
+const share = publicShare('storefront', () => ({title:store.value?.name || '门店主页',params:{id:store.value?.id,tab:tab.value,section:tab.value==='business' ? section.value : undefined}}), { visible: () => tab.value!=='manage' })
+onShareAppMessage(share.friend)
 </script>
 
 <template>
   <view class="storefront">
     <LoadState :error="error" :loading="loading && !loaded" @retry="refresh" />
+
     <template v-if="store && !error && loaded">
       <template v-if="panel === 'info'">
         <view class="block"
@@ -376,6 +371,7 @@ onReachBottom(() => list.value?.loadMore())
             </button>
           </view>
         </view>
+        <StoreReviews :store-id="id" :owner="owner" />
         <view v-if="quick.length" class="block shortcut-block">
           <view class="section-head"><text class="heading">常用业务</text></view>
           <view class="quick-grid">

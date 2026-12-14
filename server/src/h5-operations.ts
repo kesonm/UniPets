@@ -65,7 +65,8 @@ h5OperationsRouter.patch('/engagements/:id',async (req,res)=>{
 })
 
 h5OperationsRouter.get('/orders',async (_req,res)=>{
-  const orders=await rows<{id:string}>(`SELECT o.id,o.status,o.total_cents AS totalCents,o.created_at AS createdAt,
+  const orders=await rows<{id:string}>(`SELECT o.id,o.status,o.total_cents AS totalCents,o.points_spent AS pointsSpent,
+    o.discount_percent AS discountPercent,o.created_at AS createdAt,
     s.message AS supportMessage,s.resolved AS supportResolved
     FROM h5_orders o LEFT JOIN h5_order_support s ON s.order_id=o.id
     WHERE o.status IN ('submitted','confirmed') OR s.resolved=FALSE ORDER BY o.created_at DESC,o.id LIMIT 100`)

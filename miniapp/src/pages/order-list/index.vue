@@ -104,7 +104,7 @@ function orderTime(iso: string) {
           </view>
           <view class="order-units"><text>{{ money(line.unitCents) }}</text><text class="sub">× {{ line.quantity }}</text></view>
         </view>
-        <view class="order-total"><text>合计</text><text class="order-amount">{{ money(order.totalCents) }}</text></view>
+        <view class="order-total"><text>{{ order.pointsSpent ? '兑换' : order.discountPercent && order.discountPercent<100 ? '主理人 '+order.discountPercent/10+' 折' : '合计' }}</text><text class="order-amount">{{ order.pointsSpent ? order.pointsSpent+' 积分' : money(order.totalCents) }}</text></view>
         <text v-if="order.supportMessage" class="order-support-note">售后{{ order.supportResolved ? '已处理' : '处理中' }} · {{ order.supportMessage }}</text>
         <view v-if="order.status !== 'cancelled' && editing !== order.id" class="actions order-actions">
           <button v-if="order.status === 'submitted'" class="small order-cancel" :disabled="busy" @tap="cancelOrder(order.id)">取消订单</button>

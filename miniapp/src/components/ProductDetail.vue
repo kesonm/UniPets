@@ -4,6 +4,7 @@ import type {
   Listing,
   ProductReview,
   ProductReviewRating,
+  ProductReviewScores,
   ProductReviewSummary,
   ProductSku,
 } from '../../../src/h5/business'
@@ -30,6 +31,13 @@ const reviewsHasMore = ref(false)
 const reviewPage = ref(1)
 const reviewComposerOpen = ref(false)
 const reviewRating = ref<ProductReviewRating>('good')
+const scoreAxes = [
+  {key:'quality',label:'商品质量'}, {key:'accuracy',label:'描述相符'}, {key:'packaging',label:'包装'},
+  {key:'fulfillment',label:'履约'}, {key:'value',label:'性价比'},
+] as const
+const emptyScores = ():ProductReviewScores => ({quality:0,accuracy:0,packaging:0,fulfillment:0,value:0})
+const reviewScores = ref(emptyScores())
+const allScored = computed(() => scoreAxes.every(axis=>reviewScores.value[axis.key]>0))
 const reviewContent = ref('')
 const loginPromptOpen = ref(false)
 
@@ -121,6 +129,8 @@ watch(
     }
     reviewFilter.value = 'all'
     reviewComposerOpen.value = false
+    reviewScores.value = emptyScores()
+    reviewContent.value = ''
     void loadReviews(1, false)
   },
   { immediate: true },
@@ -185,6 +195,10 @@ function toggleReviewComposer() {
 }
 
 function submitReview() {
+  if (!allScored.value) {
+    toast('请完成五项商品评分')
+    return
+  }
   if (!reviewContent.value.trim()) {
     toast('请填写评价内容')
     return
@@ -195,12 +209,14 @@ function submitReview() {
       'POST',
       {
         rating: reviewRating.value,
+        scores:{...reviewScores.value},
         content: reviewContent.value.trim(),
         skuName: selectedSku.value?.name || null,
       },
     )
     reviewSummary.value = res.summary
     reviewContent.value = ''
+    reviewScores.value = emptyScores()
     reviewComposerOpen.value = false
     toast(reviewRating.value === 'good' ? '好评已发布' : '差评已发布')
     await loadReviews(1, false)
@@ -340,7 +356,6 @@ function formatReviewDate(iso: string) {
         </view>
       </view>
 
-      <!-- 4. 商品评价卡片（仅好评 / 差评） -->
       <view class="pd-card pd-reviews-card">
         <view class="pd-card-head">
           <view class="pd-review-title-wrap">
@@ -352,6 +367,10 @@ function formatReviewDate(iso: string) {
           </button>
         </view>
 
+        <view v-if="reviewSummary.averages" class="pd-scores">
+          <text class="pd-score-caption">五项平均分 · {{ reviewSummary.scoredCount }} 人次评分</text>
+          <text v-for="axis in scoreAxes" :key="axis.key">{{ axis.label }} {{ reviewSummary.averages[axis.key] }} / 5</text>
+        </view>
         <view class="pd-review-filters">
           <button
             id="pd-filter-all"
@@ -393,6 +412,11 @@ function formatReviewDate(iso: string) {
               👎 差评
             </button>
           </view>
+          <view v-for="axis in scoreAxes" :key="axis.key" class="pd-score-input">
+            <text>{{ axis.label }}</text>
+            <button v-for="n in 5" :key="n" :class="{lit:reviewScores[axis.key]>=n}" :disabled="busy"
+              :aria-label="axis.label+n+' 星'" @tap="reviewScores[axis.key]=n">★</button>
+          </view>
           <textarea
             id="pd-review-input"
             v-model="reviewContent"
@@ -407,7 +431,7 @@ function formatReviewDate(iso: string) {
               id="pd-submit-review"
               class="primary pd-review-submit-btn"
               :loading="busy"
-              :disabled="busy || !reviewContent.trim()"
+              :disabled="busy || !reviewContent.trim() || !allScored"
               @tap="submitReview"
             >
               提交评价
@@ -429,6 +453,9 @@ function formatReviewDate(iso: string) {
               <text class="pd-review-date">{{ formatReviewDate(rev.createdAt) }}</text>
             </view>
             <text v-if="rev.skuName" class="pd-review-sku">规格：{{ rev.skuName }}</text>
+            <view v-if="rev.scores" class="pd-scores pd-individual-scores">
+              <text v-for="axis in scoreAxes" :key="axis.key">{{ axis.label }} {{ rev.scores[axis.key] }}</text>
+            </view>
             <text class="pd-review-content">{{ rev.content }}</text>
             <view v-if="user?.id === rev.userId" class="pd-review-item-foot">
               <button class="pd-review-delete" :disabled="busy" @tap="removeReview(rev)">删除</button>
@@ -513,6 +540,13 @@ function formatReviewDate(iso: string) {
 </template>
 
 <style scoped>
+.pd-scores { display:flex; flex-wrap:wrap; gap:5px 12px; margin:8px 0; font-size:12px; color:#476041; }
+.pd-score-caption { width:100%; font-weight:650; }
+.pd-score-input { display:flex; align-items:center; margin:3px 0; font-size:14px; }
+.pd-score-input text { margin-right:auto; }
+.pd-score-input button { min-width:29px; min-height:29px; line-height:29px; padding:0; margin:0; background:transparent; color:#a9b2a5; font-size:20px; }
+.pd-score-input button.lit { color:#955b12; }
+.pd-individual-scores { font-size:11px; }
 .pd-root {
   padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
 }

@@ -103,7 +103,7 @@ async function updateRecord(item:Engagement,action:'cancel'|'check-in') {
         <div v-for="item in order.items" :key="item.itemId" class="h5-order-line">
           <div><strong>{{ item.title }}</strong><small>{{ item.provider }} · ×{{ item.quantity }}</small></div><span>¥{{ amount(item.unitCents*item.quantity) }}</span>
         </div>
-        <div class="h5-business-toolbar"><strong>合计 ¥{{ amount(order.totalCents) }}</strong><span v-if="order.status==='submitted'" class="h5-muted">尚未收款</span></div>
+        <div class="h5-business-toolbar"><strong>{{ order.pointsSpent ? order.pointsSpent+' 积分兑换' : '合计 ¥'+amount(order.totalCents) }}</strong><span v-if="!order.pointsSpent && order.status==='submitted'" class="h5-muted">尚未收款</span></div>
         <p v-if="order.supportMessage" class="h5-listing-description">{{ order.supportResolved?'已处理':'待处理' }} · {{ order.supportMessage }}</p>
         <div v-if="order.status!=='cancelled'" class="h5-business-actions">
           <button type="button" class="h5-text-button" @click="openSupport(order)">售后申请</button>

@@ -78,7 +78,13 @@ export const institutionContent = {
   specialty: { label: '专科门诊安排', module: 'medical', category: 'hospital', kind: 'article' },
   sessions: { label: '接诊安排', module: 'medical', category: 'consultation', kind: 'article' },
   project: { label: '公益项目', module: 'charity', category: 'activity', kind: 'article' },
-  projectNews: { label: '项目进展公示', module: 'charity', category: 'rescue', kind: 'article' },
+  projectNews: { label: '项目进展公示', module: 'charity', category: 'disclosure', kind: 'article' },
+  donation: { label: '物资捐赠', module: 'charity', category: 'donation', kind: 'enrollment' },
+  petition: { label: '公益请愿', module: 'charity', category: 'petition', kind: 'enrollment' },
+  recruitment: { label: '志愿者招募', module: 'charity', category: 'volunteers', kind: 'enrollment' },
+  ambassador: { label: '公益达人', module: 'charity', category: 'ambassadors', kind: 'article' },
+  charityBundle: { label: '公益套餐', module: 'charity', category: 'bundles', kind: 'enrollment' },
+  hotel: { label: '带宠酒店入住', module: 'travel', category: 'hotels', kind: 'article', pet: true },
   admission: { label: '招生信息', module: 'education', category: 'training', kind: 'article' },
   classNotice: { label: '开班信息', module: 'education', category: 'vocational', kind: 'article' },
   goods: { label: '门店商品', module: 'shop', category: 'food', kind: 'product' },
@@ -100,13 +106,13 @@ export const institutionContent = {
 }
 export const institutionPermissions = {
   petStore: ['goods'],
-  serviceAgency: ['place', 'outing', 'guide', 'farewell', 'storage', 'blessing'],
+  serviceAgency: ['place', 'hotel', 'outing', 'guide', 'farewell', 'storage', 'blessing'],
   petHospital: ['clinic', 'specialty', 'senior', 'hospice'],
   petClinic: ['clinic', 'sessions', 'senior'],
   petSchool: ['petClass', 'admission'],
   training: ['ownerClass', 'careerClass', 'classNotice'],
-  rescue: ['adoption', 'volunteer', 'rescueNews'],
-  charity: ['project', 'volunteer', 'projectNews'],
+  rescue: ['adoption', 'volunteer', 'rescueNews', 'recruitment', 'donation', 'ambassador'],
+  charity: ['project', 'volunteer', 'projectNews', 'donation', 'petition', 'recruitment', 'ambassador', 'charityBundle'],
 }
 
 export const adoptionStatuses = { open: '待领养', matching: '对接中', adopted: '已领养' }

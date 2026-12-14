@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { publicShare } from '../../lib/public-share'
 import { computed, ref } from 'vue'
-import { onHide, onShow } from '@dcloudio/uni-app'
+import { onHide, onShow, onShareAppMessage } from '@dcloudio/uni-app'
 import type { Listing } from '../../../../src/h5/business'
 import { matchingTransportRoutes, type RouteEndpoints } from '../../../../src/h5/transport-routes'
 import { go, productCover, servicePostImage } from '../../lib/client'
@@ -21,7 +22,7 @@ const input = ref('')
 const query = ref('')
 const routeFilter = ref<RouteEndpoints>({ from: '', to: '' })
 const routeIndex = ref(0)
-const grouped = ref<Record<TravelCategory, Listing[]>>({
+const grouped = ref<Record<Exclude<TravelCategory,'hotels'>, Listing[]>>({
   places: [],
   packages: [],
   guides: [],
@@ -118,6 +119,9 @@ function priceText(cents: number | null) {
   const yuan = cents / 100
   return `¥${Number.isInteger(yuan) ? yuan : yuan.toFixed(2)}`
 }
+
+const share = publicShare('travel', () => ({title:'宠物旅游出行'}))
+onShareAppMessage(share.friend)
 </script>
 
 <template>
@@ -159,6 +163,11 @@ function priceText(cents: number | null) {
       </view>
     </view>
 
+
+    <button class="hotel-entry" @tap="openMore('hotels')">
+      <view><text class="hotel-title">带宠酒店入住</text><text class="hotel-sub">按目的地找房，查看携宠条件和可约房型</text></view>
+      <text aria-hidden="true">›</text>
+    </button>
     <!-- 加载 / 错误态 -->
     <view v-if="loading" class="travel-state">
       <text class="travel-state-text">正在加载出行专线…</text>
@@ -310,6 +319,10 @@ function priceText(cents: number | null) {
 </template>
 
 <style scoped>
+.hotel-entry { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:14px 16px; padding:12px 16px; border:1px solid #d4e3da; border-radius:14px; background:#f5faf6; color:#21684b; text-align:left; }
+.hotel-title,.hotel-sub { display:block; }
+.hotel-title { font-size:16px; font-weight:650; }
+.hotel-sub { margin-top:3px; color:#536a5b; font-size:12px; }
 .travel-page {
   min-height: 100vh;
   padding-bottom: calc(40px + env(safe-area-inset-bottom));

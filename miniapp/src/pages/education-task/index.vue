@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { publicShare } from '../../lib/public-share'
+import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import type { Pet } from '../../../../src/lib/types'
 import { confirm, go, message, toast, user } from '../../lib/client'
 import {
@@ -180,6 +182,11 @@ function formatDate(iso?: string | null) {
   const d = new Date(Date.parse(iso) + 8 * 3600_000)
   return `${d.getUTCFullYear()}.${String(d.getUTCMonth() + 1).padStart(2, '0')}.${String(d.getUTCDate()).padStart(2, '0')}`
 }
+
+const canShareDetail = computed(() => !loading.value && !error.value && !enrollSheet.value && !loginDialog.value && !!task.value?.id)
+const share = publicShare('education-task', () => ({title:task.value?.title || '课程详情',params:{id:task.value?.id}}), { timeline: canShareDetail })
+onShareAppMessage(share.friend)
+onShareTimeline(share.timeline)
 </script>
 
 <template>
@@ -190,6 +197,8 @@ function formatDate(iso?: string | null) {
       </button>
       <text class="tp-topbar-title">{{ task?.track === 'owner' ? '主人培训课程详情' : '宠物升学课程详情' }}</text>
     </view>
+    <TimelineShare v-if="canShareDetail" />
+
 
     <view v-if="loading" class="tp-state"><text class="tp-state-text">正在加载课程详情…</text></view>
     <view v-else-if="error" class="tp-state">

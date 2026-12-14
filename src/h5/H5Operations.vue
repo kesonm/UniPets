@@ -132,7 +132,7 @@ async function change(path:string,body:unknown) {
     </template>
     <template v-else>
       <article v-for="order in orders" :key="order.id" class="h5-record">
-        <div><strong>{{ order.id.slice(0,8).toUpperCase() }} · ¥{{ amount(order.totalCents) }}</strong><span class="h5-pill">{{ orderNames[order.status] }}</span></div>
+        <div><strong>{{ order.id.slice(0,8).toUpperCase() }} · {{ order.pointsSpent ? order.pointsSpent+' 积分兑换' : '¥'+amount(order.totalCents) }}</strong><span class="h5-pill">{{ orderNames[order.status] }}</span></div>
         <div v-for="item in order.items" :key="item.itemId" class="h5-order-line"><strong>{{ item.title }}</strong><small>{{ item.provider }} · ×{{ item.quantity }}</small></div>
         <p v-if="order.supportMessage">{{ order.supportMessage }}</p>
         <div class="h5-business-actions">

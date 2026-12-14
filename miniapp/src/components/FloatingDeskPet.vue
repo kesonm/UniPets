@@ -1,18 +1,19 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { onHide, onResize, onShow } from '@dcloudio/uni-app'
-import { companionAction, companionBubble, tapCompanion } from '../lib/companion'
+import { companionAction, companionBubble } from '../lib/companion'
+import { go } from '../lib/client'
 import { currentDeskPet, deskPetEnabled, deskPetPosition, saveDeskPetPosition } from '../lib/desk-pet'
 import DeskPetStage from './DeskPetStage.vue'
 
 defineProps<{ docked?: boolean }>()
 const emit = defineEmits<{ expand: [] }>()
 
-const PET_SIZE = 84
+const PET_SIZE = 100
 const MARGIN_X = 8
 const TAB_ROUTES = new Set([
   'pages/home/index',
-  'pages/friends/index',
+  'pages/support/index',
   'pages/orders/index',
   'pages/pets/index',
   'pages/account/index',
@@ -114,7 +115,7 @@ function onTouchEnd() {
   if (moved) {
     saveDeskPetPosition(pos.value)
   } else {
-    tapCompanion()
+    go('rewards')
   }
 }
 
@@ -153,15 +154,16 @@ watch(
     class="floating-desk-pet"
     :class="{ dragging }"
     :style="wrapStyle"
-    aria-label="悬浮桌宠，可拖动"
+    aria-label="点猫咪签到，可拖动"
     @touchstart="onTouchStart"
     @touchmove.stop.prevent="onTouchMove"
     @touchend="onTouchEnd"
-    @touchcancel="onTouchEnd"
+    @touchcancel="dragging = false"
   >
     <view v-if="companionBubble" class="desk-pet-bubble" :class="{ below: bubbleBelow }" :style="{ width: bubbleWidth + 'px', left: bubbleLeft + 'px' }" role="status" aria-live="polite">{{ companionBubble }}</view>
     <view class="desk-pet-shadow" />
     <DeskPetStage ref="stageRef" :pet="currentDeskPet" :size="PET_SIZE" :paused="!active" />
+    <text class="checkin-label">签到</text>
   </view>
 </template>
 
@@ -198,6 +200,17 @@ watch(
 .floating-desk-pet.dragging {
   opacity: 0.94;
 }
+.checkin-label {
+  position: absolute;
+  bottom: 0;
+  padding: 2px 11px;
+  border-radius: 10px;
+  color: #fff;
+  background: #405c38;
+  font-size: 15px;
+  font-weight: 700;
+  pointer-events: none;
+}
 .desk-pet-shadow {
   position: absolute;
   bottom: 3px;
@@ -219,7 +232,7 @@ watch(
   border-radius: 13px;
   background: var(--accent-soft);
   color: var(--ink);
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 650;
   line-height: 1.45;
   text-align: center;

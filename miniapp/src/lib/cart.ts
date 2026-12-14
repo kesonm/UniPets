@@ -90,7 +90,13 @@ function checkoutSnapshot(items: readonly CheckoutLine[]) {
   return JSON.stringify(items.map(item => [cartLineKey(item), item.quantity, item.unitCents]).sort())
 }
 
-export async function checkout(items: readonly CheckoutLine[]) {
+export function newOrderKey() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const n = Math.floor(Math.random() * 16)
+    return (c === 'x' ? n : (n & 3) | 8).toString(16)
+  })
+}
+export async function checkout(items: readonly CheckoutLine[], expectedPercent?:number) {
   if (!user.value) throw new Error('请先微信登录')
   if (checkoutInProgress) throw new Error('订单正在提交')
   if (!items.length) throw new Error('请选择要结算的商品')
@@ -111,10 +117,7 @@ export async function checkout(items: readonly CheckoutLine[]) {
     keys[legacySnapshot] ||= state.requestKey
     state.requestKey = ''
   }
-  const requestKey = keys[snapshot] || 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
-    const n = Math.floor(Math.random() * 16)
-    return (c === 'x' ? n : (n & 3) | 8).toString(16)
-  })
+  const requestKey = keys[snapshot] || newOrderKey()
   keys[snapshot] = requestKey
   save()
   checkoutInProgress = true
@@ -125,7 +128,7 @@ export async function checkout(items: readonly CheckoutLine[]) {
       quantity,
       unitCents,
     }))
-    await api('/h5/orders', 'POST', { requestKey, items: payloadItems })
+    await api('/h5/orders', 'POST', { requestKey, items: payloadItems, expectedPercent })
     if (cart.value === state) {
       state.items = state.items.filter(line => {
         const ordered = selected.get(cartLineKey(line))

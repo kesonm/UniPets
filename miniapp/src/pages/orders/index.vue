@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { user, go, confirm, toast, productCover, productSkuImage } from '../../lib/client'
+import { api, user, go, confirm, toast, productCover, productSkuImage } from '../../lib/client'
 import { cart, cartLineKey, quantity, checkout, money, refreshCartStores, type CartLine } from '../../lib/cart'
-import { submitAction } from '../../lib/page'
+import { pageLoad, submitAction } from '../../lib/page'
 import { useTabPage } from '../../lib/tab-page'
 import UiIcon from '../../components/UiIcon.vue'
 const tabLayout = useTabPage('pages/orders/index')
@@ -11,7 +11,13 @@ const selected = ref(new Set<string>())
 const coverErrors = ref(new Set<string>())
 const selectedItems = computed(() => cart.value.items.filter(item => selected.value.has(cartLineKey(item))))
 const allSelected = computed(() => cart.value.items.length > 0 && selectedItems.value.length === cart.value.items.length)
-const total = computed(() => selectedItems.value.reduce((sum, item) => sum + item.unitCents * item.quantity, 0))
+const percent = ref(100)
+const {refresh:refreshDiscount} = pageLoad(async () => {
+  if (!user.value) return
+  const {application} = await api<{application:{status:string;percent:number}|null}>('/h5/catalog/partners/application/host')
+  percent.value = application?.status==='approved' ? application.percent : 100
+}, () => {percent.value=100})
+const total = computed(() => Math.round(selectedItems.value.reduce((sum, item) => sum + item.unitCents * item.quantity, 0)*percent.value/100))
 type CartGroup = {storeId: string|null; label: string; items: CartLine[]}
 const groups = computed(() => {
   const grouped = new Map<string|null, CartGroup>()
@@ -67,10 +73,12 @@ function order() {
     }))
     const state = cart.value
     const owner = user.value?.id
+    const quotedPercent=percent.value
     if (!items.length || !owner) return
     if (!(await confirm('确认结算', '已选 ' + items.length + ' 种商品，合计 ' + money(total.value) + '。提交后等待商家确认。'))) return
     if (cart.value !== state || user.value?.id !== owner) return
-    await checkout(items)
+    try { await checkout(items,quotedPercent) }
+    catch (cause) { await refreshDiscount(); throw cause }
     if (cart.value !== state || user.value?.id !== owner) return
     toast('订单已提交')
     const pages = getCurrentPages()
@@ -79,7 +87,7 @@ function order() {
 }
 </script>
 <template>
-  <view class="screen tab-screen" :class="{ 'cart-with-checkout': cart.items.length }" :style="tabLayout">
+  <view class="screen tab-screen cart-page" :class="{ 'cart-with-checkout': cart.items.length }" :style="tabLayout">
     <view class="tab-leading cart-toolbar">
       <button class="text-button cart-action" @tap="shop"><UiIcon name="entry-shop" :size="14" />继续选购</button>
       <button id="cart-orders" class="text-button cart-action" @tap="go('order-list')"><UiIcon name="account-orders" :size="14" />订单与售后</button>
@@ -136,7 +144,7 @@ function order() {
         <text :class="['cart-checkmark', { checked: allSelected }]">{{ allSelected ? '✓' : '' }}</text>
         <text>全选</text>
       </button>
-      <view class="cart-totals"><text>合计</text><text class="cart-total">{{ money(total) }}</text></view>
+      <view class="cart-totals"><text>{{ percent<100 ? '主理人 '+percent/10+' 折' : '合计' }}</text><text class="cart-total">{{ money(total) }}</text></view>
       <button id="cart-checkout" class="primary cart-checkout" :disabled="busy || !selectedItems.length" @tap="order">
         {{ selectedItems.length ? '结算（' + selectedItems.length + '）' : '结算' }}
       </button>
@@ -147,7 +155,7 @@ function order() {
 .cart-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; margin-bottom: 9px; }
 .cart-toolbar .cart-action { min-height: 34px; padding: 5px 7px; font-size: 12px; }
 .cart-empty-title { color: var(--ink); font-weight: 800; }
-.screen.tab-screen.cart-with-checkout { padding-bottom: calc(158px + env(safe-area-inset-bottom, 0px)); }
+.screen.tab-screen.cart-with-checkout { padding-bottom: calc(131px + env(safe-area-inset-bottom, 0px)); }
 .cart-list {
   overflow: hidden;
   border: 1px solid var(--border);
@@ -236,7 +244,7 @@ button.cart-store-name { min-height:40px; padding:0; color:var(--ink); }
   position: fixed;
   z-index: 29;
   right: 0;
-  bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(53px + env(safe-area-inset-bottom, 0px));
   left: 0;
   display: flex;
   align-items: center;

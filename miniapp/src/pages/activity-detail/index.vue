@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { publicShare } from '../../lib/public-share'
+import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import type { Pet } from '../../../../src/lib/types'
 import {
   activityImage,
@@ -39,6 +41,10 @@ const selectedPetId = ref('')
 const contactPhone = ref('')
 const attendeeCount = ref(1)
 const note = ref('')
+const role = ref<'contestant'|'spectator'>('spectator')
+const effectivePetPolicy = computed(() => activity.value?.performanceType
+  ? (role.value === 'contestant' ? 'required' : 'none')
+  : activity.value?.petPolicy)
 const submitting = ref(false)
 
 onLoad(o => {
@@ -156,14 +162,15 @@ async function submitSignup() {
     toast('请填写有效的到场联系电话')
     return
   }
-  if (activity.value.petPolicy === 'required' && !selectedPetId.value) {
+  if (effectivePetPolicy.value === 'required' && !selectedPetId.value) {
     toast('本场活动需携宠参加，请先选择宠物档案')
     return
   }
   submitting.value = true
   try {
     const res = await signupActivity(activity.value.id, {
-      petId: activity.value.petPolicy === 'none' ? null : selectedPetId.value || null,
+      participantRole: activity.value.performanceType ? role.value : undefined,
+      petId: effectivePetPolicy.value === 'none' ? null : selectedPetId.value || null,
       contactPhone: phone,
       attendeeCount: attendeeCount.value,
       note: note.value.trim(),
@@ -211,6 +218,11 @@ function speciesText(sp: string) {
   if (sp === 'cat') return '猫咪'
   return '宠物'
 }
+
+const canShareDetail = computed(() => !loading.value && !error.value && !signupSheet.value && !loginDialog.value && !!activity.value?.id)
+const share = publicShare('activity-detail', () => ({title:activity.value?.title || '线下活动',params:{id:activity.value?.id}}), { timeline: canShareDetail })
+onShareAppMessage(share.friend)
+onShareTimeline(share.timeline)
 </script>
 
 <template>
@@ -221,6 +233,8 @@ function speciesText(sp: string) {
       </button>
       <text class="ad-topbar-title">线下活动详情</text>
     </view>
+    <TimelineShare v-if="canShareDetail" />
+
 
     <view v-if="loading" class="ad-state"><text class="ad-state-text">正在加载活动详情…</text></view>
     <view v-else-if="error" class="ad-state">
@@ -296,6 +310,7 @@ function speciesText(sp: string) {
             携宠档案：{{ activity.mySignup.petName }}（{{ speciesText(activity.mySignup.petSpecies) }}{{ activity.mySignup.petBreed ? ' · ' + activity.mySignup.petBreed : '' }}）
           </text>
           <text class="ticket-line">联系电话：{{ activity.mySignup.contactPhone }} · 到场 {{ activity.mySignup.attendeeCount }} 人</text>
+          <text v-if="activity.mySignup.participantRole" class="ticket-line">{{ activity.mySignup.participantRole === 'contestant' ? '参赛 / 参演凭证' : '观众凭证' }}</text>
           <text v-if="activity.mySignup.note" class="ticket-line">备注：{{ activity.mySignup.note }}</text>
         </view>
         <view class="ticket-foot">
@@ -332,7 +347,7 @@ function speciesText(sp: string) {
           <view v-else class="roster-list">
             <view v-for="item in roster" :key="item.id" class="roster-item">
               <view class="roster-top">
-                <text class="roster-user">{{ item.userName }}（{{ item.attendeeCount }}人）</text>
+                <text class="roster-user">{{ item.userName }}（{{ item.attendeeCount }}人）{{ item.participantRole === 'contestant' ? '参赛方' : item.participantRole === 'spectator' ? '观众' : '' }}</text>
                 <text class="roster-code">{{ item.checkinCode }}</text>
               </view>
               <text v-if="item.petName" class="roster-pet">
@@ -372,7 +387,7 @@ function speciesText(sp: string) {
           activity.status !== 'open'
             ? activityStatusLabels[activity.status]
             : activity.priceCents > 0
-              ? `交费报名 ${formatActivityFee(activity.priceCents)}`
+              ? `预约报名 · ${formatActivityFee(activity.priceCents)}`
               : '立即免费报名'
         }}
       </button>
@@ -387,17 +402,21 @@ function speciesText(sp: string) {
         </view>
 
         <!-- 宠物档案选择（直接复用宠物身份证） -->
-        <view v-if="activity.petPolicy !== 'none'" class="sheet-block">
+        <view v-if="activity.performanceType" class="sheet-block">
+          <text class="label">报名身份</text>
+          <view class="chips"><button :class="['chip',{active:role==='spectator'}]" @tap="role='spectator'">观众预约</button><button :class="['chip',{active:role==='contestant'}]" @tap="role='contestant'">携宠参赛 / 参演</button></view>
+        </view>
+        <view v-if="effectivePetPolicy !== 'none'" class="sheet-block">
           <view class="sheet-label-row">
             <text class="sheet-label">
-              选择参会宠物{{ activity.petPolicy === 'required' ? ' *' : '（选填）' }}
+              选择参会宠物{{ effectivePetPolicy === 'required' ? ' *' : '（选填）' }}
             </text>
             <text class="sheet-rule">{{ allowedSpeciesLabels[activity.allowedSpecies] }}</text>
           </view>
 
           <view v-if="pets.length" class="pet-picks">
             <button
-              v-if="activity.petPolicy === 'optional'"
+              v-if="effectivePetPolicy === 'optional'"
               class="pet-pick"
               :class="{ active: !selectedPetId }"
               @tap="selectedPetId = ''"
@@ -419,7 +438,7 @@ function speciesText(sp: string) {
             <text class="pet-empty-txt">尚未创建宠物身份证档案</text>
             <button class="pet-create-btn" @tap="go('pet-edit')">去创建 ›</button>
           </view>
-          <text v-if="pets.length && !eligiblePets.length && activity.petPolicy === 'required'" class="pet-warn">
+          <text v-if="pets.length && !eligiblePets.length && effectivePetPolicy === 'required'" class="pet-warn">
             当前档案中暂无符合「{{ allowedSpeciesLabels[activity.allowedSpecies] }}」要求的宠物
           </text>
         </view>
@@ -467,7 +486,7 @@ function speciesText(sp: string) {
               submitting
                 ? '提交中…'
                 : activity.priceCents > 0
-                  ? `确认支付 ${formatActivityFee(activity.priceCents)}`
+                  ? `确认报名 · ${formatActivityFee(activity.priceCents)}`
                   : '确认报名'
             }}
           </button>

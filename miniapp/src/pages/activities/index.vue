@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { publicShare } from '../../lib/public-share'
+import { onShareAppMessage } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 import {
   activityImage,
@@ -11,7 +13,7 @@ import {
   type OfflineActivity,
 } from '../../lib/activities'
 import { go } from '../../lib/client'
-import { selectedLocation } from '../../lib/location'
+import { browseDistrict, openMapPicker, saveBrowseLocation, selectedLocation } from '../../lib/location'
 import { pageLoad } from '../../lib/page'
 import { useMenuLayout } from '../../lib/tab-page'
 import BrowseLocation from '../../components/BrowseLocation.vue'
@@ -19,14 +21,16 @@ import BrowseLocation from '../../components/BrowseLocation.vue'
 const layout = useMenuLayout()
 const input = ref('')
 const query = ref('')
+const nearest = ref(false)
 const activities = ref<OfflineActivity[]>([])
 let seq = 0
 
 const { loading, error, refresh } = pageLoad(async () => {
   const current = ++seq
-  const district = selectedLocation.value?.district.id
+  const district = browseDistrict.value?.id
   const res = await listActivities({
     district,
+    origin: nearest.value ? selectedLocation.value?.coordinates : undefined,
     q: query.value || undefined,
   })
   if (current !== seq) return
@@ -39,6 +43,18 @@ function back() {
   uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/home/index' }) })
 }
 
+async function sortByDistance() {
+  if (!nearest.value && !selectedLocation.value) {
+    await openMapPicker(saveBrowseLocation)
+    if (!selectedLocation.value) return
+  }
+  nearest.value = !nearest.value
+  void refresh()
+}
+function changeLocation() {
+  if (!selectedLocation.value) nearest.value = false
+  void refresh()
+}
 function submitSearch() {
   query.value = input.value.trim()
   void refresh()
@@ -53,6 +69,9 @@ function clearSearch() {
 function openDetail(item: OfflineActivity) {
   go('activity-detail', { id: item.id })
 }
+
+const share = publicShare('activities', () => ({title:'活动交友'}))
+onShareAppMessage(share.friend)
 </script>
 
 <template>
@@ -62,7 +81,7 @@ function openDetail(item: OfflineActivity) {
         <button class="act-back" aria-label="返回" @tap="back">
           <view class="act-chevron" />
         </button>
-        <text class="act-nav-title">同城线下活动</text>
+        <text class="act-nav-title">活动交友</text>
         <button class="act-mine-btn" @tap="go('activity')">
           <text>我的报名 ›</text>
         </button>
@@ -74,6 +93,11 @@ function openDetail(item: OfflineActivity) {
         </text>
       </view>
 
+      <view class="meet-tools">
+        <button :class="{selected:nearest}" @tap="sortByDistance">{{ nearest ? '距离优先 · 已选' : '按距离排序' }}</button>
+        <button @tap="go('meetups')">组局拼玩 ›</button>
+        <button @tap="go('social')">宠友匹配 ›</button>
+      </view>
       <view class="act-search-row">
         <view class="act-search-box">
           <input
@@ -87,9 +111,10 @@ function openDetail(item: OfflineActivity) {
           <button v-if="input" class="act-clear-btn" @tap="clearSearch">✕</button>
           <button class="act-search-btn" @tap="submitSearch">搜索</button>
         </view>
-        <BrowseLocation @change="refresh" />
+        <BrowseLocation @change="changeLocation" />
       </view>
     </view>
+
 
     <view v-if="loading" class="act-state">
       <text class="act-state-text">正在查找同城线下活动…</text>
@@ -129,7 +154,7 @@ function openDetail(item: OfflineActivity) {
 
           <view class="act-meta">
             <text class="act-meta-line">🕒 {{ formatActivityRange(item.startsAt, item.endsAt) }}</text>
-            <text class="act-meta-line">📍 {{ item.venue }}</text>
+            <text class="act-meta-line">📍 {{ item.venue }}{{ item.distanceMeters != null ? ' · '+(item.distanceMeters/1000).toFixed(1)+' km' : '' }}</text>
           </view>
 
           <view class="act-foot">
@@ -150,6 +175,7 @@ function openDetail(item: OfflineActivity) {
 </template>
 
 <style scoped>
+.meet-tools{display:flex;gap:8px;padding:8px 14px}.meet-tools button{margin:0;padding:5px 12px;border-radius:16px;background:#e6f1db;color:#304f2a;font-size:12px}.meet-tools .selected{background:#f9dd96}
 .act-page {
   min-height: 100vh;
   padding-bottom: 36px;

@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { publicShare } from '../../lib/public-share'
+import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref } from 'vue'
 import { institutionContent } from '../../../../shared/institutions.mjs'
 import { institutionImage } from '../../lib/institutions'
-import { onHide, onLoad, onPageScroll } from '@dcloudio/uni-app'
+import { onHide, onLoad, onPageScroll, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { businessModules, isBusinessModule, type Listing } from '../../../../src/h5/business'
 import { transportRouteFor } from '../../../../src/h5/transport-routes'
 import type { H5Event, H5EventRegistration, H5TrainingCourse } from '../../../../src/h5/types'
@@ -34,6 +36,7 @@ import ProductDetail from '../../components/ProductDetail.vue'
 import StoreLink from '../../components/StoreLink.vue'
 import LoadState from '../../components/LoadState.vue'
 import PetPicker from '../../components/PetPicker.vue'
+import TravelBookingPanel from '../../components/TravelBookingPanel.vue'
 import ShopShelf from '../../components/ShopShelf.vue'
 import TravelChannel from '../../components/TravelChannel.vue'
 const layout = useMenuLayout()
@@ -41,7 +44,7 @@ const names: Record<string, string> = {
   events: '宠物赛事',
   training: '宠物培训与考证',
   friends: '宠友社群',
-  shop: '宠物品牌超市',
+  shop: '线上超市',
   ...Object.fromEntries(Object.entries(businessModules).map(([id, module]) => [id, module.title])),
 }
 const adoptionRefresh = ref(0)
@@ -93,8 +96,12 @@ let listRequest = 0
 const needsPet = computed(
   () => !!event.value || (item.value?.institutionContent ? Boolean(institutionContent[item.value.institutionContent].pet) : item.value?.kind !== 'group' && item.value?.module !== 'charity'),
 )
+const charityAction = computed(() => {
+  const labels:Record<string,string>={donation:'登记捐赠物资',petition:'支持这份请愿',recruitment:'报名志愿者',charityBundle:'申领公益套餐'}
+  return labels[item.value?.institutionContent || ''] || '报名活动'
+})
 const participate = computed(
-  () => !!item.value && ['appointment', 'enrollment', 'group'].includes(item.value.kind),
+  () => !!item.value && !freightRoute.value && item.value.category !== 'hotels' && ['appointment', 'enrollment', 'group'].includes(item.value.kind),
 )
 const date = (s?: string | null) => (s ? s.slice(0, 10) : '待公布')
 onLoad((o) => {
@@ -197,6 +204,25 @@ const institutionStart = computed(() => {
   return beijing.toISOString().slice(0,16).replace('T',' ')
 })
 function previewPhoto(current:string) { uni.previewImage({current,urls:institutionPhotos.value}) }
+
+const canShareDetail = computed(() => {
+  if (!id.value || forwarding.value || loading.value || error.value) return false
+  if (section.value === 'events') return event.value?.id === id.value
+  const listing = item.value
+  if (!listing || listing.id !== id.value) return false
+  if (['product', 'appointment', 'enrollment'].includes(listing.kind)) return true
+  if (listing.kind !== 'article') return false
+  return ['medical', 'immortality'].includes(listing.module)
+    || (listing.module === 'travel' && ['places', 'hotels', 'packages', 'ecology'].includes(listing.category))
+    || (listing.module === 'education' && ['online', 'training', 'vocational'].includes(listing.category))
+    || (listing.module === 'charity' && ['activity', 'adoption', 'bundles'].includes(listing.category))
+})
+const share = publicShare('directory', () => ({
+  title: item.value?.title || event.value?.title || names[section.value],
+  params: { module: item.value?.kind === 'product' ? 'shop' : item.value?.module || section.value, id: item.value?.id || event.value?.id },
+}), { timeline: canShareDetail })
+onShareAppMessage(share.friend)
+onShareTimeline(share.timeline)
 </script>
 <template>
   <view v-if="!forwarding" class="screen menu-screen" :style="layout"
@@ -207,6 +233,8 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
     <BrowseToolbar v-if="browse" v-model="q"
       :placeholder="searchPlaceholder" @search="search" />
     <BrowseToolbar v-else :title="detailTitle" />
+    <TimelineShare v-if="canShareDetail" />
+
     <view v-if="browse && categories.length && !customChannel" class="browse-filters">
       <ChoiceField :model-value="category" :options="categories" appearance="filter" @update:model-value="chooseCategory" />
       <BrowseLocation @change="refresh" />
@@ -310,12 +338,13 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
         <button v-if="item?.institutionPhone" class="small" @tap="callInstitution">电话咨询</button>
         <button v-if="item?.externalUrl" class="small" @tap="copyLink">复制官方链接</button>
       </view>
+      <TravelBookingPanel v-if="item && (freightRoute || (item.module === 'travel' && item.category === 'hotels'))" :item="item" />
       <AdoptionPanel v-if="item?.institutionContent === 'adoption'" :id="item.id" :updated="adoptionRefresh" />
       <LoginCard v-if="!user && (event || participate)" />
       <view v-if="user && (event || participate)" class="card">
         <PetPicker v-if="needsPet" v-model="petId" :pets="pets" />
         <template v-if="item">
-          <text class="label">备注（选填）</text>
+          <text class="label">{{item.institutionContent === 'donation' ? '捐赠物资、数量及交接方式' : '备注（选填）'}}</text>
           <input v-model="note" :always-embed="true" maxlength="500" />
         </template>
         <view class="actions">
@@ -329,7 +358,7 @@ function previewPhoto(current:string) { uni.previewImage({current,urls:instituti
                 ? eventStatus[event.registrationStatus]
                 : item?.kind === 'group'
                   ? '加入社群'
-                  : item?.institutionContent ? (item.module==='education' ? '报名课程' : '报名活动') : '提交预约或报名'
+                  : item?.institutionContent ? (item.module==='education' ? '报名课程' : charityAction) : '提交预约或报名'
             }}
           </button>
           <button v-if="!event" class="small" @tap="go('activity')">我的参与</button>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { publicShare } from '../../lib/public-share'
 import { computed, ref } from 'vue'
-import { onHide, onShow } from '@dcloudio/uni-app'
+import { onHide, onShow, onShareAppMessage } from '@dcloudio/uni-app'
 import { areaLabel, type Listing } from '../../../../src/h5/business'
 import { api, go, productCover, servicePostImage } from '../../lib/client'
 import { institutionImage } from '../../lib/institutions'
@@ -125,6 +126,9 @@ function priceText(cents: number | null) {
   const yuan = cents / 100
   return `¥${Number.isInteger(yuan) ? yuan : yuan.toFixed(2)} 起`
 }
+
+const share = publicShare('immortality', () => ({title:'宠物数字永生'}))
+onShareAppMessage(share.friend)
 </script>
 
 <template>
@@ -173,6 +177,11 @@ function priceText(cents: number | null) {
       </view>
     </view>
 
+
+    <view class="actions">
+      <button class="star-memorial-pill" @tap="go('stories')">宠物创作</button>
+      <button class="star-memorial-pill" @tap="go('digital-companion')">生成互动影像</button>
+    </view>
     <!-- 加载 / 错误态 -->
     <view v-if="loading" class="star-state">
       <text class="star-state-text">正在点亮星河…</text>

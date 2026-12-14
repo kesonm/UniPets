@@ -19,7 +19,7 @@ async function choose() {
           if (!location) return
           saveBrowseLocation(location)
           emit('change')
-        }, previous)
+        })
       },
     })
   } else {
