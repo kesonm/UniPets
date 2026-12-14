@@ -9,7 +9,7 @@ import { businessModules, isBusinessModule, type Listing } from '../../../../src
 import { transportRouteFor } from '../../../../src/h5/transport-routes'
 import type { H5Event, H5EventRegistration, H5TrainingCourse } from '../../../../src/h5/types'
 import type { Pet } from '../../../../src/lib/types'
-import { api, user, go, toast } from '../../lib/client'
+import { api, user, go, productCover, servicePostImage, toast } from '../../lib/client'
 import { listPets } from '../../lib/pets'
 import { money } from '../../lib/cart'
 import { recordInstitutionVisit } from '../../lib/home'
@@ -217,10 +217,24 @@ const canShareDetail = computed(() => {
     || (listing.module === 'education' && ['online', 'training', 'vocational'].includes(listing.category))
     || (listing.module === 'charity' && ['activity', 'adoption', 'bundles'].includes(listing.category))
 })
+const canShareTimeline = computed(() => {
+  if (forwarding.value || loading.value || error.value) return false
+  if (!id.value) return true
+  return canShareDetail.value
+})
+function detailShareImage() {
+  const listing = item.value
+  if (!listing || !id.value) return undefined
+  if (listing.institutionImageCount) return institutionImage(listing.id, 1)
+  if (listing.hasServiceCover) return servicePostImage(listing.id)
+  if (listing.hasCover) return productCover(listing.id)
+  return undefined
+}
 const share = publicShare('directory', () => ({
   title: item.value?.title || event.value?.title || names[section.value],
   params: { module: item.value?.kind === 'product' ? 'shop' : item.value?.module || section.value, id: item.value?.id || event.value?.id },
-}), { timeline: canShareDetail })
+  imageUrl: detailShareImage(),
+}), { timeline: canShareTimeline })
 onShareAppMessage(share.friend)
 onShareTimeline(share.timeline)
 </script>
@@ -233,7 +247,7 @@ onShareTimeline(share.timeline)
     <BrowseToolbar v-if="browse" v-model="q"
       :placeholder="searchPlaceholder" @search="search" />
     <BrowseToolbar v-else :title="detailTitle" />
-    <TimelineShare v-if="canShareDetail" />
+    <TimelineShare v-if="canShareTimeline" :tone="memorialScreen ? 'dark' : 'light'" />
 
     <view v-if="browse && categories.length && !customChannel" class="browse-filters">
       <ChoiceField :model-value="category" :options="categories" appearance="filter" @update:model-value="chooseCategory" />

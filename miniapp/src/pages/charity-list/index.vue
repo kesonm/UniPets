@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
+import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref } from 'vue'
-import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { adoptionStatuses } from '../../../../shared/institutions.mjs'
 import { areaLabel, businessModules, type Listing } from '../../../../src/h5/business'
 import ChannelPublisher from '../../components/ChannelPublisher.vue'
@@ -117,6 +118,7 @@ function openItem(item: Listing) {
 
 const share = publicShare('charity-list', () => ({title:currentMeta.value.title,params:{category:category.value,tab:tab.value}}))
 onShareAppMessage(share.friend)
+onShareTimeline(share.timeline)
 </script>
 
 <template>
@@ -127,6 +129,7 @@ onShareAppMessage(share.friend)
       </button>
       <text class="clist-topbar-title">{{ currentMeta.title }}</text>
     </view>
+    <TimelineShare />
 
 
     <view class="clist-head">

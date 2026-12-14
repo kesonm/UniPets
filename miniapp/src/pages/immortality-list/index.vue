@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
+import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref } from 'vue'
-import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { institutionContent, institutionPermissions } from '../../../../shared/institutions.mjs'
 import { areaLabel, type Listing } from '../../../../src/h5/business'
 import UiIcon from '../../components/UiIcon.vue'
@@ -101,6 +102,7 @@ function openItem(item: Listing) {
 
 const share = publicShare('immortality-list', () => ({title:contentTemplate.value.label,params:{category:contentTemplate.value.category}}))
 onShareAppMessage(share.friend)
+onShareTimeline(share.timeline)
 </script>
 
 <template>
@@ -111,6 +113,7 @@ onShareAppMessage(share.friend)
       </button>
       <text class="star-topbar-title">{{ contentTemplate.label }}</text>
     </view>
+    <TimelineShare tone="dark" />
     <view class="care-types"><button v-for="type in careTypes" :key="type" :class="{chosen:type===contentType}" @tap="chooseType(type)">{{institutionContent[type].label}}</button></view>
 
 

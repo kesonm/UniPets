@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
-import { onShareAppMessage, onLoad } from '@dcloudio/uni-app'
+import TimelineShare from '../../components/TimelineShare.vue'
+import { onShareAppMessage, onShareTimeline, onLoad } from '@dcloudio/uni-app'
 import { ref, computed } from 'vue'
 import {
   activityPublisherTypes,
@@ -57,12 +58,14 @@ const share = publicShare('performances', () => ({
   params: { category: category.value },
 }))
 onShareAppMessage(share.friend)
+onShareTimeline(share.timeline)
 </script>
 <template>
   <view class="screen">
     <view class="actions">
       <button @tap="publish">主办方发布</button>
       <button @tap="go('activity')">我的报名</button>
+      <TimelineShare inline />
     </view>
 
     <view class="chips">

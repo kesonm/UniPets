@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
+import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref, watch } from 'vue'
-import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import {
   formatVideoDuration,
   storyCategories,
@@ -681,9 +682,14 @@ function formatDate(iso: string) {
 
 const share = publicShare('stories', () => {
   const item = mode.value==='read' ? story.value : isDouyinFeed.value ? stories.value[activeVideoIdx.value] : undefined
-  return {title:item?.title || '宠物创作',params:{id:item?.id}}
+  return {
+    title: item?.title || '宠物创作',
+    params: { id: item?.id },
+    imageUrl: item?.hasCover ? publicImage('/h5/stories/' + item.id + '/cover') : undefined,
+  }
 }, { visible: () => mode.value==='all' || mode.value==='read' })
 onShareAppMessage(share.friend)
+onShareTimeline(share.timeline)
 </script>
 
 <template>
@@ -709,6 +715,7 @@ onShareAppMessage(share.friend)
         </view>
         <text v-else class="story-author-placeholder">宠物创作</text>
 
+        <TimelineShare v-if="story" inline />
         <button
           v-if="story"
           id="story-header-share"
@@ -1282,6 +1289,7 @@ onShareAppMessage(share.friend)
             </view>
           </view>
         </scroll-view>
+        <TimelineShare inline />
       </view>
 
       <!-- 我的作品：先展示黑金创作者名片卡，再接作品/收藏切换 -->

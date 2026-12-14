@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
+import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref } from 'vue'
-import { onHide, onLoad, onShow, onShareAppMessage } from '@dcloudio/uni-app'
+import { onHide, onLoad, onShow, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { servicePhone } from '../../../../shared/h5-discovery.mjs'
 import { employmentTypes, jobCategories, jobCategoryLabel, jobCityLabel, type StoreJob } from '../../../../shared/h5-jobs.mjs'
 import { serviceRegions } from '../../../../shared/h5-service-regions.mjs'
@@ -84,14 +85,20 @@ function previewImage(current: string) {
   uni.previewImage({urls:images.value,current})
 }
 
-const share = publicShare('jobs', () => ({title:job.value?.title || '求职招聘',params:{id:job.value?.id}}))
+const share = publicShare('jobs', () => ({
+  title: job.value?.title ? `${job.value.storeName}招聘 · ${job.value.title}` : '求职招聘',
+  params: { id: job.value?.id },
+  imageUrl: images.value[0],
+}))
 onShareAppMessage(share.friend)
+onShareTimeline(share.timeline)
 </script>
 
 <template>
   <view class="screen menu-screen" :class="{ 'has-job-publisher': employers.length > 0 }" :style="layout">
     <BrowseToolbar v-if="!id" v-model="input" placeholder="搜索岗位、类别或机构" @search="query = input.trim()" />
     <BrowseToolbar v-else title="岗位详情" />
+    <TimelineShare />
 
     <view v-if="!id" class="browse-filters">
       <picker mode="multiSelector" :range="cityColumns" range-key="label" :value="cityDraft" aria-label="按城市筛选"

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
 import { ref, watch } from 'vue'
-import { onHide, onShow, onShareAppMessage } from '@dcloudio/uni-app'
+import { onHide, onShow, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import type { Listing, StorySummary } from '../../../../src/h5/business'
 import type { ServicePost } from '../../../../src/h5/types'
 import { homeSearchKinds } from '../../../../src/h5/home'
@@ -109,6 +109,7 @@ watch([query, kind, () => browseDistrict.value?.id, retry], async ([term, target
 
 const share = publicShare('home', () => ({title:'拼宠宠 · 首页'}))
 onShareAppMessage(share.friend)
+onShareTimeline(share.timeline)
 </script>
 
 <template>
@@ -142,21 +143,30 @@ onShareAppMessage(share.friend)
       </view>
 
       <view class="home-offers">
-        <HomeOfferCarousel placement="deal" :active="active" />
-        <HomeOfferCarousel placement="hot" :active="active" />
+        <HomeOfferCarousel :active="active" />
       </view>
 
       <button class="partner-banner" @tap="go('partner',{type:'host'})">
+        <view class="partner-glow" aria-hidden="true" />
+        <view class="partner-ring ring-outer" aria-hidden="true" />
+        <view class="partner-ring ring-inner" aria-hidden="true" />
         <view class="partner-copy">
-          <text class="partner-title">主理人入驻</text>
-          <text class="partner-detail">星级 · 白金 · 钻石礼包</text>
-          <text class="partner-link">查看权益 <text aria-hidden="true">→</text></text>
+          <view class="partner-kicker-row">
+            <text class="partner-kicker">✦ PARTNER CLUB</text>
+            <text class="partner-tier-dots">星级 · 白金 · 钻石礼包</text>
+          </view>
+          <text class="partner-title">主理人入驻计划</text>
+          <view class="partner-cta-pill">
+            <text>查看专享权益</text>
+            <text class="partner-cta-arrow" aria-hidden="true">›</text>
+          </view>
         </view>
-        <view class="member-art" aria-hidden="true">
-          <view class="member-card card-back" />
-          <view class="member-card card-front">
-            <view class="pass-chip" /><view class="pass-line" />
-            <view class="pass-seal"><view class="seal-pad" /><view class="seal-toe toe-one" /><view class="seal-toe toe-two" /><view class="seal-toe toe-three" /></view>
+        <view class="partner-emblem" aria-hidden="true">
+          <view class="emblem-medal">
+            <view class="seal-pad" />
+            <view class="seal-toe toe-one" />
+            <view class="seal-toe toe-two" />
+            <view class="seal-toe toe-three" />
           </view>
         </view>
       </button>
@@ -224,34 +234,132 @@ onShareAppMessage(share.friend)
 .market-search input { flex: 1; min-width: 0; height: 30px; min-height: 30px; padding: 0; border: 0; background: transparent; font-size: 13px; }
 .market-search button { padding: 5px 15px; border: 0; border-radius: 9px; color: #fffdf5; background: #284b3b; font-size: 12px; }
 
-.home-offers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 0 16px; }
+.home-offers { margin: 0 16px; }
 
-.directory { padding: 0 12px 16px; }
-.section-heading { justify-content: space-between; padding: 0 5px; }
-.section-title { font-size: 20px; font-weight: 800; letter-spacing: -.7px; }
-.market-entrances { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 5px 0; margin-top: 8px; }
-.market-entry { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: 62px; padding: 3px 0; border: 0; border-radius: 12px; background: transparent; }
-.market-entry-art { display: block; width: 44px; height: 44px; }
-.market-entry-label { font-size: 12px; line-height: 18px; font-weight: 600; color: #30372f; white-space: nowrap; }
-.entry-pressed { background: #f4f1e8; }
+.directory {
+  margin: 0 16px 14px;
+  padding: 13px 8px 12px;
+  border: 1px solid #efeadd;
+  border-radius: 22px;
+  background: #ffffff;
+  box-shadow: 0 10px 26px -20px rgba(42, 56, 44, 0.18);
+}
+.section-heading { justify-content: space-between; padding: 0 8px 2px; }
+.section-title { font-size: 17px; font-weight: 850; letter-spacing: -0.4px; color: #202b23; }
+.market-entrances { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 8px 0; margin-top: 8px; }
+.market-entry { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; min-height: 64px; padding: 3px 0; border: 0; border-radius: 12px; background: transparent; }
+.market-entry::after { border: 0; }
+.market-entry-art { display: block; width: 42px; height: 42px; }
+.market-entry-label { font-size: 11.5px; line-height: 16px; font-weight: 650; color: #303830; white-space: nowrap; }
+.entry-pressed { background: #f6f3eb; }
 
-.partner-banner { position: relative; display: flex; align-items: center; overflow: hidden; margin: 8px 16px 0; padding: 15px 18px; min-height: 93px; border: 0; border-radius: 16px; background: #284b3b; color: #fff8dc; text-align: left; }
-.partner-copy { z-index:1; display: flex; flex-direction: column; align-items: flex-start; }
-.partner-title { font-size: 21px; font-weight: 750; letter-spacing: -.6px; line-height:1.3; }
-.partner-detail { font-size: 11px; color: #e2e7ce; margin-top: 2px; font-weight: 500; }
-.partner-link { margin-top: 7px; font-size: 11px; color: #ffeab1; line-height: 1.2; }
-.partner-link text { padding-left: 3px; }
-.member-art { position:absolute; top:0; right:clamp(64px,20vw,84px); width:109px; height:100%; }
-.member-card { position:absolute; width:83px; height:53px; border-radius:7px; border:1px solid rgba(255,255,255,.5); }
-.card-back { top:18px; right:17px; transform:rotate(-18deg); background:#99ab8c; }
-.card-front { top:32px; right:4px; transform:rotate(8deg); background:linear-gradient(115deg,#f1d395,#fff3c9 55%,#d5b978); }
-.pass-chip { width:13px; height:9px; border:1px solid #987f4c; border-radius:3px; position:absolute; top:10px; left:10px; }
-.pass-line { width:28px; height:2px; background:#a48e60; position:absolute; left:10px; bottom:10px; }
-.pass-seal { position:absolute; right:9px; top:10px; width:24px; height:24px; transform:rotate(-12deg); }
-.seal-toe,.seal-pad { position:absolute; background:#8b7447; }
-.seal-pad { bottom:2px; left:6px; width:14px; height:11px; border-radius:60% 60% 40% 40%; }
-.seal-toe { width:5px; height:7px; border-radius:50%; }
-.toe-one { top:5px; left:3px; transform:rotate(-25deg); }.toe-two { left:10px; top:1px; }.toe-three { left:17px; top:4px; transform:rotate(24deg); }
+.partner-banner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  overflow: hidden;
+  margin: 12px 16px 4px;
+  padding: 15px 18px;
+  min-height: 98px;
+  border: 1px solid rgba(235, 205, 140, 0.38);
+  border-radius: 20px;
+  background: linear-gradient(128deg, #1b382c 0%, #274f3e 54%, #1a3529 100%);
+  color: #fff8e6;
+  text-align: left;
+  box-shadow: 0 14px 28px -18px rgba(22, 48, 36, 0.55);
+}
+.partner-banner::after { border: 0; }
+.partner-glow {
+  position: absolute;
+  top: -36px;
+  right: 40px;
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(246, 212, 138, 0.24) 0%, rgba(246, 212, 138, 0) 70%);
+}
+.partner-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid rgba(246, 216, 154, 0.14);
+}
+.ring-outer { right: -26px; bottom: -46px; width: 148px; height: 148px; }
+.ring-inner { right: 4px; bottom: -22px; width: 96px; height: 96px; border-color: rgba(246, 216, 154, 0.2); }
+
+.partner-copy {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+.partner-kicker-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.partner-kicker {
+  padding: 2px 7px;
+  border: 1px solid rgba(247, 217, 152, 0.36);
+  border-radius: 999px;
+  background: rgba(247, 217, 152, 0.12);
+  color: #f7dc9c;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+}
+.partner-tier-dots {
+  font-size: 11px;
+  color: rgba(235, 242, 226, 0.85);
+  font-weight: 550;
+}
+.partner-title {
+  font-size: 19px;
+  font-weight: 850;
+  letter-spacing: -0.3px;
+  line-height: 1.25;
+  color: #fffdf6;
+}
+.partner-cta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f8e2aa 0%, #e4be70 100%);
+  color: #273728;
+  font-size: 11px;
+  font-weight: 800;
+  box-shadow: 0 6px 14px -6px rgba(0, 0, 0, 0.35);
+}
+.partner-cta-arrow { font-size: 13px; line-height: 1; }
+
+.partner-emblem {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  margin-right: 54px;
+}
+.emblem-medal {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  border: 1px solid rgba(255, 240, 201, 0.55);
+  background: linear-gradient(135deg, rgba(249, 223, 164, 0.26), rgba(213, 174, 96, 0.12));
+  backdrop-filter: blur(4px);
+  transform: rotate(-8deg);
+}
+.seal-toe, .seal-pad { position: absolute; background: #f6dca0; }
+.seal-pad { bottom: 11px; left: 16px; width: 14px; height: 11px; border-radius: 60% 60% 42% 42%; }
+.seal-toe { width: 5px; height: 7px; border-radius: 50%; }
+.toe-one { top: 14px; left: 12px; transform: rotate(-24deg); }
+.toe-two { top: 10px; left: 20px; }
+.toe-three { top: 14px; left: 28px; transform: rotate(24deg); }
 .market-content { padding: 14px 16px 0; }
 .market-search-tabs { display: flex; align-items: center; justify-content: space-between; padding: 2px 16px 0; }
 .market-result { display: block; width: 100%; text-align: left; }

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
+import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref } from 'vue'
-import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { hostPlans, type HostTier } from '../../../../shared/partners.mjs'
 import { api, confirm, toast, user } from '../../lib/client'
 import { pageLoad, submitAction } from '../../lib/page'
@@ -60,6 +61,7 @@ function apply() {
 
 const share = publicShare('partner', () => ({title:labels[kind.value],params:{type:kind.value}}))
 onShareAppMessage(share.friend)
+onShareTimeline(share.timeline)
 </script>
 <template>
   <view class="screen partner-page">
@@ -68,6 +70,7 @@ onShareAppMessage(share.friend)
         <image :src="'/static/icons/channel-'+(kind==='host'?'shop':kind)+'.png'" mode="aspectFit" aria-hidden="true"/>
         <text>{{ kind==='host'?'选择主理人礼包':kind==='creator'?'创作者申请':'合作申请' }}</text>
       </view>
+      <TimelineShare inline />
     </view>
 
     <view v-if="kind==='host'" class="plans" role="group" aria-label="主理人产品礼包">

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
+import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref } from 'vue'
-import { onHide, onShow, onShareAppMessage } from '@dcloudio/uni-app'
+import { onHide, onShow, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import type { Listing } from '../../../../src/h5/business'
 import { matchingTransportRoutes, type RouteEndpoints } from '../../../../src/h5/transport-routes'
 import { go, productCover, servicePostImage } from '../../lib/client'
@@ -122,6 +123,7 @@ function priceText(cents: number | null) {
 
 const share = publicShare('travel', () => ({title:'宠物旅游出行'}))
 onShareAppMessage(share.friend)
+onShareTimeline(share.timeline)
 </script>
 
 <template>
@@ -149,6 +151,7 @@ onShareAppMessage(share.friend)
           <button class="travel-search-cancel" @tap="closeSearch">取消</button>
         </view>
         <view v-else class="travel-nav-actions">
+          <TimelineShare inline tone="glass" />
           <button class="travel-search-trigger" aria-label="搜索" @tap="openSearch">
             <view class="travel-loupe" />
             <text class="travel-search-label">{{ query || '搜索' }}</text>
@@ -388,7 +391,9 @@ onShareAppMessage(share.friend)
 .travel-nav-actions {
   display: flex;
   flex: 1;
+  align-items: center;
   justify-content: flex-end;
+  gap: 8px;
 }
 .travel-search-trigger {
   display: inline-flex;

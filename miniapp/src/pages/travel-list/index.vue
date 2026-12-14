@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
+import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref, watch } from 'vue'
-import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { areaLabel, type Listing } from '../../../../src/h5/business'
 import { matchingTransportRoutes, type RouteEndpoints } from '../../../../src/h5/transport-routes'
 import { api, go, message, productCover, servicePostImage, user } from '../../lib/client'
@@ -115,6 +116,7 @@ function openItem(item: Listing) {
 
 const share = publicShare('travel-list', () => ({title:currentMeta.value.title,params:{category:category.value}}))
 onShareAppMessage(share.friend)
+onShareTimeline(share.timeline)
 </script>
 
 <template>
@@ -125,6 +127,7 @@ onShareAppMessage(share.friend)
       </button>
       <text class="tlist-topbar-title">{{ currentMeta.title }}</text>
     </view>
+    <TimelineShare />
 
 
     <view class="tlist-head">

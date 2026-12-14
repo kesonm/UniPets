@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
+import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref } from 'vue'
-import { onHide, onShow, onShareAppMessage } from '@dcloudio/uni-app'
+import { onHide, onShow, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { areaLabel, type Listing } from '../../../../src/h5/business'
 import { api, go, productCover, servicePostImage } from '../../lib/client'
 import { institutionImage } from '../../lib/institutions'
@@ -129,6 +130,7 @@ function priceText(cents: number | null) {
 
 const share = publicShare('immortality', () => ({title:'宠物数字永生'}))
 onShareAppMessage(share.friend)
+onShareTimeline(share.timeline)
 </script>
 
 <template>
@@ -156,6 +158,7 @@ onShareAppMessage(share.friend)
           <button class="star-search-cancel" @tap="closeSearch">取消</button>
         </view>
         <view v-else class="star-nav-actions">
+          <TimelineShare inline tone="dark" />
           <button class="star-search-trigger" aria-label="搜索" @tap="openSearch">
             <view class="star-loupe" />
             <text class="star-search-label">{{ query || '搜索' }}</text>
@@ -178,9 +181,17 @@ onShareAppMessage(share.friend)
     </view>
 
 
-    <view class="actions">
-      <button class="star-memorial-pill" @tap="go('stories')">宠物创作</button>
-      <button class="star-memorial-pill" @tap="go('digital-companion')">生成互动影像</button>
+    <view class="immortal-hub">
+      <button class="hub-card studio" @tap="go('stories')">
+        <view class="hub-badge">✦ 创作剧场</view>
+        <text class="hub-title">宠物创作</text>
+        <text class="hub-sub">绘本故事 · 萌宠短视频日记</text>
+      </button>
+      <button class="hub-card digivice" @tap="go('digital-companion')">
+        <view class="hub-badge gold">🎮 互动生成</view>
+        <text class="hub-title">交互视频 · 数码乐园</text>
+        <text class="hub-sub">即时生成视频 · 进阶数码养成</text>
+      </button>
     </view>
     <!-- 加载 / 错误态 -->
     <view v-if="loading" class="star-state">
@@ -337,7 +348,9 @@ onShareAppMessage(share.friend)
 .star-nav-actions {
   display: flex;
   flex: 1;
+  align-items: center;
   justify-content: flex-end;
+  gap: 8px;
 }
 .star-search-trigger {
   display: inline-flex;
@@ -464,6 +477,53 @@ onShareAppMessage(share.friend)
   color: rgba(246, 225, 181, 0.78);
   font-size: 15px;
   line-height: 1;
+}
+
+.immortal-hub {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 6px 16px 6px;
+}
+.hub-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0;
+  padding: 13px 13px 14px;
+  border: 1px solid rgba(196, 214, 247, 0.2);
+  border-radius: 18px;
+  background: linear-gradient(145deg, rgba(23, 35, 66, 0.9) 0%, rgba(14, 22, 42, 0.94) 100%);
+  text-align: left;
+  box-shadow: 0 10px 24px -14px rgba(3, 6, 16, 0.8);
+}
+.hub-card.digivice {
+  border-color: rgba(242, 208, 134, 0.38);
+  background: linear-gradient(145deg, rgba(35, 42, 74, 0.95) 0%, rgba(20, 26, 50, 0.96) 100%);
+}
+.hub-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(164, 198, 255, 0.14);
+  color: #bfd7ff;
+  font-size: 10px;
+  font-weight: 700;
+}
+.hub-badge.gold {
+  background: rgba(244, 211, 138, 0.18);
+  color: #f6dca4;
+}
+.hub-title {
+  margin-top: 3px;
+  color: #fbf6ea;
+  font-size: 14.5px;
+  font-weight: 750;
+}
+.hub-sub {
+  color: rgba(188, 200, 226, 0.76);
+  font-size: 11px;
+  line-height: 1.35;
 }
 
 .star-sections {

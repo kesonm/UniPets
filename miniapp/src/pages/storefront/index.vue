@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
+import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, nextTick, ref, watch } from 'vue'
-import { onLoad, onReachBottom, onShareAppMessage } from '@dcloudio/uni-app'
+import { onLoad, onReachBottom, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { jobCityLabel } from '../../../../shared/h5-jobs.mjs'
 import { servicePhone } from '../../../../shared/h5-discovery.mjs'
 import {
@@ -286,12 +287,14 @@ onReachBottom(() => list.value?.loadMore())
 
 const share = publicShare('storefront', () => ({title:store.value?.name || '门店主页',params:{id:store.value?.id,tab:tab.value,section:tab.value==='business' ? section.value : undefined}}), { visible: () => tab.value!=='manage' })
 onShareAppMessage(share.friend)
+onShareTimeline(share.timeline)
 </script>
 
 <template>
   <view class="storefront">
     <LoadState :error="error" :loading="loading && !loaded" @retry="refresh" />
 
+    <TimelineShare v-if="store && !error && loaded && tab !== 'manage'" />
     <template v-if="store && !error && loaded">
       <template v-if="panel === 'info'">
         <view class="block"

@@ -124,10 +124,10 @@ function toggleMine() {
   void refresh()
 }
 const detail = computed(() => items.value.find(row => row.id === id.value))
-const canShareDetail = computed(() => !compose.value && !mine.value && !loading.value && !error.value && !!detail.value)
+const canShareTimeline = computed(() => !compose.value && !mine.value && !loading.value && !error.value && (!id.value || !!detail.value))
 const share = publicShare('meetups', () => ({
   title: detail.value?.title || '宠友拼玩', params: { id: detail.value?.id },
-}), { visible: () => !compose.value && !mine.value, timeline: canShareDetail })
+}), { visible: () => !compose.value && !mine.value, timeline: canShareTimeline })
 onShareAppMessage(share.friend)
 onShareTimeline(share.timeline)
 </script>
@@ -140,7 +140,7 @@ onShareTimeline(share.timeline)
       /><button class="small" @tap="changeSort">{{ nearest ? '距离优先' : '按距离排序' }}</button
       ><button class="small primary" @tap="compose = !compose">{{ compose ? '收起' : '发起拼玩' }}</button></view
     >
-    <TimelineShare v-if="canShareDetail" />
+    <TimelineShare v-if="canShareTimeline" />
 
     <button
       v-if="!id && user"

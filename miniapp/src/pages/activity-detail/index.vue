@@ -220,7 +220,15 @@ function speciesText(sp: string) {
 }
 
 const canShareDetail = computed(() => !loading.value && !error.value && !signupSheet.value && !loginDialog.value && !!activity.value?.id)
-const share = publicShare('activity-detail', () => ({title:activity.value?.title || '线下活动',params:{id:activity.value?.id}}), { timeline: canShareDetail })
+const share = publicShare(
+  'activity-detail',
+  () => ({
+    title: activity.value?.title || '线下活动',
+    params: { id: activity.value?.id },
+    imageUrl: photos.value[0],
+  }),
+  { timeline: canShareDetail },
+)
 onShareAppMessage(share.friend)
 onShareTimeline(share.timeline)
 </script>

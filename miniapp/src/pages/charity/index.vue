@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
-import { onShareAppMessage } from '@dcloudio/uni-app'
+import TimelineShare from '../../components/TimelineShare.vue'
+import { onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 import { businessModules } from '../../../../src/h5/business'
 import { adoptionStatuses } from '../../../../shared/institutions.mjs'
@@ -139,6 +140,7 @@ function storyTag(item: Listing) {
 
 const share = publicShare('charity', () => ({title:'宠物公益慈善'}))
 onShareAppMessage(share.friend)
+onShareTimeline(share.timeline)
 </script>
 
 <template>
@@ -166,6 +168,7 @@ onShareAppMessage(share.friend)
           <text class="mh-kicker">PET CHARITY JOURNAL</text>
           <text class="mh-title">公益守护志</text>
         </view>
+        <TimelineShare inline />
         <button class="mh-search-btn" aria-label="搜索" @tap="openSearch">
           <view class="mh-loupe" />
         </button>

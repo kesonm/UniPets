@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
+import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref } from 'vue'
-import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import type { Listing } from '../../../../src/h5/business'
 import type { Pet } from '../../../../src/lib/types'
 import { money } from '../../lib/cart'
@@ -179,6 +180,7 @@ function progressPercent(task: EducationTask) {
 
 const share = publicShare('education-stage', () => ({title:stageInfo.value.label,params:{stage:stage.value,track:track.value}}))
 onShareAppMessage(share.friend)
+onShareTimeline(share.timeline)
 </script>
 
 <template>
@@ -190,6 +192,7 @@ onShareAppMessage(share.friend)
           <view class="st-chevron" />
         </button>
         <text class="st-nav-title">{{ stageInfo.label }}</text>
+        <TimelineShare inline tone="glass" />
         <button v-if="track === 'pet' && activePet" class="st-pet-pill" @tap="switchPet">
           <text>{{ activePet.name }}</text>
           <text v-if="pets.length > 1" class="st-caret">▾</text>

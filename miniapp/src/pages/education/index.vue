@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
-import { onShareAppMessage } from '@dcloudio/uni-app'
+import TimelineShare from '../../components/TimelineShare.vue'
+import { onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 import type { Listing } from '../../../../src/h5/business'
 import type { Pet } from '../../../../src/lib/types'
@@ -127,6 +128,7 @@ function openStage(stage: EducationStage) {
 
 const share = publicShare('education', () => ({title:'宠物升学教育'}))
 onShareAppMessage(share.friend)
+onShareTimeline(share.timeline)
 </script>
 
 <template>
@@ -140,6 +142,7 @@ onShareAppMessage(share.friend)
 
         <text class="edu-page-title">宠物升学教育</text>
         <view class="edu-nav-right">
+          <TimelineShare inline tone="glass" />
           <button class="edu-pill-btn gold" @tap="go('activity', { panel: 'learning' })">
             <text>我的课表 ›</text>
           </button>

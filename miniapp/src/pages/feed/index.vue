@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
+import TimelineShare from '../../components/TimelineShare.vue'
 import { ref, computed, watch } from 'vue'
-import { onLoad, onShareAppMessage } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import type { H5Post, H5Comment, H5Social } from '../../../../src/h5/types'
 import { areaLabel } from '../../../../src/h5/business'
 import { examplePosts } from '../../../../src/h5/home'
@@ -351,8 +352,17 @@ function previewPostImage() {
   if (postImageUrl.value) uni.previewImage({ urls: [postImageUrl.value], current: postImageUrl.value })
 }
 
-const share = publicShare('feed', () => ({title:current.value?.title || '种草科普',params:{id:mode.value==='detail' ? current.value?.id : undefined}}), { visible: () => mode.value==='all' || mode.value==='detail' })
+const share = publicShare(
+  'feed',
+  () => ({
+    title: current.value?.title || '种草科普',
+    params: { id: mode.value === 'detail' ? current.value?.id : undefined },
+    imageUrl: mode.value === 'detail' && postImageUrl.value ? postImageUrl.value : undefined,
+  }),
+  { visible: () => mode.value === 'all' || mode.value === 'detail' },
+)
 onShareAppMessage(share.friend)
+onShareTimeline(share.timeline)
 </script>
 <template>
   <!-- 动态详情页（自定义顶栏 + 满宽大图 + 下方标题文案） -->
@@ -378,6 +388,7 @@ onShareAppMessage(share.friend)
         </view>
         <text v-else class="post-author-placeholder">动态详情</text>
 
+        <TimelineShare v-if="current && mode !== 'private'" inline />
         <button
           v-if="current && mode !== 'private'"
           id="post-header-share"
@@ -712,6 +723,7 @@ onShareAppMessage(share.friend)
   <!-- 列表 / 我的 模式 -->
   <view v-else class="screen menu-screen" :style="layout">
     <BrowseToolbar :title="nonDetailTitle" />
+    <TimelineShare v-if="mode === 'all'" />
 
     <LoadState :error="error" :loading="loading" @retry="refresh" />
     <text v-if="actionError" class="error">{{ actionError }}</text>

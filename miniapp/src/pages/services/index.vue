@@ -6,7 +6,7 @@ import { onLoad, onShow, onShareAppMessage, onShareTimeline } from '@dcloudio/un
 import { servicePhone, sortsByDistance, type ServiceCategory, type ServiceSort } from '../../../../shared/h5-discovery.mjs'
 import { serviceRegions } from '../../../../shared/h5-service-regions.mjs'
 import type { H5Comment, ServicePost } from '../../../../src/h5/types'
-import { api, go, message, toast, user } from '../../lib/client'
+import { api, go, message, servicePostImage, toast, user } from '../../lib/client'
 import { openMapPicker, saveBrowseLocation, selectedLocation } from '../../lib/location'
 import { pageLoad, submitAction } from '../../lib/page'
 import { useApprovedPublisher } from '../../lib/qualifications'
@@ -246,7 +246,16 @@ function comment() {
 }
 
 const canShareDetail = computed(() => !loading.value && !error.value && !loginDialog.value && !!id.value && post.value?.id === id.value)
-const share = publicShare('services', () => ({title:post.value?.title || '宠物养护服务',params:{id:post.value?.id}}), { timeline: canShareDetail })
+const canShareTimeline = computed(() => !loginDialog.value && (!id.value || canShareDetail.value))
+const share = publicShare(
+  'services',
+  () => ({
+    title: post.value?.title ? `${post.value.provider} · ${post.value.title}` : '宠物养护服务',
+    params: { id: post.value?.id },
+    imageUrl: post.value?.imageCount ? servicePostImage(post.value.id, 1) : undefined,
+  }),
+  { timeline: canShareTimeline },
+)
 onShareAppMessage(share.friend)
 onShareTimeline(share.timeline)
 </script>
@@ -276,6 +285,7 @@ onShareTimeline(share.timeline)
           <button class="salon-search-cancel" @tap="closeSearch">取消</button>
         </view>
         <view v-else class="salon-nav-actions">
+          <TimelineShare inline tone="glass" />
           <button class="salon-search-trigger" aria-label="搜索" @tap="openSearch">
             <view class="salon-loupe" />
             <text class="salon-search-label">{{ query || '搜索' }}</text>
@@ -494,7 +504,9 @@ onShareTimeline(share.timeline)
 .salon-nav-actions {
   display: flex;
   flex: 1;
+  align-items: center;
   justify-content: flex-end;
+  gap: 8px;
 }
 .salon-search-trigger {
   display: inline-flex;
