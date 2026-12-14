@@ -247,7 +247,7 @@ onShareTimeline(share.timeline)
     <BrowseToolbar v-if="browse" v-model="q"
       :placeholder="searchPlaceholder" @search="search" />
     <BrowseToolbar v-else :title="detailTitle" />
-    <TimelineShare v-if="canShareTimeline" :tone="memorialScreen ? 'dark' : 'light'" />
+    <TimelineShare v-if="!browse && canShareTimeline" :tone="memorialScreen ? 'dark' : 'light'" />
 
     <view v-if="browse && categories.length && !customChannel" class="browse-filters">
       <ChoiceField :model-value="category" :options="categories" appearance="filter" @update:model-value="chooseCategory" />

@@ -140,7 +140,7 @@ onShareTimeline(share.timeline)
       /><button class="small" @tap="changeSort">{{ nearest ? '距离优先' : '按距离排序' }}</button
       ><button class="small primary" @tap="compose = !compose">{{ compose ? '收起' : '发起拼玩' }}</button></view
     >
-    <TimelineShare v-if="canShareTimeline" />
+    <TimelineShare v-if="id && canShareTimeline" />
 
     <button
       v-if="!id && user"

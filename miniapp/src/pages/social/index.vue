@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
+import { publicShare } from '../../lib/public-share'
+import TimelineShare from '../../components/TimelineShare.vue'
 import type { Pet } from '../../../../src/lib/types'
 import type { H5Comment, H5Creator, H5Match, H5FriendRequest } from '../../../../src/h5/types'
 import { areaLabel } from '../../../../src/h5/business'
@@ -144,9 +146,23 @@ function send() {
     await load()
   })
 }
+const canSharePublic = computed(
+  () => !group.value && (Boolean(creatorId.value) || tab.value === '匹配' || tab.value === '达人'),
+)
+const share = publicShare(
+  'social',
+  () => ({
+    title: creatorId.value ? creator.value?.name || '社区达人' : tab.value === '达人' ? '社区达人' : '宠友匹配',
+    params: creatorId.value ? { creator: creatorId.value } : tab.value === '达人' ? { panel: '达人' } : undefined,
+  }),
+  { visible: () => canSharePublic.value },
+)
+onShareAppMessage(share.friend)
+onShareTimeline(share.timeline)
 </script>
 <template>
   <view class="screen">
+    <TimelineShare v-if="creatorId" />
     <LoadState :loading="loading" :error="error" @retry="refresh" />
     <text v-if="actionError" class="error">{{ actionError }}</text>
     <template v-if="group">

@@ -122,7 +122,7 @@ partnerReviewRouter.post('/applications/:id',async (req,res) => {
 const today = 'DATE(UTC_TIMESTAMP() + INTERVAL 8 HOUR)'
 partnerRouter.get('/rewards',async (req,res) => {
   const owner = req.user.id
-  const [[summary],items] = await Promise.all([
+  const [[summary],items,monthDays] = await Promise.all([
     rows(`SELECT COALESCE((SELECT SUM(quantity) FROM h5_wallet_entries WHERE user_id=? AND currency='points'),0) AS balance,
       EXISTS(SELECT 1 FROM h5_daily_checkins WHERE user_id=? AND day=${today}) AS checkedIn`,[owner,owner]),
     rows(`SELECT i.id,i.title,${catalogProvider} AS provider,i.reward_points AS points,sku.id AS skuId,sku.name AS skuName,
@@ -130,8 +130,15 @@ partnerRouter.get('/rewards',async (req,res) => {
       FROM h5_catalog_items i ${catalogStore} LEFT JOIN h5_product_skus sku ON sku.item_id=i.id
       WHERE ${catalogVisible} AND i.kind='product' AND i.reward_points>0 AND COALESCE(sku.stock,i.stock)>0
       ORDER BY i.reward_points,i.title,i.id,sku.position`),
+    rows<{day:string}>(`SELECT DATE_FORMAT(day,'%Y-%m-%d') AS day FROM h5_daily_checkins
+      WHERE user_id=? AND DATE_FORMAT(day,'%Y-%m')=DATE_FORMAT(${today},'%Y-%m') ORDER BY day`,[owner]),
   ])
-  res.json({balance:Number(summary.balance),checkedIn:Boolean(summary.checkedIn),items})
+  res.json({
+    balance:Number(summary.balance),
+    checkedIn:Boolean(summary.checkedIn),
+    checkedDays:monthDays.map(r => r.day),
+    items,
+  })
 })
 partnerRouter.post('/checkin',async (req,res) => {
   await transaction(async conn => {

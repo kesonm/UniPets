@@ -103,7 +103,7 @@ function otherTile(item: OtherRecommendation) {
         detail:
           post.categoryLabel ||
           serviceCategories.find(category => category.id === post.category)?.label ||
-          '门店服务',
+          '养护服务',
       }
     }
     case 'product':

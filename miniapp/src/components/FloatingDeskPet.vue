@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { onHide, onResize, onShow } from '@dcloudio/uni-app'
-import { companionAction, companionBubble } from '../lib/companion'
-import { go } from '../lib/client'
+import { checkedInToday, companionAction, companionBubble, syncCheckinStatus } from '../lib/companion'
+import { user } from '../lib/client'
 import { currentDeskPet, deskPetEnabled, deskPetPosition, saveDeskPetPosition } from '../lib/desk-pet'
+import CheckinModal from './CheckinModal.vue'
 import DeskPetStage from './DeskPetStage.vue'
 
 defineProps<{ docked?: boolean }>()
@@ -21,6 +22,7 @@ const TAB_ROUTES = new Set([
 
 const active = ref(true)
 const dragging = ref(false)
+const checkinOpen = ref(false)
 const windowWidth = ref(uni.getWindowInfo?.().windowWidth || 375)
 const stageRef = ref<InstanceType<typeof DeskPetStage> | null>(null)
 
@@ -115,21 +117,26 @@ function onTouchEnd() {
   if (moved) {
     saveDeskPetPosition(pos.value)
   } else {
-    go('rewards')
+    checkinOpen.value = true
   }
 }
 
 watch(deskPetPosition, (next) => {
   if (!dragging.value && next) pos.value = clamp(next)
 })
+watch(() => user.value?.id, () => {
+  void syncCheckinStatus(true)
+}, { immediate: true })
 
 onShow(() => {
   active.value = true
   syncPosition()
+  void syncCheckinStatus()
 })
 onHide(() => {
   active.value = false
   dragging.value = false
+  checkinOpen.value = false
 })
 onResize(() => {
   windowWidth.value = uni.getWindowInfo?.().windowWidth || windowWidth.value
@@ -163,8 +170,9 @@ watch(
     <view v-if="companionBubble" class="desk-pet-bubble" :class="{ below: bubbleBelow }" :style="{ width: bubbleWidth + 'px', left: bubbleLeft + 'px' }" role="status" aria-live="polite">{{ companionBubble }}</view>
     <view class="desk-pet-shadow" />
     <DeskPetStage ref="stageRef" :pet="currentDeskPet" :size="PET_SIZE" :paused="!active" />
-    <text class="checkin-label">签到</text>
+    <text v-if="!checkedInToday" class="checkin-label">签到</text>
   </view>
+  <CheckinModal :open="checkinOpen" @close="checkinOpen = false" />
 </template>
 
 <style scoped>

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
-import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref } from 'vue'
 import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import type { Listing } from '../../../../src/h5/business'
@@ -192,7 +191,6 @@ onShareTimeline(share.timeline)
           <view class="st-chevron" />
         </button>
         <text class="st-nav-title">{{ stageInfo.label }}</text>
-        <TimelineShare inline tone="glass" />
         <button v-if="track === 'pet' && activePet" class="st-pet-pill" @tap="switchPet">
           <text>{{ activePet.name }}</text>
           <text v-if="pets.length > 1" class="st-caret">▾</text>

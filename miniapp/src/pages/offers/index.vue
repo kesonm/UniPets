@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
-import TimelineShare from '../../components/TimelineShare.vue'
 import { ref, watch } from 'vue'
 import { onLoad, onReachBottom, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { loadOffers, offerImage, openOffer, placements, type Offer, type OfferKind, type Placement } from '../../lib/promotions'
@@ -47,7 +46,6 @@ onShareTimeline(share.timeline)
         <button v-for="filter in kinds" :key="filter.label" :class="['filter', {active:kind===filter.id}]"
           :aria-pressed="kind===filter.id" @tap="kind=filter.id">{{ filter.label }}</button>
       </view>
-      <TimelineShare inline />
     </view>
 
     <view v-if="items.length" class="catalog">

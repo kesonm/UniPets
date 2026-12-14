@@ -2,7 +2,10 @@ import { onHide, onShow } from '@dcloudio/uni-app'
 import { watch, type ComputedRef } from 'vue'
 
 type PublicParams = Partial<
-  Record<'id' | 'module' | 'category' | 'stage' | 'track' | 'tab' | 'section' | 'type' | 'placement' | 'channel', string>
+  Record<
+    'id' | 'module' | 'category' | 'stage' | 'track' | 'tab' | 'section' | 'type' | 'placement' | 'channel' | 'creator' | 'panel',
+    string
+  >
 >
 type PublicCard = { title: string; params?: PublicParams; imageUrl?: string }
 const menus: UniNamespace.ShowShareMenuOptions['menus'] = ['shareAppMessage', 'shareTimeline']

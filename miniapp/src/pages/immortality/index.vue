@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
-import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref } from 'vue'
 import { onHide, onShow, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { areaLabel, type Listing } from '../../../../src/h5/business'
@@ -128,7 +127,7 @@ function priceText(cents: number | null) {
   return `¥${Number.isInteger(yuan) ? yuan : yuan.toFixed(2)} 起`
 }
 
-const share = publicShare('immortality', () => ({title:'宠物数字永生'}))
+const share = publicShare('immortality', () => ({title:'临终关怀'}))
 onShareAppMessage(share.friend)
 onShareTimeline(share.timeline)
 </script>
@@ -158,7 +157,6 @@ onShareTimeline(share.timeline)
           <button class="star-search-cancel" @tap="closeSearch">取消</button>
         </view>
         <view v-else class="star-nav-actions">
-          <TimelineShare inline tone="dark" />
           <button class="star-search-trigger" aria-label="搜索" @tap="openSearch">
             <view class="star-loupe" />
             <text class="star-search-label">{{ query || '搜索' }}</text>
@@ -168,7 +166,7 @@ onShareTimeline(share.timeline)
 
       <view class="star-hero-copy">
         <text class="star-eyebrow">✦  星河长明 · 爱不止息</text>
-        <text class="star-title">宠物数字永生</text>
+        <text class="star-title">临终关怀</text>
       </view>
 
       <view class="star-hero-foot">
@@ -180,19 +178,6 @@ onShareTimeline(share.timeline)
       </view>
     </view>
 
-
-    <view class="immortal-hub">
-      <button class="hub-card studio" @tap="go('stories')">
-        <view class="hub-badge">✦ 创作剧场</view>
-        <text class="hub-title">宠物创作</text>
-        <text class="hub-sub">绘本故事 · 萌宠短视频日记</text>
-      </button>
-      <button class="hub-card digivice" @tap="go('digital-companion')">
-        <view class="hub-badge gold">🎮 互动生成</view>
-        <text class="hub-title">交互视频 · 数码乐园</text>
-        <text class="hub-sub">即时生成视频 · 进阶数码养成</text>
-      </button>
-    </view>
     <!-- 加载 / 错误态 -->
     <view v-if="loading" class="star-state">
       <text class="star-state-text">正在点亮星河…</text>

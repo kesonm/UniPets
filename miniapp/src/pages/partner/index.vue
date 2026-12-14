@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
-import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref } from 'vue'
 import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { hostPlans, type HostTier } from '../../../../shared/partners.mjs'
@@ -14,6 +13,7 @@ type Kind = keyof typeof labels
 const kind = ref<Kind>('franchise')
 onLoad(query => {
   if (query?.type==='host' || query?.type==='creator') kind.value = query.type
+  if (query?.tier==='star' || query?.tier==='platinum' || query?.tier==='diamond') tier.value = query.tier
   uni.setNavigationBarTitle({title:labels[kind.value]})
 })
 const name = ref('')
@@ -70,7 +70,6 @@ onShareTimeline(share.timeline)
         <image :src="'/static/icons/channel-'+(kind==='host'?'shop':kind)+'.png'" mode="aspectFit" aria-hidden="true"/>
         <text>{{ kind==='host'?'选择主理人礼包':kind==='creator'?'创作者申请':'合作申请' }}</text>
       </view>
-      <TimelineShare inline />
     </view>
 
     <view v-if="kind==='host'" class="plans" role="group" aria-label="主理人产品礼包">

@@ -22,7 +22,28 @@ import UiIcon from '../../components/UiIcon.vue'
 const layout = useMenuLayout()
 const endpoint = '/h5/catalog/service-posts'
 const categories = ref<ServiceCategory[]>([])
-const categoryOptions = computed(() => [{ id: '', label: '全部' }, ...categories.value])
+const categoryOptions = computed(() => [{ id: '', label: '推荐' }, ...categories.value])
+function categoryIcon(item: { id: string; label: string }) {
+  const byId: Record<string, string> = {
+    '': '/static/icons/channel-performances.png',
+    grooming: '/static/icons/channel-services.png',
+    trimming: '/static/icons/channel-activities.png',
+    boarding: '/static/icons/channel-care.png',
+    'home-service': '/static/icons/channel-logistics.png',
+    photography: '/static/icons/channel-creator.png',
+    package: '/static/icons/channel-shop.png',
+    other: '/static/icons/channel-franchise.png',
+  }
+  if (item.id in byId) return byId[item.id]
+  const text = item.label
+  if (/洗护|洗澡|美容/.test(text)) return '/static/icons/channel-services.png'
+  if (/修剪|剪毛|指甲/.test(text)) return '/static/icons/channel-activities.png'
+  if (/代养|寄养|托管/.test(text)) return '/static/icons/channel-care.png'
+  if (/上门|遛|喂/.test(text)) return '/static/icons/channel-logistics.png'
+  if (/拍摄|摄影|写真/.test(text)) return '/static/icons/channel-creator.png'
+  if (/套餐/.test(text)) return '/static/icons/channel-shop.png'
+  return '/static/icons/channel-franchise.png'
+}
 const categoryError = ref('')
 const quickSorts: { id: ServiceSort; label: string }[] = [
   { id: 'recommended', label: '推荐' },
@@ -285,7 +306,6 @@ onShareTimeline(share.timeline)
           <button class="salon-search-cancel" @tap="closeSearch">取消</button>
         </view>
         <view v-else class="salon-nav-actions">
-          <TimelineShare inline tone="glass" />
           <button class="salon-search-trigger" aria-label="搜索" @tap="openSearch">
             <view class="salon-loupe" />
             <text class="salon-search-label">{{ query || '搜索' }}</text>
@@ -301,43 +321,27 @@ onShareTimeline(share.timeline)
     </view>
 
 
-    <!-- 极简流光类目导航 + 地区选择 -->
+    <!-- 图文类目横滑导航 + 排序与地区选择 -->
     <view class="salon-controls">
-      <view class="salon-tabs-row">
-        <scroll-view scroll-x class="salon-tabs-scroll" :show-scrollbar="false">
-          <view class="salon-tabs">
-            <button
-              v-for="item in categoryOptions"
-              :key="item.id || 'all'"
-              class="salon-tab"
-              :class="{ active: category === item.id }"
-              @tap="chooseCategory(item.id)"
-            >
-              <text>{{ item.label }}</text>
-              <view v-if="category === item.id" class="salon-tab-line" />
-            </button>
-          </view>
-        </scroll-view>
+      <scroll-view scroll-x class="salon-tabs-scroll" :show-scrollbar="false">
+        <view class="salon-tabs">
+          <button
+            v-for="item in categoryOptions"
+            :key="item.id || 'all'"
+            class="salon-tab"
+            :class="{ active: category === item.id }"
+            hover-class="salon-tab-pressed"
+            @tap="chooseCategory(item.id)"
+          >
+            <view class="salon-tab-icon-wrap">
+              <image class="salon-tab-icon" :src="categoryIcon(item)" mode="aspectFit" aria-hidden="true" />
+            </view>
+            <text class="salon-tab-label">{{ item.label }}</text>
+          </button>
+        </view>
+      </scroll-view>
 
-        <picker
-          id="service-region-filter"
-          mode="multiSelector"
-          :range="regionColumns"
-          range-key="label"
-          :value="regionDraft"
-          aria-label="按地区筛选"
-          @columnchange="changeRegionColumn"
-          @change="chooseRegion"
-          @cancel="regionDraft = [...regionIds]"
-        >
-          <view class="salon-region-pill">
-            <text class="salon-region-text">{{ region.label }}</text>
-            <text class="salon-region-caret">▾</text>
-          </view>
-        </picker>
-      </view>
-
-      <view class="salon-sort-row" aria-label="服务排序">
+      <view class="salon-sort-row" aria-label="服务排序与地区">
         <view class="salon-sorts">
           <button
             v-for="item in quickSorts"
@@ -347,7 +351,25 @@ onShareTimeline(share.timeline)
             @tap="chooseSort(item.id)"
           >{{ item.label }}</button>
         </view>
-        <BrowseLocation v-if="sortsByDistance(sort)" @change="refresh" />
+        <view class="salon-sort-right">
+          <BrowseLocation v-if="sortsByDistance(sort)" @change="refresh" />
+          <picker
+            id="service-region-filter"
+            mode="multiSelector"
+            :range="regionColumns"
+            range-key="label"
+            :value="regionDraft"
+            aria-label="按地区筛选"
+            @columnchange="changeRegionColumn"
+            @change="chooseRegion"
+            @cancel="regionDraft = [...regionIds]"
+          >
+            <view class="salon-region-pill">
+              <text class="salon-region-text">{{ region.label }}</text>
+              <text class="salon-region-caret">▾</text>
+            </view>
+          </picker>
+        </view>
       </view>
     </view>
 
@@ -611,22 +633,16 @@ onShareTimeline(share.timeline)
 }
 
 .salon-controls {
-  padding: 2px 16px 12px;
-}
-.salon-tabs-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  padding: 2px 0 10px;
 }
 .salon-tabs-scroll {
-  flex: 1;
-  min-width: 0;
+  width: 100%;
 }
 .salon-tabs {
   display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 2px 2px 4px;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 16px 6px;
 }
 .salon-tab {
   position: relative;
@@ -634,29 +650,58 @@ onShareTimeline(share.timeline)
   flex: none;
   flex-direction: column;
   align-items: center;
-  min-height: 32px;
+  gap: 5px;
+  min-width: 58px;
   margin: 0;
-  padding: 4px 0 8px;
-  border: 0;
+  padding: 6px 6px 5px;
+  border: 1px solid transparent;
+  border-radius: 15px;
   background: transparent;
-  color: #8c7b6a;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.3;
+  color: #7c6b5a;
+  line-height: 1.25;
   white-space: nowrap;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+.salon-tab::after { border: 0; }
+.salon-tab-icon-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid #efe5d6;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 6px 14px -10px rgba(90, 62, 30, 0.24);
+  transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+}
+.salon-tab-icon {
+  display: block;
+  width: 34px;
+  height: 34px;
+}
+.salon-tab-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #6b5a49;
 }
 .salon-tab.active {
-  color: #2b1f14;
-  font-size: 15px;
-  font-weight: 750;
+  border-color: #ebd3ad;
+  background: #fdf4e4;
 }
-.salon-tab-line {
-  position: absolute;
-  bottom: 0;
-  width: 20px;
-  height: 3px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #dfa752, #b87726);
+.salon-tab.active .salon-tab-icon-wrap {
+  border-color: #d69841;
+  background: #fffaf0;
+  transform: translateY(-1px);
+  box-shadow: 0 8px 16px -10px rgba(176, 114, 34, 0.45);
+}
+.salon-tab.active .salon-tab-label {
+  color: #42280f;
+  font-weight: 800;
+}
+.salon-tab-pressed {
+  opacity: 0.8;
+  transform: scale(0.96);
 }
 .salon-region-pill {
   display: inline-flex;
@@ -688,7 +733,13 @@ onShareTimeline(share.timeline)
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 8px;
+  margin-top: 6px;
+  padding: 0 16px;
+}
+.salon-sort-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .salon-sorts {
   display: flex;

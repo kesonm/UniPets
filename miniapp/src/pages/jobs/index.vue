@@ -98,9 +98,8 @@ onShareTimeline(share.timeline)
   <view class="screen menu-screen" :class="{ 'has-job-publisher': employers.length > 0 }" :style="layout">
     <BrowseToolbar v-if="!id" v-model="input" placeholder="搜索岗位、类别或机构" @search="query = input.trim()" />
     <BrowseToolbar v-else title="岗位详情" />
-    <TimelineShare />
 
-    <view v-if="!id" class="browse-filters">
+    <view v-if="!id" class="browse-filters jobs-filters">
       <picker mode="multiSelector" :range="cityColumns" range-key="label" :value="cityDraft" aria-label="按城市筛选"
         @columnchange="updateCityColumn" @change="selectCity" @cancel="resetCityDraft">
         <view class="browse-filter-label"><text>{{ city.label }}</text><UiIcon name="down" :size="12" /></view>
@@ -108,6 +107,7 @@ onShareTimeline(share.timeline)
       <ChoiceField v-model="category" :options="categoryOptions" appearance="filter" />
       <ChoiceField v-model="type" :options="typeOptions" appearance="filter" />
     </view>
+    <TimelineShare v-else />
     <JobList v-if="!id" :active="active" :filters="filters" />
     <LoadState v-else-if="loading || error" :loading="loading" :error="error" @retry="refresh" />
     <template v-else-if="job">
@@ -144,6 +144,13 @@ onShareTimeline(share.timeline)
 </template>
 
 <style scoped>
+.jobs-filters {
+  align-items: center;
+}
+.jobs-share-inline {
+  margin-left: auto;
+  flex: none;
+}
 .screen.has-job-publisher { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
 .job-publish {
   position: fixed;

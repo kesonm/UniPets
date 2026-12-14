@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { money } from '../lib/cart'
 import { go } from '../lib/client'
 import { loadOffers, offerImage, openOffer, type Offer } from '../lib/promotions'
@@ -11,50 +11,38 @@ const hots = ref<Offer[]>([])
 const state = ref<'loading' | 'ready' | 'error'>('loading')
 const failedImages = ref<Record<string, boolean>>({})
 
-const tick = ref(0)
-const animFlip = ref(false)
-let timer: ReturnType<typeof setInterval> | null = null
-let touchStartX = 0
+const dealCurrent = ref(0)
+const hotCurrent = ref(0)
 
-function stopTimer() {
-  if (timer) {
-    clearInterval(timer)
-    timer = null
+// 微信 swiper 在 circular + previous/next-margin 下至少需要 3 个滑块才不会出现单侧留白
+function toSlides(list: Offer[]) {
+  if (list.length === 2) {
+    return [
+      { key: list[0].id + '-0', item: list[0] },
+      { key: list[1].id + '-1', item: list[1] },
+      { key: list[0].id + '-2', item: list[0] },
+      { key: list[1].id + '-3', item: list[1] },
+    ]
   }
+  return list.map((item, idx) => ({ key: item.id + '-' + idx, item }))
 }
 
-function step(delta = 1) {
-  const maxLen = Math.max(deals.value.length, hots.value.length)
-  if (maxLen <= 1) return
-  tick.value = (tick.value + delta + maxLen * 100) % (maxLen * 100)
-  animFlip.value = false
-  setTimeout(() => {
-    animFlip.value = true
-  }, 16)
-}
-
-function startTimer() {
-  stopTimer()
-  const maxLen = Math.max(deals.value.length, hots.value.length)
-  if (!props.active || maxLen <= 1) return
-  timer = setInterval(() => {
-    step(1)
-  }, 3500)
-}
+const dealSlides = computed(() => toSlides(deals.value))
+const hotSlides = computed(() => toSlides(hots.value))
 
 async function fetchAll() {
   if (!deals.value.length && !hots.value.length) state.value = 'loading'
   try {
     const [dealRes, hotRes] = await Promise.all([
-      loadOffers('deal', undefined, 1, 20).catch(() => ({ items: [] as Offer[], hasMore: false })),
-      loadOffers('hot', undefined, 1, 20).catch(() => ({ items: [] as Offer[], hasMore: false })),
+      loadOffers('deal', undefined, 1, 50).catch(() => ({ items: [] as Offer[], hasMore: false })),
+      loadOffers('hot', undefined, 1, 50).catch(() => ({ items: [] as Offer[], hasMore: false })),
     ])
     deals.value = dealRes.items
     hots.value = hotRes.items
+    dealCurrent.value = dealSlides.value.length ? dealCurrent.value % dealSlides.value.length : 0
+    hotCurrent.value = hotSlides.value.length ? hotCurrent.value % hotSlides.value.length : 0
     failedImages.value = {}
     state.value = 'ready'
-    animFlip.value = true
-    startTimer()
   } catch {
     state.value = 'error'
   }
@@ -63,59 +51,38 @@ async function fetchAll() {
 watch(
   () => props.active,
   visible => {
-    if (visible) {
-      void fetchAll()
-    } else {
-      stopTimer()
-    }
+    if (visible) void fetchAll()
   },
   { immediate: true },
 )
-
-onBeforeUnmount(stopTimer)
-
-// Spot 1 (左上微歪 -8deg): 今日特惠（若为空则从爆款补位）
-const spotOne = computed<Offer | null>(() => {
-  const pool = deals.value.length ? deals.value : hots.value
-  if (!pool.length) return null
-  return pool[tick.value % pool.length]
-})
-
-// Spot 2 (右下微歪 +7deg): 今日爆款（若为空或同源则错位取下一件，避免两张完全重复）
-const spotTwo = computed<Offer | null>(() => {
-  if (hots.value.length) {
-    const candidate = hots.value[tick.value % hots.value.length]
-    if (spotOne.value && candidate.id === spotOne.value.id && hots.value.length > 1) {
-      return hots.value[(tick.value + 1) % hots.value.length]
-    }
-    return candidate
-  }
-  if (deals.value.length > 1) {
-    return deals.value[(tick.value + 1) % deals.value.length]
-  }
-  return null
-})
-
-const totalGroups = computed(() => Math.min(5, Math.max(deals.value.length, hots.value.length)))
-const activeDot = computed(() => (totalGroups.value ? tick.value % totalGroups.value : 0))
 
 function shortPrice(priceCents: number | null) {
   if (priceCents === null) return '咨询'
   return money(priceCents).replace(/\.00$/, '')
 }
 
-function onTouchStart(e: { touches?: ArrayLike<{ clientX: number }> }) {
-  touchStartX = e.touches?.[0]?.clientX ?? 0
-  stopTimer()
+function onDealChange(e: { detail: { current: number } }) {
+  dealCurrent.value = e.detail.current
 }
 
-function onTouchEnd(e: { changedTouches?: ArrayLike<{ clientX: number }> }) {
-  const endX = e.changedTouches?.[0]?.clientX ?? touchStartX
-  const dx = endX - touchStartX
-  if (Math.abs(dx) > 24) {
-    step(dx < 0 ? 1 : -1)
+function onHotChange(e: { detail: { current: number } }) {
+  hotCurrent.value = e.detail.current
+}
+
+function onDealCardTap(idx: number, item: Offer) {
+  if (idx !== dealCurrent.value) {
+    dealCurrent.value = idx
+    return
   }
-  startTimer()
+  openOffer(item)
+}
+
+function onHotCardTap(idx: number, item: Offer) {
+  if (idx !== hotCurrent.value) {
+    hotCurrent.value = idx
+    return
+  }
+  openOffer(item)
 }
 </script>
 
@@ -124,89 +91,115 @@ function onTouchEnd(e: { changedTouches?: ArrayLike<{ clientX: number }> }) {
     <view class="bg-orb orb-warm" aria-hidden="true" />
     <view class="bg-orb orb-mint" aria-hidden="true" />
 
-    <!-- 左侧：今日特惠 & 今日爆款 合一标题与快捷专场入口 -->
-    <view class="showcase-copy">
-      <text class="showcase-eyebrow">✦ DAILY PICKS</text>
-      <view class="showcase-heading">
-        <text class="title-deal">今日特惠</text>
-        <text class="title-slash">/</text>
-        <text class="title-hot">今日爆款</text>
-      </view>
-      <text class="showcase-sub">每日严选好价与人气必入</text>
+    <!-- 左列：特惠（原生 vertical swiper 斜向竖排轮播，跟手 60fps） -->
+    <view class="offer-lane lane-deal">
+      <button class="lane-corner deal" aria-label="查看全部特惠" @tap.stop="go('offers', { placement: 'deal' })">
+        <text>特惠</text>
+      </button>
 
-      <view class="showcase-links">
-        <button class="zone-pill deal" aria-label="查看全部今日特惠" @tap="go('offers', { placement: 'deal' })">
-          <text>特惠 ›</text>
-        </button>
-        <button class="zone-pill hot" aria-label="查看全部今日爆款" @tap="go('offers', { placement: 'hot' })">
-          <text>爆款 ›</text>
-        </button>
+      <view v-if="dealSlides.length" class="reel-viewport">
+        <view class="slant-wrap">
+          <swiper
+            class="reel-swiper"
+            vertical
+            :circular="dealSlides.length > 1"
+            :autoplay="active && dealSlides.length > 1"
+            :interval="3600"
+            :duration="420"
+            easing-function="easeInOutCubic"
+            :current="dealCurrent"
+            previous-margin="48px"
+            next-margin="48px"
+            @change="onDealChange"
+          >
+            <swiper-item v-for="(slide, idx) in dealSlides" :key="slide.key" class="reel-slide">
+              <button
+                :class="['square-card', 'deal', idx === dealCurrent ? 'is-curr' : 'is-side']"
+                @tap.stop="onDealCardTap(idx, slide.item)"
+              >
+                <view class="square-thumb-wrap">
+                  <image
+                    v-if="!failedImages[slide.item.id]"
+                    class="square-thumb"
+                    :src="offerImage(slide.item)"
+                    mode="aspectFill"
+                    lazy-load
+                    aria-hidden="true"
+                    @error="failedImages[slide.item.id] = true"
+                  />
+                  <view v-else class="square-fallback">🐾</view>
+                </view>
+                <view class="square-copy">
+                  <text class="square-title">{{ slide.item.title }}</text>
+                  <text class="square-price deal">{{ shortPrice(slide.item.priceCents) }}</text>
+                </view>
+              </button>
+            </swiper-item>
+          </swiper>
+        </view>
+        <view class="edge-fade top deal" aria-hidden="true" />
+        <view class="edge-fade bottom deal" aria-hidden="true" />
       </view>
-
-      <view v-if="totalGroups > 1" class="mini-dots" aria-hidden="true">
-        <view v-for="n in totalGroups" :key="n" :class="['mini-dot', { active: n - 1 === activeDot }]" />
+      <view v-else class="lane-empty" role="status">
+        <button v-if="state === 'error'" class="stage-retry" @tap="fetchAll">重试</button>
+        <text v-else>{{ state === 'loading' ? '加载中…' : '暂无特惠' }}</text>
       </view>
     </view>
 
-    <!-- 右侧：小区域双锚点「歪倒拍立得」商品轮播舞台 -->
-    <view
-      class="tilt-stage"
-      @touchstart="onTouchStart"
-      @touchend="onTouchEnd"
-    >
-      <template v-if="spotOne || spotTwo">
-        <!-- 锚点 1：左上歪斜（特惠） -->
-        <button
-          v-if="spotOne"
-          :class="['polaroid-card', 'spot-one', { pop: animFlip }]"
-          @tap="openOffer(spotOne)"
-        >
-          <view class="pin-tape tape-warm" aria-hidden="true" />
-          <view class="polaroid-thumb">
-            <image
-              v-if="!failedImages[spotOne.id]"
-              class="polaroid-img"
-              :src="offerImage(spotOne)"
-              mode="aspectFill"
-              lazy-load
-              aria-hidden="true"
-              @error="failedImages[spotOne.id] = true"
-            />
-            <view v-else class="polaroid-fallback">🐾</view>
-            <text class="polaroid-tag deal">特惠</text>
-          </view>
-          <text class="polaroid-name">{{ spotOne.title }}</text>
-          <text class="polaroid-price deal">{{ shortPrice(spotOne.priceCents) }}</text>
-        </button>
+    <view class="lane-divider" aria-hidden="true" />
 
-        <!-- 锚点 2：右下歪斜（爆款） -->
-        <button
-          v-if="spotTwo"
-          :class="['polaroid-card', 'spot-two', { pop: animFlip }]"
-          @tap="openOffer(spotTwo)"
-        >
-          <view class="pin-tape tape-mint" aria-hidden="true" />
-          <view class="polaroid-thumb">
-            <image
-              v-if="!failedImages[spotTwo.id]"
-              class="polaroid-img"
-              :src="offerImage(spotTwo)"
-              mode="aspectFill"
-              lazy-load
-              aria-hidden="true"
-              @error="failedImages[spotTwo.id] = true"
-            />
-            <view v-else class="polaroid-fallback">✨</view>
-            <text class="polaroid-tag hot">爆款</text>
-          </view>
-          <text class="polaroid-name">{{ spotTwo.title }}</text>
-          <text class="polaroid-price hot">{{ shortPrice(spotTwo.priceCents) }}</text>
-        </button>
-      </template>
+    <!-- 右列：爆款（原生 vertical swiper 斜向竖排轮播，跟手 60fps） -->
+    <view class="offer-lane lane-hot">
+      <button class="lane-corner hot" aria-label="查看全部爆款" @tap.stop="go('offers', { placement: 'hot' })">
+        <text>爆款</text>
+      </button>
 
-      <view v-else class="stage-empty" role="status">
-        <button v-if="state === 'error'" class="stage-retry" @tap="fetchAll">点此重试</button>
-        <text v-else>{{ state === 'loading' ? '加载中…' : '敬请期待' }}</text>
+      <view v-if="hotSlides.length" class="reel-viewport">
+        <view class="slant-wrap">
+          <swiper
+            class="reel-swiper"
+            vertical
+            :circular="hotSlides.length > 1"
+            :autoplay="active && hotSlides.length > 1"
+            :interval="4200"
+            :duration="420"
+            easing-function="easeInOutCubic"
+            :current="hotCurrent"
+            previous-margin="48px"
+            next-margin="48px"
+            @change="onHotChange"
+          >
+            <swiper-item v-for="(slide, idx) in hotSlides" :key="slide.key" class="reel-slide">
+              <button
+                :class="['square-card', 'hot', idx === hotCurrent ? 'is-curr' : 'is-side']"
+                @tap.stop="onHotCardTap(idx, slide.item)"
+              >
+                <view class="square-thumb-wrap">
+                  <image
+                    v-if="!failedImages[slide.item.id]"
+                    class="square-thumb"
+                    :src="offerImage(slide.item)"
+                    mode="aspectFill"
+                    lazy-load
+                    aria-hidden="true"
+                    @error="failedImages[slide.item.id] = true"
+                  />
+                  <view v-else class="square-fallback">✨</view>
+                </view>
+                <view class="square-copy">
+                  <text class="square-title">{{ slide.item.title }}</text>
+                  <text class="square-price hot">{{ shortPrice(slide.item.priceCents) }}</text>
+                </view>
+              </button>
+            </swiper-item>
+          </swiper>
+        </view>
+        <view class="edge-fade top hot" aria-hidden="true" />
+        <view class="edge-fade bottom hot" aria-hidden="true" />
+      </view>
+      <view v-else class="lane-empty" role="status">
+        <button v-if="state === 'error'" class="stage-retry" @tap="fetchAll">重试</button>
+        <text v-else>{{ state === 'loading' ? '加载中…' : '暂无爆款' }}</text>
       </view>
     </view>
   </view>
@@ -216,11 +209,8 @@ function onTouchEnd(e: { changedTouches?: ArrayLike<{ clientX: number }> }) {
 .showcase-card {
   position: relative;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  min-height: 158px;
-  padding: 14px 12px 14px 16px;
+  align-items: stretch;
+  height: 176px;
   overflow: hidden;
   border: 1px solid #ebe2cd;
   border-radius: 22px;
@@ -249,205 +239,130 @@ function onTouchEnd(e: { changedTouches?: ArrayLike<{ clientX: number }> }) {
   background: radial-gradient(circle, rgba(132, 194, 152, 0.24) 0%, rgba(132, 194, 152, 0) 72%);
 }
 
-/* 左侧文字与专场胶囊 */
-.showcase-copy {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex: none;
-  width: 41%;
-  min-width: 0;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 5px;
-}
-.showcase-eyebrow {
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: rgba(217, 132, 43, 0.13);
-  color: #a85c17;
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.5px;
-}
-.showcase-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 3px;
-  line-height: 1.25;
-}
-.title-deal {
-  color: #3a2713;
-  font-size: 16.5px;
-  font-weight: 850;
-  letter-spacing: -0.4px;
-}
-.title-slash {
-  color: #bba98a;
-  font-size: 13px;
-  font-weight: 700;
-}
-.title-hot {
-  color: #1f4634;
-  font-size: 16.5px;
-  font-weight: 850;
-  letter-spacing: -0.4px;
-}
-.showcase-sub {
-  color: #777b6f;
-  font-size: 11px;
-  line-height: 1.35;
-}
-
-.showcase-links {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 4px;
-}
-.zone-pill {
-  margin: 0;
-  padding: 3px 9px;
-  border: 0;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 750;
-  line-height: 16px;
-}
-.zone-pill::after {
-  border: 0;
-}
-.zone-pill.deal {
-  background: #fbe6c2;
-  color: #964f14;
-}
-.zone-pill.hot {
-  background: #dceee2;
-  color: #1f553b;
-}
-
-.mini-dots {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 4px;
-}
-.mini-dot {
-  width: 4px;
-  height: 4px;
-  border-radius: 999px;
-  background: #d5cfc0;
-  transition: width 0.24s ease, background-color 0.24s ease;
-}
-.mini-dot.active {
-  width: 12px;
-  background: #355843;
-}
-
-/* 右侧双点位歪倒轮播小舞台 */
-.tilt-stage {
+.offer-lane {
   position: relative;
   z-index: 2;
   flex: 1;
   min-width: 0;
-  height: 134px;
+  height: 100%;
+  overflow: hidden;
 }
 
-.polaroid-card {
+.lane-divider {
+  position: relative;
+  z-index: 4;
+  width: 1px;
+  margin: 16px 0;
+  background: linear-gradient(180deg, rgba(224, 214, 192, 0) 0%, rgba(214, 204, 180, 0.72) 50%, rgba(224, 214, 192, 0) 100%);
+}
+
+.lane-corner {
   position: absolute;
-  display: flex;
-  flex-direction: column;
-  width: 90px;
+  top: 9px;
+  left: 9px;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 21px;
   margin: 0;
-  padding: 5px 5px 7px;
-  border: 1px solid rgba(232, 224, 208, 0.95);
-  border-radius: 12px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 850;
+  letter-spacing: 0.4px;
+  line-height: 21px;
+  box-shadow: 0 4px 10px -4px rgba(0, 0, 0, 0.28);
+}
+.lane-corner::after { border: 0; }
+.lane-corner.deal {
+  background: linear-gradient(135deg, #e77c2e 0%, #c84e22 100%);
+}
+.lane-corner.hot {
+  background: linear-gradient(135deg, #2b8558 0%, #1d5d3e 100%);
+}
+
+.reel-viewport {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.slant-wrap {
+  width: 128px;
+  height: 204px;
+  transform: rotate(-6deg);
+}
+
+.reel-swiper {
+  width: 100%;
+  height: 100%;
+}
+
+.reel-slide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+/* 方形卡片 */
+.square-card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 108px;
+  height: 100px;
+  margin: 0;
+  padding: 5px 5px 6px;
+  border: 1px solid rgba(232, 224, 206, 0.96);
+  border-radius: 13px;
   background: #ffffff;
   text-align: left;
   box-sizing: border-box;
+  transition: transform 0.28s ease, opacity 0.28s ease, filter 0.28s ease;
 }
-.polaroid-card::after {
-  border: 0;
+.square-card::after { border: 0; }
+.square-card.deal {
+  border-color: rgba(236, 206, 166, 0.92);
 }
-
-/* 点位 1：左上歪倒 -8deg */
-.spot-one {
-  top: 2px;
-  left: 4px;
-  z-index: 3;
-  transform: rotate(-8deg);
-  box-shadow: 0 10px 20px -10px rgba(96, 62, 20, 0.32);
-}
-.spot-one.pop {
-  animation: tiltPopOne 0.46s cubic-bezier(0.22, 1, 0.36, 1);
+.square-card.hot {
+  border-color: rgba(192, 220, 202, 0.94);
 }
 
-/* 点位 2：右下错落歪倒 +7deg */
-.spot-two {
-  right: 2px;
-  bottom: 0;
-  z-index: 4;
-  transform: rotate(7deg);
-  box-shadow: 0 12px 22px -10px rgba(30, 68, 48, 0.32);
-}
-.spot-two.pop {
-  animation: tiltPopTwo 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+.square-card.is-curr {
+  opacity: 1;
+  filter: blur(0);
+  transform: scale(1);
+  box-shadow: 0 10px 22px -10px rgba(48, 42, 24, 0.32);
 }
 
-@keyframes tiltPopOne {
-  0% {
-    opacity: 0.35;
-    transform: translateY(6px) rotate(-14deg) scale(0.9);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) rotate(-8deg) scale(1);
-  }
+.square-card.is-side {
+  opacity: 0.56;
+  filter: blur(1.5px);
+  transform: scale(0.9);
+  box-shadow: 0 4px 10px -6px rgba(48, 42, 24, 0.16);
 }
 
-@keyframes tiltPopTwo {
-  0% {
-    opacity: 0.35;
-    transform: translateY(8px) rotate(13deg) scale(0.9);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) rotate(7deg) scale(1);
-  }
-}
-
-/* 顶部半透明和纸胶带装饰 */
-.pin-tape {
-  position: absolute;
-  top: -4px;
-  left: 50%;
-  width: 24px;
-  height: 7px;
-  border-radius: 2px;
-  transform: translateX(-50%) rotate(2deg);
-}
-.tape-warm {
-  background: rgba(242, 180, 96, 0.62);
-}
-.tape-mint {
-  background: rgba(116, 186, 145, 0.62);
-}
-
-.polaroid-thumb {
-  position: relative;
+.square-thumb-wrap {
   width: 100%;
-  height: 58px;
+  height: 55px;
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: 9px;
   background: #f3efe6;
 }
-.polaroid-img {
+.square-thumb {
   display: block;
   width: 100%;
   height: 100%;
 }
-.polaroid-fallback {
+.square-fallback {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -455,27 +370,14 @@ function onTouchEnd(e: { changedTouches?: ArrayLike<{ clientX: number }> }) {
   height: 100%;
   font-size: 20px;
 }
-.polaroid-tag {
-  position: absolute;
-  top: 4px;
-  left: 4px;
-  padding: 1px 5px;
-  border-radius: 999px;
-  color: #fff;
-  font-size: 8.5px;
-  font-weight: 800;
-  line-height: 12px;
-}
-.polaroid-tag.deal {
-  background: rgba(224, 108, 36, 0.92);
-}
-.polaroid-tag.hot {
-  background: rgba(34, 114, 78, 0.92);
-}
 
-.polaroid-name {
-  display: block;
-  margin-top: 5px;
+.square-copy {
+  display: flex;
+  flex-direction: column;
+  margin-top: 4px;
+  gap: 1px;
+}
+.square-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -484,43 +386,58 @@ function onTouchEnd(e: { changedTouches?: ArrayLike<{ clientX: number }> }) {
   font-weight: 750;
   line-height: 14px;
 }
-.polaroid-price {
-  display: block;
-  margin-top: 1px;
+.square-price {
   font-size: 12px;
   font-weight: 850;
   line-height: 14px;
+  font-variant-numeric: tabular-nums;
 }
-.polaroid-price.deal {
+.square-price.deal {
   color: #c94b22;
 }
-.polaroid-price.hot {
+.square-price.hot {
   color: #1f6443;
 }
 
-.stage-empty {
+.edge-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 6;
+  height: 36px;
+  pointer-events: none;
+}
+.edge-fade.top { top: 0; }
+.edge-fade.bottom { bottom: 0; }
+.edge-fade.top.deal {
+  background: linear-gradient(180deg, rgba(255, 248, 232, 0.92) 0%, rgba(255, 248, 232, 0.42) 55%, rgba(255, 248, 232, 0) 100%);
+}
+.edge-fade.bottom.deal {
+  background: linear-gradient(0deg, rgba(255, 251, 242, 0.92) 0%, rgba(255, 251, 242, 0.42) 55%, rgba(255, 251, 242, 0) 100%);
+}
+.edge-fade.top.hot {
+  background: linear-gradient(180deg, rgba(242, 249, 243, 0.92) 0%, rgba(242, 249, 243, 0.42) 55%, rgba(242, 249, 243, 0) 100%);
+}
+.edge-fade.bottom.hot {
+  background: linear-gradient(0deg, rgba(238, 247, 240, 0.92) 0%, rgba(238, 247, 240, 0.42) 55%, rgba(238, 247, 240, 0) 100%);
+}
+
+.lane-empty {
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 100%;
   height: 100%;
   color: #82867b;
-  font-size: 12px;
+  font-size: 11.5px;
 }
 .stage-retry {
-  padding: 5px 10px;
+  padding: 4px 10px;
   border: 0;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.85);
   color: #2d543e;
   font-size: 11px;
 }
-
-@media (max-width: 355px) {
-  .showcase-copy {
-    width: 39%;
-  }
-  .polaroid-card {
-    width: 82px;
-  }
-}
+.stage-retry::after { border: 0; }
 </style>

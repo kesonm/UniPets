@@ -149,7 +149,7 @@
       "path": "pages/stories/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarTitleText": "宠物创作",
+        "navigationBarTitleText": "数字永生",
         "navigationBarBackgroundColor": "#ffffff"
       }
     },

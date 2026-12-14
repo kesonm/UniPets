@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
-import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref, watch } from 'vue'
 import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { areaLabel, type Listing } from '../../../../src/h5/business'
@@ -127,20 +126,10 @@ onShareTimeline(share.timeline)
       </button>
       <text class="tlist-topbar-title">{{ currentMeta.title }}</text>
     </view>
-    <TimelineShare />
-
 
     <view class="tlist-head">
       <text v-if="currentMeta.note" class="tlist-note">{{ currentMeta.note }}</text>
 
-      <button v-if="user && (isRouteList || category==='hotels')" class="tlist-reset" @tap="toggleHistory">{{historyOpen?'收起记录': isRouteList?'我的托运单':'我的入住预约'}}</button>
-      <view v-if="historyOpen" class="card">
-        <text v-if="historyLoading">读取中…</text><text v-else-if="historyError" class="error">{{historyError}}</text>
-        <text v-else-if="!history.length" class="sub">暂无预约</text>
-        <button v-for="record in history" :key="record.id" @tap="go('directory',{module:'travel',id:record.itemId})">
-          {{record.title}} · {{record.petName}} · {{statusLabels[record.status]}}<text class="sub">{{record.travelDay}} {{record.checkoutDay ? '至 '+record.checkoutDay : ''}}</text>
-        </button>
-      </view>
       <!-- 宠物专线：起点 → 终点搜索条 -->
       <view v-if="isRouteList" class="route-finder">
         <RouteCityFilter :filter="routeFilter" @search="routeFilter = $event" />
@@ -148,11 +137,47 @@ onShareTimeline(share.timeline)
 
       <view class="tlist-meta">
         <text class="tlist-count">共 {{ visibleItems.length }} {{ isRouteList ? '条专线' : category === 'guides' ? '篇攻略' : category === 'hotels' ? '家酒店' : '项活动' }}</text>
-        <button v-if="isRouteList && (routeFilter.from || routeFilter.to || keyword)" class="tlist-reset" @tap="clearRouteFilter">查看全部专线</button>
-        <button v-else-if="!isRouteList" class="tlist-loc" aria-label="地图选位置" @tap="chooseLocation">
-          <text class="tlist-loc-text">{{ location?.district.name || '全国' }}</text>
-          <text class="tlist-loc-caret">▾</text>
-        </button>
+        <view class="tlist-tools">
+          <button
+            v-if="user && (isRouteList || category === 'hotels')"
+            :class="['tlist-record-btn', { active: historyOpen }]"
+            @tap="toggleHistory"
+          >
+            <text>{{ historyOpen ? '收起记录' : isRouteList ? '我的托运单' : '我的预约' }}</text>
+          </button>
+          <button v-if="isRouteList && (routeFilter.from || routeFilter.to || keyword)" class="tlist-reset" @tap="clearRouteFilter">重置筛选</button>
+          <button v-else-if="!isRouteList" class="tlist-loc" aria-label="地图选位置" @tap="chooseLocation">
+            <text class="tlist-loc-text">{{ location?.district.name || '全国' }}</text>
+            <text class="tlist-loc-caret">▾</text>
+          </button>
+        </view>
+      </view>
+
+      <!-- 我的预约 / 我的托运单展开卡片 -->
+      <view v-if="historyOpen" class="history-panel">
+        <view class="history-head">
+          <text class="history-title">{{ isRouteList ? '我的托运记录' : '我的入住预约' }}</text>
+          <button class="history-close" @tap="historyOpen = false">收起</button>
+        </view>
+        <text v-if="historyLoading" class="history-empty">读取中…</text>
+        <text v-else-if="historyError" class="history-error">{{ historyError }}</text>
+        <text v-else-if="!history.length" class="history-empty">暂无相关预约记录</text>
+        <view v-else class="history-list">
+          <button
+            v-for="record in history"
+            :key="record.id"
+            class="history-row"
+            @tap="go('directory', { module: 'travel', id: record.itemId })"
+          >
+            <view class="history-row-main">
+              <text class="history-row-title">{{ record.title }}</text>
+              <text class="history-row-sub">
+                {{ record.petName }} · {{ record.travelDay }}{{ record.checkoutDay ? ' 至 ' + record.checkoutDay : '' }}
+              </text>
+            </view>
+            <text class="history-status">{{ statusLabels[record.status] || record.status }}</text>
+          </button>
+        </view>
       </view>
     </view>
 
@@ -204,7 +229,7 @@ onShareTimeline(share.timeline)
 <style scoped>
 .tlist-page {
   min-height: 100vh;
-  padding-bottom: calc(32px + env(safe-area-inset-bottom));
+  padding-bottom: calc(92px + env(safe-area-inset-bottom));
   background: linear-gradient(180deg, #ebf4ee 0%, #f5f6f2 190px, #f5f4ef 100%);
   color: #1f2e27;
 }
@@ -212,13 +237,15 @@ onShareTimeline(share.timeline)
   position: relative;
   display: flex;
   align-items: center;
+  gap: 10px;
   min-height: var(--tab-row-height, 40px);
-  padding: var(--tab-start, 44px) 16px 8px;
+  padding: var(--tab-start, 44px) calc(var(--tab-clearance, 96px) + 10px) 8px 16px;
 }
 .tlist-back {
   position: relative;
   z-index: 2;
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   width: 34px;
@@ -227,8 +254,9 @@ onShareTimeline(share.timeline)
   padding: 0;
   border: 1px solid #d4e3da;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.88);
 }
+.tlist-back::after { border: 0; }
 .tlist-chevron {
   width: 9px;
   height: 9px;
@@ -238,24 +266,28 @@ onShareTimeline(share.timeline)
   transform: rotate(45deg);
 }
 .tlist-topbar-title {
-  position: absolute;
-  right: 72px;
-  left: 72px;
-  text-align: center;
   color: #193026;
   font-size: 17px;
-  font-weight: 750;
-  letter-spacing: 0.8px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+}
+.tlist-topbar-right {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
 }
 
 .tlist-head {
-  padding: 6px 16px 14px;
+  padding: 2px 16px 12px;
 }
 .tlist-note {
   display: block;
   color: #5e7268;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.45;
 }
 
 .route-finder {
@@ -269,22 +301,144 @@ onShareTimeline(share.timeline)
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   margin-top: 10px;
 }
 .tlist-count {
   color: #216b4f;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.tlist-tools {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.tlist-record-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  margin: 0;
+  padding: 0 11px;
+  border: 1px solid #cfe2d7;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #1f684b;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.tlist-record-btn::after { border: 0; }
+.tlist-record-btn.active {
+  border-color: #21684b;
+  background: #21684b;
+  color: #ffffff;
 }
 .tlist-reset {
-  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
   margin: 0;
-  padding: 2px 10px;
+  padding: 0 11px;
   border: 0;
   border-radius: 999px;
   background: #e1efe7;
   color: #1f684b;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.tlist-reset::after { border: 0; }
+
+.history-panel {
+  margin-top: 10px;
+  padding: 12px 13px;
+  border: 1px solid #dce8e0;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 10px 24px -18px rgba(24, 62, 46, 0.2);
+}
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.history-title {
+  color: #1a3328;
+  font-size: 13px;
+  font-weight: 750;
+}
+.history-close {
+  margin: 0;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: #f2f5f2;
+  color: #5e7268;
   font-size: 11px;
+}
+.history-close::after { border: 0; }
+.history-empty {
+  display: block;
+  padding: 8px 0;
+  color: #7c8d84;
+  font-size: 12px;
+  text-align: center;
+}
+.history-error {
+  display: block;
+  color: #b54236;
+  font-size: 12px;
+}
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid #edf2ee;
+  border-radius: 12px;
+  background: #f9fbf9;
+  text-align: left;
+}
+.history-row::after { border: 0; }
+.history-row-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+.history-row-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #1c3127;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.history-row-sub {
+  color: #6b7d74;
+  font-size: 11px;
+}
+.history-status {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e3f2ea;
+  color: #1f684b;
+  font-size: 10.5px;
   font-weight: 700;
 }
 .tlist-loc {

@@ -14,6 +14,44 @@ export type CompanionActionState = { key: string; nonce: number }
 
 export const companionBubble = ref('')
 export const companionAction = ref<CompanionActionState | null>(null)
+export const checkedInToday = ref(false)
+
+let checkinLoadedKey = ''
+let checkinInflight: Promise<void> | null = null
+
+function shanghaiDay() {
+  const d = new Date(Date.now() + 8 * 3600_000)
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`
+}
+
+export function setCheckedInToday(done: boolean) {
+  checkedInToday.value = done
+  if (user.value?.id) checkinLoadedKey = `${user.value.id}:${shanghaiDay()}`
+}
+
+export async function syncCheckinStatus(force = false) {
+  const uid = user.value?.id
+  if (!uid) {
+    checkedInToday.value = false
+    checkinLoadedKey = ''
+    return
+  }
+  const key = `${uid}:${shanghaiDay()}`
+  if (!force && checkinLoadedKey === key) return
+  if (checkinInflight) return checkinInflight
+  checkinInflight = api<{ checkedIn: boolean }>('/h5/catalog/partners/rewards')
+    .then(result => {
+      if (user.value?.id === uid) {
+        checkedInToday.value = Boolean(result.checkedIn)
+        checkinLoadedKey = key
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      checkinInflight = null
+    })
+  return checkinInflight
+}
 
 const blockedRoutes = new Set([
   'pages/profile/index',
@@ -113,15 +151,19 @@ async function run() {
   opening = false
   const cityCode = browseDistrict.value?.serviceCityCode
   let response: { message: CompanionMessage; nextIntervalMs?: number } | undefined
-  try {
-    response = await api<{ message: CompanionMessage; nextIntervalMs?: number }>('/companion/next', 'POST', {
-      petId: deskPetId.value,
-      scene,
-      recent: readRecent(),
-      ...(cityCode ? { cityCode } : {}),
-    }, 12_000)
-  } catch {
+  if (!user.value) {
     response = { message: localMessage(scene) }
+  } else {
+    try {
+      response = await api<{ message: CompanionMessage; nextIntervalMs?: number }>('/companion/next', 'POST', {
+        petId: deskPetId.value,
+        scene,
+        recent: readRecent(),
+        ...(cityCode ? { cityCode } : {}),
+      }, 12_000)
+    } catch {
+      response = { message: localMessage(scene) }
+    }
   }
   if (!started) return
   if (!deskPetEnabled.value || blockedRoutes.has(currentRoute())) {

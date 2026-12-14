@@ -683,7 +683,7 @@ function formatDate(iso: string) {
 const share = publicShare('stories', () => {
   const item = mode.value==='read' ? story.value : isDouyinFeed.value ? stories.value[activeVideoIdx.value] : undefined
   return {
-    title: item?.title || '宠物创作',
+    title: item?.title || '宠物数字永生',
     params: { id: item?.id },
     imageUrl: item?.hasCover ? publicImage('/h5/stories/' + item.id + '/cover') : undefined,
   }
@@ -713,7 +713,7 @@ onShareTimeline(share.timeline)
           <view class="story-author-avatar user"><UiIcon name="account-avatar" :size="15" /></view>
           <text class="story-author-name">{{ story.author }}</text>
         </view>
-        <text v-else class="story-author-placeholder">宠物创作</text>
+        <text v-else class="story-author-placeholder">数字永生</text>
 
         <TimelineShare v-if="story" inline />
         <button
@@ -1289,8 +1289,19 @@ onShareTimeline(share.timeline)
             </view>
           </view>
         </scroll-view>
-        <TimelineShare inline />
       </view>
+
+      <!-- 数字永生：交互视频与数码乐园快捷入口 -->
+      <button v-if="mode === 'all'" class="digivice-banner" hover-class="digivice-pressed" @tap="go('digital-companion')">
+        <view class="digivice-copy">
+          <view class="digivice-badge-row">
+            <text class="digivice-badge">🎮 互动生成</text>
+            <text class="digivice-sub">即时交互视频 · 数码养成游戏</text>
+          </view>
+          <text class="digivice-title">进入数字永生 · 数码乐园</text>
+        </view>
+        <text class="digivice-go">去互动 ›</text>
+      </button>
 
       <!-- 我的作品：先展示黑金创作者名片卡，再接作品/收藏切换 -->
       <template v-if="mode === 'mine' && user">
@@ -3580,5 +3591,69 @@ onShareTimeline(share.timeline)
 .studio-tabbar.dark .studio-tab.active .studio-tab-label,
 .studio-tabbar.dark .studio-tab-label.create {
   color: #ffffff;
+}
+
+.digivice-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 8px 14px 6px;
+  padding: 12px 14px;
+  border: 1px solid rgba(235, 205, 140, 0.42);
+  border-radius: 16px;
+  background: linear-gradient(132deg, #16223c 0%, #24385f 58%, #182542 100%);
+  color: #fff9eb;
+  text-align: left;
+  box-shadow: 0 10px 22px -14px rgba(14, 24, 48, 0.55);
+}
+.digivice-banner::after { border: 0; }
+.digivice-copy {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+.digivice-badge-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.digivice-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(247, 217, 152, 0.18);
+  border: 1px solid rgba(247, 217, 152, 0.36);
+  color: #f8dfa0;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 15px;
+}
+.digivice-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(226, 234, 248, 0.78);
+  font-size: 11px;
+}
+.digivice-title {
+  color: #fffdf6;
+  font-size: 14.5px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+.digivice-go {
+  flex: none;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f8e2aa 0%, #e1b55d 100%);
+  color: #252010;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+.digivice-pressed {
+  opacity: 0.85;
+  transform: scale(0.985);
 }
 </style>

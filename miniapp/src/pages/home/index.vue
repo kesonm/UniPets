@@ -6,6 +6,7 @@ import type { Listing, StorySummary } from '../../../../src/h5/business'
 import type { ServicePost } from '../../../../src/h5/types'
 import { homeSearchKinds } from '../../../../src/h5/home'
 import HomeOfferCarousel from '../../components/HomeOfferCarousel.vue'
+import HomePartnerCarousel from '../../components/HomePartnerCarousel.vue'
 import { api, go, message } from '../../lib/client'
 import { locateIfAuthorized, locatingDistrict } from '../../lib/district'
 import { browseDistrict, openMapPicker, refreshBrowseDistrict, saveBrowseLocation, selectedLocation } from '../../lib/location'
@@ -26,8 +27,8 @@ const entries: Entry[] = [
   {id:'performances',label:'演出比赛',page:'performances'},
   {id:'education',label:'升学教育',page:'education'},
   {id:'charity',label:'公益慈善',page:'charity'},
-  {id:'immortality',label:'数字永生',page:'immortality'},
-  {id:'care',label:'临终关怀',page:'immortality-list',params:{category:'care'}},
+  {id:'immortality',label:'数字永生',page:'stories'},
+  {id:'care',label:'临终关怀',page:'immortality'},
   {id:'jobs',label:'求职招聘',page:'jobs'},
   {id:'franchise',label:'招商加盟',page:'partner',params:{type:'franchise'}},
   {id:'creator',label:'达人入驻',page:'partner',params:{type:'creator'}},
@@ -146,30 +147,9 @@ onShareTimeline(share.timeline)
         <HomeOfferCarousel :active="active" />
       </view>
 
-      <button class="partner-banner" @tap="go('partner',{type:'host'})">
-        <view class="partner-glow" aria-hidden="true" />
-        <view class="partner-ring ring-outer" aria-hidden="true" />
-        <view class="partner-ring ring-inner" aria-hidden="true" />
-        <view class="partner-copy">
-          <view class="partner-kicker-row">
-            <text class="partner-kicker">✦ PARTNER CLUB</text>
-            <text class="partner-tier-dots">星级 · 白金 · 钻石礼包</text>
-          </view>
-          <text class="partner-title">主理人入驻计划</text>
-          <view class="partner-cta-pill">
-            <text>查看专享权益</text>
-            <text class="partner-cta-arrow" aria-hidden="true">›</text>
-          </view>
-        </view>
-        <view class="partner-emblem" aria-hidden="true">
-          <view class="emblem-medal">
-            <view class="seal-pad" />
-            <view class="seal-toe toe-one" />
-            <view class="seal-toe toe-two" />
-            <view class="seal-toe toe-three" />
-          </view>
-        </view>
-      </button>
+      <view class="home-partner">
+        <HomePartnerCarousel :active="active" />
+      </view>
     </template>
 
     <view v-else class="market-search-tabs">
@@ -235,6 +215,7 @@ onShareTimeline(share.timeline)
 .market-search button { padding: 5px 15px; border: 0; border-radius: 9px; color: #fffdf5; background: #284b3b; font-size: 12px; }
 
 .home-offers { margin: 0 16px; }
+.home-partner { margin: 12px 16px 4px; }
 
 .directory {
   margin: 0 16px 14px;
@@ -253,115 +234,8 @@ onShareTimeline(share.timeline)
 .market-entry-label { font-size: 11.5px; line-height: 16px; font-weight: 650; color: #303830; white-space: nowrap; }
 .entry-pressed { background: #f6f3eb; }
 
-.partner-banner {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  overflow: hidden;
-  margin: 12px 16px 4px;
-  padding: 15px 18px;
-  min-height: 98px;
-  border: 1px solid rgba(235, 205, 140, 0.38);
-  border-radius: 20px;
-  background: linear-gradient(128deg, #1b382c 0%, #274f3e 54%, #1a3529 100%);
-  color: #fff8e6;
-  text-align: left;
-  box-shadow: 0 14px 28px -18px rgba(22, 48, 36, 0.55);
-}
-.partner-banner::after { border: 0; }
-.partner-glow {
-  position: absolute;
-  top: -36px;
-  right: 40px;
-  width: 140px;
-  height: 140px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(246, 212, 138, 0.24) 0%, rgba(246, 212, 138, 0) 70%);
-}
-.partner-ring {
-  position: absolute;
-  border-radius: 50%;
-  border: 1px solid rgba(246, 216, 154, 0.14);
-}
-.ring-outer { right: -26px; bottom: -46px; width: 148px; height: 148px; }
-.ring-inner { right: 4px; bottom: -22px; width: 96px; height: 96px; border-color: rgba(246, 216, 154, 0.2); }
-
-.partner-copy {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 5px;
-}
-.partner-kicker-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 7px;
-}
-.partner-kicker {
-  padding: 2px 7px;
-  border: 1px solid rgba(247, 217, 152, 0.36);
-  border-radius: 999px;
-  background: rgba(247, 217, 152, 0.12);
-  color: #f7dc9c;
-  font-size: 9.5px;
-  font-weight: 800;
-  letter-spacing: 0.6px;
-}
-.partner-tier-dots {
-  font-size: 11px;
-  color: rgba(235, 242, 226, 0.85);
-  font-weight: 550;
-}
-.partner-title {
-  font-size: 19px;
-  font-weight: 850;
-  letter-spacing: -0.3px;
-  line-height: 1.25;
-  color: #fffdf6;
-}
-.partner-cta-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 2px;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: linear-gradient(135deg, #f8e2aa 0%, #e4be70 100%);
-  color: #273728;
-  font-size: 11px;
-  font-weight: 800;
-  box-shadow: 0 6px 14px -6px rgba(0, 0, 0, 0.35);
-}
-.partner-cta-arrow { font-size: 13px; line-height: 1; }
-
-.partner-emblem {
-  position: relative;
-  z-index: 1;
-  flex: none;
-  margin-right: 54px;
-}
-.emblem-medal {
-  position: relative;
-  width: 46px;
-  height: 46px;
-  border-radius: 15px;
-  border: 1px solid rgba(255, 240, 201, 0.55);
-  background: linear-gradient(135deg, rgba(249, 223, 164, 0.26), rgba(213, 174, 96, 0.12));
-  backdrop-filter: blur(4px);
-  transform: rotate(-8deg);
-}
-.seal-toe, .seal-pad { position: absolute; background: #f6dca0; }
-.seal-pad { bottom: 11px; left: 16px; width: 14px; height: 11px; border-radius: 60% 60% 42% 42%; }
-.seal-toe { width: 5px; height: 7px; border-radius: 50%; }
-.toe-one { top: 14px; left: 12px; transform: rotate(-24deg); }
-.toe-two { top: 10px; left: 20px; }
-.toe-three { top: 14px; left: 28px; transform: rotate(24deg); }
 .market-content { padding: 14px 16px 0; }
 .market-search-tabs { display: flex; align-items: center; justify-content: space-between; padding: 2px 16px 0; }
 .market-result { display: block; width: 100%; text-align: left; }
-@media(max-width:350px){ .home-offers{margin:0 12px;gap:7px}.market-entry-label{font-size:11px}.directory{padding-left:8px;padding-right:8px} }
+@media(max-width:350px){ .home-offers,.home-partner{margin-left:12px;margin-right:12px}.market-entry-label{font-size:11px}.directory{padding-left:8px;padding-right:8px} }
 </style>

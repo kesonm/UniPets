@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
-import TimelineShare from '../../components/TimelineShare.vue'
 import { onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 import { businessModules } from '../../../../src/h5/business'
@@ -138,6 +137,18 @@ function storyTag(item: Listing) {
   return '透明日报'
 }
 
+const charityCategoryMeta: Record<string, { icon: string; tone: string }> = {
+  rescue: { icon: '🩹', tone: 'coral' },
+  adoption: { icon: '🐾', tone: 'peach' },
+  donation: { icon: '💝', tone: 'rose' },
+  petition: { icon: '📣', tone: 'amber' },
+  disclosure: { icon: '📋', tone: 'sage' },
+  activity: { icon: '🏕️', tone: 'mint' },
+  volunteers: { icon: '🤝', tone: 'teal' },
+  ambassadors: { icon: '⭐', tone: 'gold' },
+  bundles: { icon: '🎁', tone: 'terra' },
+}
+
 const share = publicShare('charity', () => ({title:'宠物公益慈善'}))
 onShareAppMessage(share.friend)
 onShareTimeline(share.timeline)
@@ -168,16 +179,28 @@ onShareTimeline(share.timeline)
           <text class="mh-kicker">PET CHARITY JOURNAL</text>
           <text class="mh-title">公益守护志</text>
         </view>
-        <TimelineShare inline />
         <button class="mh-search-btn" aria-label="搜索" @tap="openSearch">
           <view class="mh-loupe" />
         </button>
       </template>
     </view>
 
-
-    <view class="charity-categories">
-      <button v-for="part in businessModules.charity.categories" :key="part.id" @tap="go('charity-list',{category:part.id})">{{part.label}}</button>
+    <!-- 公益九大频道图文入口卡 -->
+    <view class="charity-hub-card">
+      <view class="charity-categories">
+        <button
+          v-for="part in businessModules.charity.categories"
+          :key="part.id"
+          class="charity-cat-item"
+          hover-class="charity-cat-pressed"
+          @tap="go('charity-list', { category: part.id })"
+        >
+          <view :class="['charity-cat-icon', charityCategoryMeta[part.id]?.tone || 'peach']">
+            <text aria-hidden="true">{{ charityCategoryMeta[part.id]?.icon || '♡' }}</text>
+          </view>
+          <text class="charity-cat-label">{{ part.label }}</text>
+        </button>
+      </view>
     </view>
 
     <!-- 公益透明数据看板（点击数字直接切换三大视图） -->
@@ -327,11 +350,68 @@ onShareTimeline(share.timeline)
 </template>
 
 <style scoped>
-.charity-categories { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; padding: 14px; }
-.charity-categories button { width: 100%; padding: 8px 3px; border-radius: 8px; color: #573c30; background: #fffaf5; font-size: 13px; }
+.charity-hub-card {
+  margin: 4px 16px 12px;
+  padding: 10px;
+  border: 1px solid #f0e4d8;
+  border-radius: 20px;
+  background: #ffffff;
+  box-shadow: 0 10px 26px -20px rgba(84, 48, 30, 0.2);
+}
+.charity-categories {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.charity-cat-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 40px;
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid #f3e8dd;
+  border-radius: 13px;
+  background: #fdf9f4;
+  text-align: left;
+  box-sizing: border-box;
+}
+.charity-cat-item::after { border: 0; }
+.charity-cat-pressed {
+  opacity: 0.8;
+  transform: scale(0.97);
+}
+.charity-cat-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.charity-cat-icon.coral { background: #fde8e2; }
+.charity-cat-icon.peach { background: #fceee2; }
+.charity-cat-icon.rose { background: #fce7ef; }
+.charity-cat-icon.amber { background: #fdf3dc; }
+.charity-cat-icon.sage { background: #e8f3ea; }
+.charity-cat-icon.mint { background: #e5f5ee; }
+.charity-cat-icon.teal { background: #e5f3f5; }
+.charity-cat-icon.gold { background: #fbf1d6; }
+.charity-cat-icon.terra { background: #f8ebe4; }
+.charity-cat-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #3f2b22;
+  font-size: 12px;
+  font-weight: 700;
+}
 .journal-page {
   min-height: 100vh;
-  padding-bottom: calc(40px + env(safe-area-inset-bottom));
+  padding-bottom: calc(92px + env(safe-area-inset-bottom));
   background: #faf6f0;
   color: #2b211b;
 }
@@ -342,7 +422,7 @@ onShareTimeline(share.timeline)
   align-items: center;
   gap: 10px;
   min-height: var(--tab-row-height, 44px);
-  padding: var(--tab-start, 44px) calc(var(--tab-clearance, 96px) + 10px) 10px 14px;
+  padding: var(--tab-start, 44px) calc(var(--tab-clearance, 96px) + 10px) 10px 16px;
 }
 .mh-back {
   display: flex;

@@ -723,7 +723,6 @@ onShareTimeline(share.timeline)
   <!-- 列表 / 我的 模式 -->
   <view v-else class="screen menu-screen" :style="layout">
     <BrowseToolbar :title="nonDetailTitle" />
-    <TimelineShare v-if="mode === 'all'" />
 
     <LoadState :error="error" :loading="loading" @retry="refresh" />
     <text v-if="actionError" class="error">{{ actionError }}</text>

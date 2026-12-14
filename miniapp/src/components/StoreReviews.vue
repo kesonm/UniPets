@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { api, message, user } from '../lib/client'
+import { api, confirm, message, toast, user } from '../lib/client'
 const props = defineProps<{ storeId: string; owner: boolean }>()
 const axes = {
   quality: '服务质量',
@@ -54,12 +54,35 @@ async function save() {
   try {
     await api('/h5/catalog/stores/' + props.storeId + '/reviews/mine', 'PUT', { ...draft.value })
     editing.value = false
+    toast('门店评价已保存')
     await load()
   } catch (e) {
     error.value = message(e)
   } finally {
     busy.value = false
   }
+}
+async function removeMine() {
+  if (busy.value || !data.value?.mine) return
+  if (!(await confirm('删除评价', '确认删除你对这家门店的评价？'))) return
+  busy.value = true
+  error.value = ''
+  try {
+    await api('/h5/catalog/stores/' + props.storeId + '/reviews/mine', 'DELETE')
+    editing.value = false
+    toast('评价已删除')
+    await load()
+  } catch (e) {
+    error.value = message(e)
+  } finally {
+    busy.value = false
+  }
+}
+function formatDate(iso: string) {
+  const ts = Date.parse(iso)
+  if (!Number.isFinite(ts)) return ''
+  const d = new Date(ts)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 </script>
 <template>
@@ -89,11 +112,20 @@ async function save() {
         </button></view
       >
       <textarea v-model="draft.content" maxlength="500" placeholder="写下你的到店体验（选填）" />
-      <button class="primary" :disabled="!ready || busy" @tap="save">提交评价</button>
+      <view class="form-actions">
+        <button class="primary grow" :disabled="!ready || busy" @tap="save">提交评价</button>
+        <button v-if="data?.mine" class="danger-link" :disabled="busy" @tap="removeMine">删除评价</button>
+      </view>
     </view>
     <view v-for="item in data?.reviews" :key="item.author + item.updatedAt" class="review">
-      <text>{{ item.author }}</text
-      ><text class="sub">{{ item.content || '已评分' }}</text>
+      <view class="review-head">
+        <text class="review-author">{{ item.author }}</text>
+        <text v-if="item.updatedAt" class="review-date">{{ formatDate(item.updatedAt) }}</text>
+      </view>
+      <view class="review-axes">
+        <text v-for="key in keys" :key="key">{{ axes[key] }} {{ item[key] }}</text>
+      </view>
+      <text class="sub">{{ item.content || '已评分' }}</text>
     </view>
   </view>
 </template>
@@ -132,9 +164,48 @@ async function save() {
 }
 .review {
   display: grid;
-  gap: 4px;
+  gap: 5px;
   border-top: 1px solid #e8ece5;
   padding: 10px 0;
+  font-size: 13px;
+}
+.review-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.review-author {
+  font-weight: 650;
+  color: #253625;
+}
+.review-date {
+  font-size: 11px;
+  color: #849080;
+}
+.review-axes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 11px;
+  color: #4f664a;
+}
+.form-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+.grow {
+  flex: 1;
+}
+.danger-link {
+  flex: none;
+  padding: 8px 12px;
+  border: 1px solid #e6c6bc;
+  border-radius: 10px;
+  background: #fdf2ef;
+  color: #a4412e;
   font-size: 13px;
 }
 .form textarea {

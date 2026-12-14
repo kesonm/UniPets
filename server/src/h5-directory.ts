@@ -134,6 +134,11 @@ h5DirectoryRouter.put('/catalog/stores/:id/reviews/mine', requireAuth, async (re
     [id,req.user.id,data.quality,data.attitude,data.hygiene,data.value,data.accuracy,data.content])
   res.json({ok:true})
 })
+h5DirectoryRouter.delete('/catalog/stores/:id/reviews/mine', requireAuth, async (req,res) => {
+  const id = uuid.parse(req.params.id)
+  await db.execute('DELETE FROM h5_store_reviews WHERE store_id=? AND user_id=?',[id,req.user.id])
+  res.json({ok:true})
+})
 
 const star = z.number().int().min(1,'请为每一项选择评分').max(5,'评分最高为 5 星')
 const productScores = z.object({quality:star,accuracy:star,packaging:star,fulfillment:star,value:star}).strict()

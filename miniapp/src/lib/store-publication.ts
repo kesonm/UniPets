@@ -50,7 +50,7 @@ export function storePostImage(item: StoreContent) {
 }
 export function storePostLabel(item: StoreContent) {
   if (item.kind === 'product') return item.storeCategory || productCategoryLabel(item.category)
-  if (item.kind === 'service') return item.detailLabel || '门店服务'
+  if (item.kind === 'service') return item.detailLabel || '养护服务'
   return (
     storeSubtypeLabels[item.subtype || ''] ||
     (isStoreSection(item.section) ? storeSections[item.section].label : '动态')

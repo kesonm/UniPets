@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
-import TimelineShare from '../../components/TimelineShare.vue'
 import { onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 import {
@@ -84,7 +83,6 @@ onShareTimeline(share.timeline)
           <view class="act-chevron" />
         </button>
         <text class="act-nav-title">活动交友</text>
-        <TimelineShare inline tone="glass" />
         <button class="act-mine-btn" @tap="go('activity')">
           <text>我的报名 ›</text>
         </button>

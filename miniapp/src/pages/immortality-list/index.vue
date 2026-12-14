@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
-import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref } from 'vue'
 import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { institutionContent, institutionPermissions } from '../../../../shared/institutions.mjs'
@@ -113,7 +112,6 @@ onShareTimeline(share.timeline)
       </button>
       <text class="star-topbar-title">{{ contentTemplate.label }}</text>
     </view>
-    <TimelineShare tone="dark" />
     <view class="care-types"><button v-for="type in careTypes" :key="type" :class="{chosen:type===contentType}" @tap="chooseType(type)">{{institutionContent[type].label}}</button></view>
 
 
@@ -169,9 +167,10 @@ onShareTimeline(share.timeline)
 </template>
 
 <style scoped>
-.care-types { display:flex; flex-wrap:wrap; gap:6px; margin:12px; }
-.care-types button { font-size:12px; border-radius:16px; background:#222c40; color:#e3e9f2; }
-.care-types .chosen { color:#1d2536; background:#f0d8a3; }
+.care-types { display:flex; flex-wrap:wrap; gap:8px; margin:6px 16px 8px; }
+.care-types button { margin:0; padding:5px 12px; border:1px solid rgba(240,216,163,0.18); font-size:12px; font-weight:650; line-height:1.3; border-radius:999px; background:rgba(34,44,64,0.85); color:#e3e9f2; }
+.care-types button::after { border:0; }
+.care-types .chosen { border-color:#f0d8a3; color:#1d2536; background:#f0d8a3; }
 .star-list-page {
   min-height: 100vh;
   padding-bottom: calc(32px + env(safe-area-inset-bottom));
@@ -209,13 +208,15 @@ onShareTimeline(share.timeline)
   position: relative;
   display: flex;
   align-items: center;
+  gap: 10px;
   min-height: var(--tab-row-height, 40px);
-  padding: var(--tab-start, 44px) 16px 8px;
+  padding: var(--tab-start, 44px) calc(var(--tab-clearance, 96px) + 10px) 8px 16px;
 }
 .star-back {
   position: relative;
   z-index: 2;
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   width: 34px;
@@ -226,6 +227,7 @@ onShareTimeline(share.timeline)
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.06);
 }
+.star-back::after { border: 0; }
 .star-chevron {
   width: 9px;
   height: 9px;
@@ -235,14 +237,18 @@ onShareTimeline(share.timeline)
   transform: rotate(45deg);
 }
 .star-topbar-title {
-  position: absolute;
-  right: 72px;
-  left: 72px;
-  text-align: center;
   color: #fbf6ea;
   font-size: 17px;
-  font-weight: 600;
-  letter-spacing: 1.2px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+}
+.star-topbar-right {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
 }
 
 .star-list-head {

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
-import TimelineShare from '../../components/TimelineShare.vue'
 import { onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 import type { Listing } from '../../../../src/h5/business'
@@ -142,7 +141,6 @@ onShareTimeline(share.timeline)
 
         <text class="edu-page-title">宠物升学教育</text>
         <view class="edu-nav-right">
-          <TimelineShare inline tone="glass" />
           <button class="edu-pill-btn gold" @tap="go('activity', { panel: 'learning' })">
             <text>我的课表 ›</text>
           </button>
@@ -340,6 +338,13 @@ onShareTimeline(share.timeline)
   border-color: rgba(235, 196, 108, 0.48);
   background: rgba(235, 196, 108, 0.16);
   color: #f7dfa3;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 16px 0;
 }
 
 /* 双轨主切换 */

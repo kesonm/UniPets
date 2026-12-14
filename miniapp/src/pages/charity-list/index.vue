@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
-import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref } from 'vue'
 import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { adoptionStatuses } from '../../../../shared/institutions.mjs'
@@ -129,7 +128,6 @@ onShareTimeline(share.timeline)
       </button>
       <text class="clist-topbar-title">{{ currentMeta.title }}</text>
     </view>
-    <TimelineShare />
 
 
     <view class="clist-head">
@@ -183,7 +181,7 @@ onShareTimeline(share.timeline)
 <style scoped>
 .clist-page {
   min-height: 100vh;
-  padding-bottom: calc(32px + env(safe-area-inset-bottom));
+  padding-bottom: calc(92px + env(safe-area-inset-bottom));
   background: linear-gradient(180deg, #fceee7 0%, #fbf6f1 190px, #f8f4ef 100%);
   color: #36221c;
 }
@@ -191,13 +189,15 @@ onShareTimeline(share.timeline)
   position: relative;
   display: flex;
   align-items: center;
+  gap: 10px;
   min-height: var(--tab-row-height, 40px);
-  padding: var(--tab-start, 44px) 16px 8px;
+  padding: var(--tab-start, 44px) calc(var(--tab-clearance, 96px) + 10px) 8px 16px;
 }
 .clist-back {
   position: relative;
   z-index: 2;
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   width: 34px;
@@ -208,6 +208,7 @@ onShareTimeline(share.timeline)
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.88);
 }
+.clist-back::after { border: 0; }
 .clist-chevron {
   width: 9px;
   height: 9px;
@@ -217,18 +218,22 @@ onShareTimeline(share.timeline)
   transform: rotate(45deg);
 }
 .clist-topbar-title {
-  position: absolute;
-  right: 72px;
-  left: 72px;
-  text-align: center;
   color: #381e17;
   font-size: 17px;
-  font-weight: 750;
-  letter-spacing: 0.8px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+}
+.clist-topbar-right {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
 }
 
 .clist-head {
-  padding: 6px 16px 14px;
+  padding: 2px 16px 12px;
 }
 .clist-note {
   display: block;

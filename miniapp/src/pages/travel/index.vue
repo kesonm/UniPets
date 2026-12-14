@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
-import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref } from 'vue'
 import { onHide, onShow, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import type { Listing } from '../../../../src/h5/business'
@@ -23,8 +22,9 @@ const input = ref('')
 const query = ref('')
 const routeFilter = ref<RouteEndpoints>({ from: '', to: '' })
 const routeIndex = ref(0)
-const grouped = ref<Record<Exclude<TravelCategory,'hotels'>, Listing[]>>({
+const grouped = ref<Record<TravelCategory, Listing[]>>({
   places: [],
+  hotels: [],
   packages: [],
   guides: [],
 })
@@ -34,20 +34,28 @@ onShow(() => { pageVisible.value = true })
 onHide(() => { pageVisible.value = false })
 
 const routes = computed(() => matchingTransportRoutes(grouped.value.places, routeFilter.value.from, routeFilter.value.to))
-
+const hotels = computed(() => grouped.value.hotels)
 const outings = computed(() => grouped.value.packages)
 const hasRouteFilter = computed(() => Boolean(routeFilter.value.from.trim() || routeFilter.value.to.trim()))
+
+const quickChannels = computed(() => [
+  { id: 'hotels' as TravelCategory, label: '携宠酒店', icon: '🏨', count: hotels.value.length, tone: 'emerald' },
+  { id: 'places' as TravelCategory, label: '托运专线', icon: '🚐', count: grouped.value.places.length, tone: 'teal' },
+  { id: 'packages' as TravelCategory, label: '出游组队', icon: '⛺', count: outings.value.length, tone: 'amber' },
+  { id: 'guides' as TravelCategory, label: '带宠攻略', icon: '🗺️', count: grouped.value.guides.length, tone: 'sky' },
+])
 
 const { error, loading, refresh } = pageLoad(async () => {
   const current = ++request
   const term = query.value
-  const [places, packages, guides] = await Promise.all([
+  const [places, hotelList, packages, guides] = await Promise.all([
     travelListings('places', term),
+    travelListings('hotels', term).catch(() => [] as Listing[]),
     travelListings('packages', term),
     travelListings('guides', term),
   ])
   if (current === request) {
-    grouped.value = { places, packages, guides }
+    grouped.value = { places, hotels: hotelList, packages, guides }
     routeIndex.value = 0
   }
 })
@@ -151,7 +159,6 @@ onShareTimeline(share.timeline)
           <button class="travel-search-cancel" @tap="closeSearch">取消</button>
         </view>
         <view v-else class="travel-nav-actions">
-          <TimelineShare inline tone="glass" />
           <button class="travel-search-trigger" aria-label="搜索" @tap="openSearch">
             <view class="travel-loupe" />
             <text class="travel-search-label">{{ query || '搜索' }}</text>
@@ -160,17 +167,48 @@ onShareTimeline(share.timeline)
       </view>
 
       <view class="travel-hero-copy">
-        <text class="travel-eyebrow">✦  晴空微风 · 携宠出发</text>
+        <text class="travel-eyebrow">✦ 晴空微风 · 携宠出发</text>
         <text class="travel-title">带宠去吹风</text>
-        <text class="travel-tagline">城际宠物托运专线 · 周末露营组队</text>
+        <text class="travel-tagline">携宠酒店 · 城际托运专线 · 周末露营组队</text>
       </view>
     </view>
 
+    <!-- 上浮快捷分类导航 + 带宠酒店入住特色主卡 -->
+    <view class="travel-hub">
+      <view class="hub-grid">
+        <button
+          v-for="ch in quickChannels"
+          :key="ch.id"
+          class="hub-tile"
+          hover-class="tap-pressed"
+          @tap="openMore(ch.id)"
+        >
+          <view :class="['hub-icon', ch.tone]">
+            <text aria-hidden="true">{{ ch.icon }}</text>
+          </view>
+          <text class="hub-label">{{ ch.label }}</text>
+          <text class="hub-count">{{ ch.count ? ch.count + ' 项' : '查看' }}</text>
+        </button>
+      </view>
 
-    <button class="hotel-entry" @tap="openMore('hotels')">
-      <view><text class="hotel-title">带宠酒店入住</text><text class="hotel-sub">按目的地找房，查看携宠条件和可约房型</text></view>
-      <text aria-hidden="true">›</text>
-    </button>
+      <button class="hotel-banner" hover-class="tap-pressed" @tap="openMore('hotels')">
+        <view class="hotel-orb" aria-hidden="true" />
+        <view class="hotel-badge" aria-hidden="true">🏨</view>
+        <view class="hotel-copy">
+          <view class="hotel-title-row">
+            <text class="hotel-title">带宠酒店入住</text>
+            <text class="hotel-tag">携宠友好</text>
+          </view>
+          <text class="hotel-sub">
+            {{ hotels.length ? `已收录 ${hotels.length} 家携宠酒店 · 查看入住条件与可约房型` : '按目的地找房，查看携宠条件和可约房型' }}
+          </text>
+        </view>
+        <view class="hotel-cta">
+          <text>去找房</text>
+          <text class="hotel-cta-arrow" aria-hidden="true">›</text>
+        </view>
+      </button>
+    </view>
     <!-- 加载 / 错误态 -->
     <view v-if="loading" class="travel-state">
       <text class="travel-state-text">正在加载出行专线…</text>
@@ -217,8 +255,8 @@ onShareTimeline(share.timeline)
             :interval="5000"
             :duration="520"
             :circular="routes.length > 1"
-            previous-margin="26px"
-            next-margin="26px"
+            previous-margin="10px"
+            next-margin="10px"
             @change="onRouteChange"
           >
             <swiper-item v-for="(entry, idx) in routes" :key="entry.item.id" class="place-slide">
@@ -307,11 +345,22 @@ onShareTimeline(share.timeline)
       </view>
       <view class="travel-section">
         <view class="sec-head">
-          <view class="sec-title-row"><view class="sec-dot pine" /><text class="sec-title">带宠攻略</text></view>
-          <button class="sec-more" @tap="openMore('guides')">全部攻略 ›</button>
+          <view class="sec-head-left">
+            <view class="sec-title-row">
+              <view class="sec-dot pine" />
+              <text class="sec-title">带宠攻略</text>
+            </view>
+            <text class="sec-sub">携宠出行清单 · 路线避坑 · 露营实拍</text>
+          </view>
+          <button class="sec-more" @tap="openMore('guides')">
+            <text>全部攻略</text>
+            <text class="sec-more-arrow">›</text>
+          </button>
         </view>
-        <view v-if="grouped.guides.length" class="browse-grid">
-          <DirectoryListing v-for="item in grouped.guides.slice(0, 4)" :key="item.id" :listing="item" />
+        <view v-if="grouped.guides.length" class="guides-grid-wrap">
+          <view class="browse-grid">
+            <DirectoryListing v-for="item in grouped.guides.slice(0, 4)" :key="item.id" :listing="item" />
+          </view>
         </view>
         <view v-else class="sec-empty"><text class="travel-state-text">{{ query ? '没有符合关键词的攻略' : '暂无带宠攻略' }}</text></view>
       </view>
@@ -322,13 +371,9 @@ onShareTimeline(share.timeline)
 </template>
 
 <style scoped>
-.hotel-entry { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:14px 16px; padding:12px 16px; border:1px solid #d4e3da; border-radius:14px; background:#f5faf6; color:#21684b; text-align:left; }
-.hotel-title,.hotel-sub { display:block; }
-.hotel-title { font-size:16px; font-weight:650; }
-.hotel-sub { margin-top:3px; color:#536a5b; font-size:12px; }
 .travel-page {
   min-height: 100vh;
-  padding-bottom: calc(40px + env(safe-area-inset-bottom));
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
   background: linear-gradient(180deg, #f3f7f2 0%, #f6f7f2 45%, #f5f4ef 100%);
   color: #1f2e27;
 }
@@ -336,7 +381,8 @@ onShareTimeline(share.timeline)
 .travel-hero {
   position: relative;
   overflow: hidden;
-  min-height: calc(var(--tab-start, 44px) + 230px);
+  min-height: calc(var(--tab-start, 44px) + 216px);
+  padding-bottom: 34px;
   display: flex;
   flex-direction: column;
 }
@@ -349,13 +395,168 @@ onShareTimeline(share.timeline)
 .travel-hero-veil {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    180deg,
-    rgba(18, 66, 118, 0.34) 0%,
-    rgba(18, 66, 118, 0.08) 42%,
-    rgba(243, 247, 242, 0.06) 76%,
-    #f3f7f2 100%
-  );
+  background:
+    linear-gradient(105deg, rgba(12, 42, 68, 0.46) 0%, rgba(16, 54, 82, 0.2) 48%, rgba(18, 66, 118, 0.04) 100%),
+    linear-gradient(180deg, rgba(14, 52, 92, 0.28) 0%, rgba(18, 66, 118, 0.04) 44%, rgba(243, 247, 242, 0.14) 78%, #f3f7f2 100%);
+}
+
+/* 上浮快捷分类导航 + 酒店特色主卡 */
+.travel-hub {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: -26px 16px 14px;
+}
+.hub-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 12px 8px 10px;
+  border: 1px solid rgba(220, 232, 224, 0.9);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 12px 28px -18px rgba(24, 62, 46, 0.22);
+}
+.hub-tile {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+}
+.hub-tile::after { border: 0; }
+.hub-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  font-size: 19px;
+}
+.hub-icon.emerald { background: linear-gradient(145deg, #e7f6ee 0%, #d2ecde 100%); }
+.hub-icon.teal { background: linear-gradient(145deg, #e6f4f5 0%, #cfe8eb 100%); }
+.hub-icon.amber { background: linear-gradient(145deg, #fdf3de 0%, #f8e2b8 100%); }
+.hub-icon.sky { background: linear-gradient(145deg, #ebf2fc 0%, #d7e5f9 100%); }
+.hub-label {
+  color: #1f3128;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.hub-count {
+  color: #7c8d83;
+  font-size: 10px;
+  font-weight: 550;
+  line-height: 1.2;
+}
+
+.hotel-banner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow: hidden;
+  margin: 0;
+  padding: 14px 14px;
+  border: 1px solid #d5e6dc;
+  border-radius: 20px;
+  background: linear-gradient(125deg, #ffffff 0%, #f3faf6 62%, #e6f4ec 100%);
+  text-align: left;
+  box-shadow: 0 12px 26px -18px rgba(24, 72, 52, 0.22);
+}
+.hotel-banner::after { border: 0; }
+.hotel-orb {
+  position: absolute;
+  top: -28px;
+  right: -18px;
+  width: 110px;
+  height: 110px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(58, 156, 114, 0.16) 0%, rgba(58, 156, 114, 0) 70%);
+  pointer-events: none;
+}
+.hotel-badge {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 15px;
+  background: linear-gradient(145deg, #246c4f 0%, #194d38 100%);
+  font-size: 21px;
+  box-shadow: 0 8px 16px -10px rgba(20, 68, 48, 0.55);
+}
+.hotel-copy {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+.hotel-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.hotel-title {
+  color: #193629;
+  font-size: 15.5px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+.hotel-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #dff2e7;
+  color: #1c6647;
+  font-size: 9.5px;
+  font-weight: 750;
+  line-height: 14px;
+}
+.hotel-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #5c7266;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+.hotel-cta {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: #206b4d;
+  color: #fffdf8;
+  font-size: 11.5px;
+  font-weight: 750;
+}
+.hotel-cta-arrow { font-size: 13px; line-height: 1; }
+
+.guides-grid-wrap {
+  padding: 0 16px;
+}
+.tap-pressed {
+  opacity: 0.82;
+  transform: scale(0.98);
 }
 
 .travel-nav {
@@ -365,7 +566,7 @@ onShareTimeline(share.timeline)
   align-items: center;
   gap: 10px;
   min-height: var(--tab-row-height, 40px);
-  padding: var(--tab-start, 44px) calc(var(--tab-clearance, 96px) + 10px) 0 14px;
+  padding: var(--tab-start, 44px) calc(var(--tab-clearance, 96px) + 10px) 0 16px;
 }
 .travel-nav-back {
   display: flex;
@@ -471,7 +672,7 @@ onShareTimeline(share.timeline)
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  padding: 18px 20px 0;
+  padding: 18px 16px 0;
 }
 .travel-eyebrow {
   padding: 2px 9px;
@@ -515,7 +716,7 @@ onShareTimeline(share.timeline)
   align-items: flex-end;
   justify-content: space-between;
   gap: 10px;
-  padding: 0 18px;
+  padding: 0 16px;
 }
 .sec-head-left {
   display: flex;
@@ -775,7 +976,7 @@ onShareTimeline(share.timeline)
 .ticket-track {
   display: flex;
   gap: 12px;
-  padding: 4px 18px 12px;
+  padding: 4px 16px 12px;
 }
 .ticket-card {
   position: relative;
@@ -910,7 +1111,7 @@ onShareTimeline(share.timeline)
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  margin: 0 18px;
+  margin: 0 16px;
   padding: 24px 16px;
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.8);
