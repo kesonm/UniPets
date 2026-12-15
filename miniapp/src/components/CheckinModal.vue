@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { dailyPoints } from '../../../shared/partners.mjs'
-import { setCheckedInToday } from '../lib/companion'
-import { api, go, message, productCover, toast, user } from '../lib/client'
+import { claimDailyPoints, setCheckedInToday } from '../lib/companion'
+import { api, go, message, productCover, user } from '../lib/client'
 import { submitAction } from '../lib/page'
 import LoginDialog from './LoginDialog.vue'
 
@@ -18,6 +18,7 @@ interface RewardPreview {
 interface Summary {
   balance: number
   checkedIn: boolean
+  day?: string
   checkedDays?: string[]
   items: RewardPreview[]
 }
@@ -28,7 +29,6 @@ const emit = defineEmits<{ close: [] }>()
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六']
 
 const summary = ref<Summary | null>(null)
-const checkedSet = ref<Set<string>>(new Set())
 const loading = ref(false)
 const loadError = ref('')
 const loginOpen = ref(false)
@@ -44,35 +44,13 @@ function formatDay(year: number, month: number, day: number) {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 }
 
-function todayStr() {
-  const d = shanghaiNow()
-  return formatDay(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate())
-}
-
-function localDaysKey(uid: string) {
-  return 'petcloud.checkin.days.v1.' + uid
-}
-
-function readLocalDays(uid: string): string[] {
-  try {
-    const raw = uni.getStorageSync(localDaysKey(uid))
-    return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : []
-  } catch {
-    return []
-  }
-}
-
-function saveLocalDays(uid: string, days: Set<string>) {
-  try {
-    uni.setStorageSync(localDaysKey(uid), Array.from(days).slice(-62))
-  } catch {}
-}
-
 const calendarInfo = computed(() => {
-  const d = shanghaiNow()
+  const d = summary.value?.day ? new Date(summary.value.day + 'T00:00:00Z') : shanghaiNow()
   const year = d.getUTCFullYear()
   const month = d.getUTCMonth() + 1
   const today = formatDay(year, month, d.getUTCDate())
+  const checkedSet = new Set(summary.value?.checkedDays)
+  if (summary.value?.checkedIn) checkedSet.add(today)
   const firstWeekday = new Date(Date.UTC(year, month - 1, 1)).getUTCDay()
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
   const cells: Array<{ key: string; day: number | null; date: string; checked: boolean; isToday: boolean; isFuture: boolean }> = []
@@ -82,7 +60,7 @@ const calendarInfo = computed(() => {
   let monthCheckedCount = 0
   for (let day = 1; day <= daysInMonth; day++) {
     const date = formatDay(year, month, day)
-    const checked = checkedSet.value.has(date)
+    const checked = checkedSet.has(date)
     if (checked) monthCheckedCount++
     cells.push({
       key: date,
@@ -101,30 +79,16 @@ const calendarInfo = computed(() => {
 })
 
 async function load() {
-  if (!user.value) {
-    summary.value = null
-    checkedSet.value = new Set()
-    loadError.value = ''
-    loading.value = false
-    return
-  }
-  const uid = user.value.id
+  const uid = user.value?.id
+  if (!uid || !props.open) return
   const current = ++seq
   loading.value = true
   loadError.value = ''
   try {
     const result = await api<Summary>('/h5/catalog/partners/rewards')
-    if (current === seq) {
+    if (current === seq && user.value?.id === uid) {
       summary.value = result
-      const merged = new Set<string>(readLocalDays(uid))
-      if (Array.isArray(result.checkedDays)) {
-        for (const day of result.checkedDays) merged.add(day)
-      }
-      if (result.checkedIn) merged.add(todayStr())
-      checkedSet.value = merged
-      saveLocalDays(uid, merged)
-      setCheckedInToday(Boolean(result.checkedIn))
-      failedThumbs.value = {}
+      setCheckedInToday(result.checkedIn)
     }
   } catch (cause) {
     if (current === seq) loadError.value = message(cause)
@@ -136,26 +100,22 @@ async function load() {
 watch(
   [() => props.open, () => user.value?.id],
   ([visible]) => {
+    // A desk pet stays mounted when hidden. Invalidate even while the modal is closed.
+    seq++
+    summary.value = null
+    loading.value = false
+    loadError.value = ''
+    submitError.value = ''
+    failedThumbs.value = {}
+    loginOpen.value = false
     if (visible) void load()
   },
   { immediate: true },
 )
 
 function checkin() {
-  if (!user.value) {
-    loginOpen.value = true
-    return
-  }
-  return run(async () => {
-    await api('/h5/catalog/partners/checkin', 'POST')
-    const next = new Set(checkedSet.value)
-    next.add(todayStr())
-    checkedSet.value = next
-    if (user.value?.id) saveLocalDays(user.value.id, next)
-    setCheckedInToday(true)
-    await load()
-    toast('签到成功 +' + dailyPoints + ' 积分')
-  })
+  const current = summary.value
+  if (current) return run(() => claimDailyPoints(current))
 }
 
 function goRewards() {

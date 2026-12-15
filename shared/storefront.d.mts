@@ -1,4 +1,4 @@
-import type { QualificationType } from './institutions.mjs'
+import type { QualificationType, ContentType } from './institutions.mjs'
 
 export type StoreSection =
   'services' | 'goods' | 'medical' | 'education' | 'travel' | 'charity' | 'immortality' | 'activity' | 'jobs'
@@ -9,3 +9,5 @@ export const storeSectionsOrder: readonly StoreSection[]
 export const storeSubtypeLabels: Readonly<Record<string, string>>
 export function storeActionSection(action: string): StoreChannel
 export function qualifiedStoreSections(types: readonly QualificationType[]): StoreSection[]
+
+export type StorePublicationAction = ContentType | 'post' | 'story' | 'video' | 'petTask' | 'ownerTask' | 'job' | 'offlineActivity' | 'nearby'

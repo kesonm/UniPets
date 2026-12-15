@@ -1,3 +1,4 @@
+import { permissionRouter } from './permission-routes.js'
 import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import { meetups } from './pet-meetups.js'
@@ -25,7 +26,7 @@ import { h5SocialPagesRouter } from './h5-social-pages.js'
 import { h5OperationsRouter } from './h5-operations.js'
 import { h5ServicePostsRouter, servicePosts } from './h5-service-posts.js'
 import { h5StoreBindingRouter } from './h5-store-binding.js'
-import { institutionsRouter } from './h5-institutions.js'
+import { institutionsRouter,submitPublication } from './h5-institutions.js'
 import { h5MyContentRouter } from './h5-my-content.js'
 import { h5JobsRouter } from './h5-jobs.js'
 import { h5StorefrontRouter, requirePublishingStore } from './h5-storefront.js'
@@ -39,6 +40,8 @@ import { districtById, districtsInServiceRegion, districtAreaIds, districtInput,
 export const h5Router = Router()
 h5Router.use('/activities/meetups',meetups)
 h5Router.use('/catalog/partners',partnerRouter)
+h5Router.use('/stores/mine', requireAuth, permissionRouter)
+h5Router.post('/stores/mine/publications',requireAuth,submitPublication)
 h5Router.use('/catalog/institutions', institutionsRouter)
 h5Router.use('/operations',h5OperationsRouter)
 h5Router.use(districtRouter,h5ServicePostsRouter,h5StoreBindingRouter,h5MyContentRouter,h5JobsRouter,h5StorefrontRouter,h5StoreDraftsRouter,

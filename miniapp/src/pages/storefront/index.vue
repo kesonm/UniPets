@@ -1,23 +1,22 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
 import TimelineShare from '../../components/TimelineShare.vue'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onLoad, onReachBottom, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { jobCityLabel } from '../../../../shared/h5-jobs.mjs'
 import { servicePhone } from '../../../../shared/h5-discovery.mjs'
 import {
-  qualifiedStoreSections,
   storeSections,
   storeSectionGroups,
   storeSectionsOrder,
   type StoreChannel,
   type StoreSection,
 } from '../../../../shared/storefront.mjs'
-import type { InstitutionApplication } from '../../../../shared/institutions.mjs'
+import { storePublicationOptions, type StorePublisher } from '../../lib/qualification-home'
 import type { MerchantStoreProfile, StoreContent, StoreOverview } from '../../../../src/h5/types'
-import { api, go, storeLogo, toast, user } from '../../lib/client'
+import { api, go, storeLogo, toast } from '../../lib/client'
 import { listStoreDrafts } from '../../lib/drafts'
-import { institutionsPath } from '../../lib/institutions'
+import { loadStorePermissions } from '../../lib/stores'
 import { pageLoad, submitAction } from '../../lib/page'
 import { isStoreSection } from '../../lib/store-publication'
 import { useStorefrontOwner } from '../../lib/storefront-owner'
@@ -50,7 +49,11 @@ const { ownedStore, loadOwner, clearOwner } = useStorefrontOwner(id)
 const store = computed(() => overview.value?.store || ownedStore.value)
 const owner = computed(() => !!ownedStore.value)
 const grants = computed(() => overview.value?.store.qualifications || [])
-const permitted = computed(() => qualifiedStoreSections(grants.value))
+const publisher = ref<StorePublisher>()
+const permissionError = ref('')
+const options = computed(() => storePublicationOptions(publisher.value))
+const permitted = computed(() => storeSectionsOrder.filter(section => options.value.some(item => item.section === section)))
+const canCreateContent = computed(() => options.value.some(item => item.section === 'content'))
 const counts = computed(() => {
   const values: Partial<Record<StoreChannel, number>> = {}
   for (const f of overview.value?.facets || []) values[f.section] = (values[f.section] || 0) + Number(f.count)
@@ -92,7 +95,6 @@ const tabs = computed(() => {
 })
 const list = ref<InstanceType<typeof StorePublications>>(),
   menu = ref<InstanceType<typeof StorePublishMenu>>()
-const applications = ref<InstitutionApplication[]>([])
 const { busy, error: actionError, run } = submitAction()
 const panelTitles: Record<Panel, string> = {
   '': '',
@@ -155,6 +157,8 @@ async function readOverview() {
 const { loading, error, refresh } = pageLoad(
   async () => {
     const current = ++version
+    publisher.value = undefined
+    permissionError.value = ''
     if (tab.value === 'manage') {
       await loadOwner(false)
       if (current !== version) return
@@ -170,6 +174,16 @@ const { loading, error, refresh } = pageLoad(
     overview.value = result
     if (!ownedStore.value || tab.value !== 'manage') await loadOwner(tab.value === 'manage')
     if (current !== version) return
+    if (ownedStore.value?.enabled) {
+      try {
+        const permissions = await loadStorePermissions()
+        if (current !== version) return
+        if (permissions?.storeId === id.value) publisher.value = permissions
+      } catch {
+        if (current !== version) return
+        permissionError.value = '暂时无法加载门店发布权限'
+      }
+    }
     if (owner.value && tab.value === 'manage') {
       const count = await listStoreDrafts(id.value)
         .then((r) => r.counts.all)
@@ -184,7 +198,8 @@ const { loading, error, refresh } = pageLoad(
     version++
     clearOwner()
     drafts.value = 0
-    applications.value = []
+    publisher.value = undefined
+    permissionError.value = ''
     overview.value = undefined
     loaded.value = false
     actionError.value = ''
@@ -241,19 +256,7 @@ function copyId() {
   if (store.value?.publicId) uni.setClipboardData({ data: store.value.publicId })
 }
 function openPublish(group?: StoreChannel, type = '') {
-  const account = user.value?.id,
-    target = ownedStore.value
-  if (!target?.enabled || !account) return
-  void run(async () => {
-    // Base store posts need no qualification request, including for a newly opened store.
-    if (group !== 'content') {
-      const result = await api<{ items: InstitutionApplication[] }>(institutionsPath + '/workspace')
-      if (user.value?.id !== account || ownedStore.value?.id !== target.id) return
-      applications.value = result.items.filter((g) => g.storeId === target.id)
-    }
-    await nextTick()
-    if (user.value?.id === account && ownedStore.value?.id === target.id) menu.value?.start(group, type)
-  })
+  if (publisher.value && publisher.value.storeId === ownedStore.value?.id) menu.value?.start(group, type)
 }
 function recommend(item: StoreContent | null) {
   const target = ownedStore.value
@@ -294,6 +297,7 @@ onShareTimeline(share.timeline)
   <view class="storefront">
     <LoadState :error="error" :loading="loading && !loaded" @retry="refresh" />
 
+    <LoadState v-if="owner && permissionError" :error="permissionError" @retry="refresh" />
     <TimelineShare v-if="store && !error && loaded && tab !== 'manage'" />
     <template v-if="store && !error && loaded">
       <template v-if="panel === 'info'">
@@ -327,18 +331,20 @@ onShareTimeline(share.timeline)
         />
         <StoreHomeDisplay
           id="store-display-settings"
-          v-else-if="panel === 'display' && overview"
+          v-else-if="panel === 'display' && overview && publisher"
           :overview="overview"
+          :allowed="permitted"
           @saved="refresh"
           @choose="openPanel('published')"
           @unpin="recommend(null)"
         />
         <StorefrontSettings
           id="store-settings"
-          v-else-if="panel !== 'published'"
+          v-else-if="panel !== 'published' && panel !== 'display'"
           :store="ownedStore"
           :draft-count="drafts"
-          :can-recruit="grants.length > 0"
+          :can-recruit="permitted.includes('jobs')"
+          :can-publish="!!options.length"
           edit-label="门店名称、Logo 与位置"
           @edit="openPanel('edit')"
           @published="openPanel('published')"
@@ -401,9 +407,9 @@ onShareTimeline(share.timeline)
         <button
           v-if="!quick.length && !overview.recent && !overview.featured"
           class="block first-content"
-          @tap="owner ? openPublish('content') : switchTab('content')"
+          @tap="canCreateContent ? openPublish('content') : switchTab('content')"
         >
-          {{ owner ? '发布第一条门店内容' : '查看门店内容' }} ›
+          {{ canCreateContent ? '发布第一条门店内容' : '查看门店内容' }} ›
         </button>
       </template>
       <template
@@ -468,16 +474,14 @@ onShareTimeline(share.timeline)
           :pinned="overview.pinned"
           :featured="overview.featured"
           :busy="busy"
-          :can-publish="
-            !!ownedStore?.enabled && (tab === 'content' || (!!section && permitted.includes(section)))
-          "
+          :publication-options="options"
           @publish="openPublish(tab === 'content' ? 'content' : section, $event)"
           @recommend="recommend"
           @changed="refresh"
         />
       </template>
       <text v-if="actionError && panel !== 'edit'" class="error">{{ actionError }}</text>
-      <StorePublishMenu v-if="ownedStore?.enabled" id="publish-menu" ref="menu" :store-id="store.id" :records="applications" />
+      <StorePublishMenu v-if="publisher" id="publish-menu" ref="menu" :publisher="publisher" />
       <view class="dock"
         ><button
           v-for="item in tabs"

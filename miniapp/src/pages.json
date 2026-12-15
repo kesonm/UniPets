@@ -7,15 +7,6 @@
         "navigationBarBackgroundColor": "#fffdf8"
       }
     },
-    { "path": "pages/meetups/index", "style": { "navigationBarTitleText": "宠友拼玩" } },
-    {
-      "path": "pages/performances/index",
-      "style": { "navigationBarTitleText": "演出比赛" }
-    },
-    {
-      "path": "pages/digital-companion/index",
-      "style": { "navigationBarTitleText": "数字永生" }
-    },
     {
       "path": "pages/pets/index",
       "style": {
@@ -74,7 +65,7 @@
     },
     {
       "path": "pages/qualification/index",
-      "style": { "navigationBarTitleText": "机构资质", "navigationBarBackgroundColor": "#f6f8f2" }
+      "style": { "navigationBarTitleText": "门店资质", "navigationBarBackgroundColor": "#f6f8f2" }
     },
     {
       "path": "pages/publisher-tools/index",
@@ -82,11 +73,11 @@
     },
     {
       "path": "pages/institution-publish/index",
-      "style": { "navigationBarTitleText": "机构发布", "navigationBarBackgroundColor": "#f6f8f2" }
+      "style": { "navigationBarTitleText": "门店发布", "navigationBarBackgroundColor": "#f6f8f2" }
     },
     {
       "path": "pages/institution/index",
-      "style": { "navigationBarTitleText": "机构主页", "navigationBarBackgroundColor": "#f6f8f2" }
+      "style": { "navigationBarTitleText": "门店主页", "navigationBarBackgroundColor": "#f6f8f2" }
     },
     {
       "path": "pages/storefront/index",
@@ -115,14 +106,6 @@
       "style": {
         "navigationBarTitleText": "草稿箱",
         "navigationBarBackgroundColor": "#f6f8f2"
-      }
-    },
-    {
-      "path": "pages/store-jobs/index",
-      "style": {
-        "navigationBarTitleText": "机构招聘",
-        "navigationBarBackgroundColor": "#ffffff",
-        "backgroundColor": "#ffffff"
       }
     },
     {
@@ -187,14 +170,6 @@
       }
     },
     {
-      "path": "pages/jobs/index",
-      "style": {
-        "navigationStyle": "custom",
-        "navigationBarTitleText": "求职招聘",
-        "navigationBarBackgroundColor": "#f6f8f2"
-      }
-    },
-    {
       "path": "pages/immortality/index",
       "style": {
         "navigationStyle": "custom",
@@ -247,67 +222,6 @@
       }
     },
     {
-      "path": "pages/education/index",
-      "style": {
-        "navigationStyle": "custom",
-        "navigationBarTextStyle": "white",
-        "navigationBarBackgroundColor": "#1b3154",
-        "backgroundColor": "#f6f4ee"
-      }
-    },
-    {
-      "path": "pages/education-stage/index",
-      "style": {
-        "navigationStyle": "custom",
-        "navigationBarTextStyle": "white",
-        "navigationBarBackgroundColor": "#1b3154",
-        "backgroundColor": "#f6f4ee"
-      }
-    },
-    {
-      "path": "pages/education-task/index",
-      "style": {
-        "navigationStyle": "custom",
-        "navigationBarTextStyle": "white",
-        "navigationBarBackgroundColor": "#1d3559",
-        "backgroundColor": "#f6f4ee"
-      }
-    },
-    {
-      "path": "pages/education-task-edit/index",
-      "style": {
-        "navigationBarTitleText": "发布学习任务",
-        "navigationBarBackgroundColor": "#f6f4ee",
-        "backgroundColor": "#f6f4ee"
-      }
-    },
-    {
-      "path": "pages/activities/index",
-      "style": {
-        "navigationStyle": "custom",
-        "navigationBarTextStyle": "white",
-        "navigationBarBackgroundColor": "#2d4c26",
-        "backgroundColor": "#f5f7f1"
-      }
-    },
-    {
-      "path": "pages/activity-detail/index",
-      "style": {
-        "navigationStyle": "custom",
-        "navigationBarTextStyle": "white",
-        "navigationBarBackgroundColor": "#2d4c26",
-        "backgroundColor": "#f5f7f1"
-      }
-    },
-    {
-      "path": "pages/activity-edit/index",
-      "style": {
-        "navigationBarTitleText": "发布线下活动",
-        "navigationBarBackgroundColor": "#f6f8f2",
-        "backgroundColor": "#f6f8f2"
-      }
-    },
-    {
       "path": "pages/social/index",
       "style": {
         "navigationBarTitleText": "宠友圈"
@@ -320,10 +234,6 @@
         "navigationBarBackgroundColor": "#f8f7f1",
         "backgroundColor": "#f8f7f1"
       }
-    },
-    {
-      "path": "pages/offers/index",
-      "style": { "navigationBarTitleText": "今日精选" }
     },
     {
       "path": "pages/support/index",
@@ -347,18 +257,130 @@
       }
     },
     {
-      "path": "pages/partner/index",
-      "style": { "navigationBarTitleText": "合作入驻" }
-    },
-    {
-      "path": "pages/rewards/index",
-      "style": { "navigationBarTitleText": "签到与积分兑换" }
-    },
-    {
       "path": "pages/demo/index",
       "style": {
         "navigationBarTitleText": "云上宠物"
       }
+    }
+  ],
+  "subPackages": [
+    {
+      "root": "pkg-channels",
+      "pages": [
+        {
+          "path": "digital-companion/index",
+          "style": { "navigationBarTitleText": "数字永生" }
+        },
+        {
+          "path": "performances/index",
+          "style": {
+            "navigationStyle": "custom",
+            "navigationBarTextStyle": "white",
+            "navigationBarTitleText": "演出比赛",
+            "navigationBarBackgroundColor": "#2a1b4e",
+            "backgroundColor": "#f6f5fa"
+          }
+        },
+        {
+          "path": "meetups/index",
+          "style": {
+            "navigationStyle": "custom",
+            "navigationBarTextStyle": "white",
+            "navigationBarTitleText": "宠友拼玩",
+            "navigationBarBackgroundColor": "#2d4c26",
+            "backgroundColor": "#f5f7f1"
+          }
+        },
+        {
+          "path": "activities/index",
+          "style": {
+            "navigationStyle": "custom",
+            "navigationBarTextStyle": "white",
+            "navigationBarBackgroundColor": "#2d4c26",
+            "backgroundColor": "#f5f7f1"
+          }
+        },
+        {
+          "path": "activity-detail/index",
+          "style": {
+            "navigationStyle": "custom",
+            "navigationBarTextStyle": "white",
+            "navigationBarBackgroundColor": "#2d4c26",
+            "backgroundColor": "#f5f7f1"
+          }
+        },
+        {
+          "path": "activity-edit/index",
+          "style": {
+            "navigationBarTitleText": "发布线下活动",
+            "navigationBarBackgroundColor": "#f6f8f2",
+            "backgroundColor": "#f6f8f2"
+          }
+        },
+        {
+          "path": "education/index",
+          "style": {
+            "navigationStyle": "custom",
+            "navigationBarTextStyle": "white",
+            "navigationBarBackgroundColor": "#1b3154",
+            "backgroundColor": "#f6f4ee"
+          }
+        },
+        {
+          "path": "education-stage/index",
+          "style": {
+            "navigationStyle": "custom",
+            "navigationBarTextStyle": "white",
+            "navigationBarBackgroundColor": "#1b3154",
+            "backgroundColor": "#f6f4ee"
+          }
+        },
+        {
+          "path": "education-task/index",
+          "style": {
+            "navigationStyle": "custom",
+            "navigationBarTextStyle": "white",
+            "navigationBarBackgroundColor": "#1d3559",
+            "backgroundColor": "#f6f4ee"
+          }
+        },
+        {
+          "path": "education-task-edit/index",
+          "style": {
+            "navigationBarTitleText": "发布学习任务",
+            "navigationBarBackgroundColor": "#f6f4ee",
+            "backgroundColor": "#f6f4ee"
+          }
+        },
+        {
+          "path": "jobs/index",
+          "style": {
+            "navigationStyle": "custom",
+            "navigationBarTitleText": "求职招聘",
+            "navigationBarBackgroundColor": "#f6f8f2"
+          }
+        },
+        {
+          "path": "store-jobs/index",
+          "style": {
+            "navigationBarTitleText": "门店招聘",
+            "navigationBarBackgroundColor": "#ffffff",
+            "backgroundColor": "#ffffff"
+          }
+        },
+        {
+          "path": "offers/index",
+          "style": { "navigationBarTitleText": "今日精选" }
+        },
+        {
+          "path": "partner/index",
+          "style": { "navigationBarTitleText": "合作入驻" }
+        },
+        {
+          "path": "rewards/index",
+          "style": { "navigationBarTitleText": "签到与积分兑换" }
+        }
+      ]
     }
   ],
   "globalStyle": {

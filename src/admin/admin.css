@@ -143,6 +143,18 @@
 .admin-editor textarea { padding-block: 9px; resize: vertical; }
 .admin-editor-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px 12px; }
 .admin-section-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.admin-store-tabs a { text-decoration: none; }
+.admin-store-panel {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; max-height: max(26rem, 68dvh);
+  align-self: start; overflow: hidden;
+}
+.admin-store-panel h2 { margin: 0; font-size: 17px; font-weight: 700; }
+.admin-store-panel .admin-table-scroll { border-top: 1px solid var(--admin-line); overscroll-behavior: contain; }
+.admin-store-panel .admin-table-scroll table { border-collapse: separate; border-spacing: 0; }
+.admin-store-panel .admin-table-scroll thead th {
+  position: sticky; z-index: 2; top: 0; border-top: 0;
+}
+.admin-store-panel .admin-pagination { border-top: 1px solid var(--admin-line); }
 .admin-store-workspace {
   --store-panel-height: clamp(20rem,65dvh,42rem);
   display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; align-items: start;
@@ -211,6 +223,7 @@
   }
   .admin-store-codes { height: 100%; }
   .admin-bound-stores { max-height: 100%; }
+  .admin-store-panel { max-height: 100%; }
   .admin-bound-stores .admin-table-scroll, .admin-store-codes-grid { overscroll-behavior-y: contain; }
 }
 @media (max-width: 930px) {
@@ -240,4 +253,7 @@
 @media (max-width: 450px) {
   .admin-search { flex-basis: 100%; }
   .admin-login-card { padding-inline: 22px; }
+}
+@media (max-width: 510px) {
+  .admin-store-tabs { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
 }

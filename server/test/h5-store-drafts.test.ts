@@ -7,6 +7,7 @@ import sharp from 'sharp'
 import { createApp } from '../src/app.js'
 import { config } from '../src/config.js'
 import { db } from '../src/db.js'
+import { paidCartFixture } from './cart-fixture.js'
 
 test('multi-SKU products, 1-5 main / 1-10 detail images, good/bad reviews, and multi-slot cloud drafts', { timeout: 30_000 }, async () => {
   const server = createApp().listen(0, '127.0.0.1')
@@ -80,9 +81,8 @@ test('multi-SKU products, 1-5 main / 1-10 detail images, good/bad reviews, and m
     assert.equal(forbiddenProduct.status, 403)
 
     // 2. Owner creates a multi-SKU product with fixed primary category + store subcategory + pendingMedia
-    const createdProduct = await request(
-      '/h5/catalog/store-products',
-      {
+    const productPayload = {
+        requestKey: randomUUID(),
         storeId,
         category: 'food',
         storeCategory: '冻干零食',
@@ -93,10 +93,12 @@ test('multi-SKU products, 1-5 main / 1-10 detail images, good/bad reviews, and m
           { name: '500g 家庭装', priceCents: 9900, stock: 5 },
         ],
         pendingMedia: true,
-      },
-      owner.cookie,
-    )
+      }
+    const create = () => request('/h5/catalog/store-products', productPayload, owner.cookie)
+    const [createdProduct, retried] = await Promise.all([create(), create()])
     assert.equal(createdProduct.status, 201)
+    assert.equal(retried.data.id, createdProduct.data.id)
+    assert.deepEqual(retried.data.skuIds, createdProduct.data.skuIds)
     const productId = createdProduct.data.id as string
     const skuIds = createdProduct.data.skuIds as string[]
     assert.equal(skuIds.length, 2)
@@ -130,6 +132,7 @@ test('multi-SKU products, 1-5 main / 1-10 detail images, good/bad reviews, and m
       200,
     )
     assert.equal((await request(`/h5/catalog/store-products/${productId}/publish`, {}, owner.cookie)).status, 200)
+    assert.equal((await create()).data.published, true)
 
     // Verify detail payload has SKUs (with optional hasImage), media counts, salesCount, reviewSummary
     const detail = await request(`/h5/catalog/${productId}`)
@@ -213,21 +216,21 @@ test('multi-SKU products, 1-5 main / 1-10 detail images, good/bad reviews, and m
 
     // 3. SKU-aware order checkout (both SKUs in same order!) & cancel stock restore
     const [sku1, sku2] = detail.data.listing.skus as Array<{ id: string; name: string; priceCents: number; stock: number }>
-    const orderRes = await request(
-      '/h5/orders',
-      {
-        requestKey: randomUUID(),
-        items: [
-          { itemId: productId, skuId: sku1.id, quantity: 2, unitCents: sku1.priceCents },
-          { itemId: productId, skuId: sku2.id, quantity: 1, unitCents: sku2.priceCents },
-        ],
-      },
-      buyer.cookie,
-    )
-    assert.equal(orderRes.status, 200)
-    const orderId = orderRes.data.order.id as string
+    const checkout = {
+      requestKey: randomUUID(),
+      items: [
+        { itemId: productId, skuId: sku1.id, quantity: 2, unitCents: sku1.priceCents },
+        { itemId: productId, skuId: sku2.id, quantity: 1, unitCents: sku2.priceCents },
+      ],
+    }
+    assert.equal((await request('/h5/orders', checkout, buyer.cookie)).status, 402)
+    const beforePayment = await request(`/h5/catalog/${productId}`)
+    assert.equal(beforePayment.data.listing.skus[0].stock, 10)
+    assert.equal(beforePayment.data.listing.skus[1].stock, 5)
+    const order = await paidCartFixture(buyer.id, checkout, 2 * 2990 + 9900)
+    const orderId = order.id
     orders.push(orderId)
-    assert.equal(orderRes.data.order.totalCents, 2 * 2990 + 9900)
+    assert.equal(order.totalCents, 2 * 2990 + 9900)
 
     const afterOrder = await request(`/h5/catalog/${productId}`)
     assert.equal(afterOrder.data.listing.skus[0].stock, 8)

@@ -282,8 +282,8 @@ function refreshBatch() {
 
             <view class="rec-foot">
               <view class="rec-provider">
-                <button v-if="card.qualificationId" class="rec-org-btn" @tap="go('qualification', { id: card.qualificationId })">{{ card.provider }} ›</button>
-                <StoreLink v-else-if="card.storeId" :store-id="card.storeId" :name="card.provider" />
+                <StoreLink v-if="card.storeId" :store-id="card.storeId" :name="card.provider" />
+                <button v-else-if="card.qualificationId" class="rec-org-btn" @tap="go('qualification', { id: card.qualificationId })">{{ card.provider }} ›</button>
                 <button
                   v-else-if="card.institutionId"
                   class="rec-org-btn"

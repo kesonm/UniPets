@@ -2,14 +2,14 @@
 import { publicShare } from '../../lib/public-share'
 import { computed, ref } from 'vue'
 import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
-import { adoptionStatuses } from '../../../../shared/institutions.mjs'
+import { charityBadge, charityTabFor, type CharityTab } from '../../lib/charity'
 import { areaLabel, businessModules, type Listing } from '../../../../src/h5/business'
 import ChannelPublisher from '../../components/ChannelPublisher.vue'
 import { api, go, productCover, servicePostImage } from '../../lib/client'
 import { institutionImage } from '../../lib/institutions'
 import { openMapPicker, type MapLocation } from '../../lib/location'
 import { pageLoad } from '../../lib/page'
-import { useApprovedPublishers } from '../../lib/qualifications'
+import { useStorePublisher } from '../../lib/stores'
 import { useMenuLayout } from '../../lib/tab-page'
 
 const metaMap: Record<string, { title: string; note: string }> = {
@@ -20,8 +20,8 @@ const metaMap: Record<string, { title: string; note: string }> = {
 
 const category = ref('')
 const layout = useMenuLayout()
-const publishers = useApprovedPublishers()
-const tab = ref<'adoption' | 'volunteer' | 'stories'>('adoption')
+const publisher = useStorePublisher()
+const tab = ref<CharityTab>('adoption')
 const location = ref<MapLocation | null>(null)
 const items = ref<Listing[]>([])
 let request = 0
@@ -37,20 +37,11 @@ const currentMeta = computed(() => {
 })
 
 const visibleItems = computed(() => {
+  if (category.value === 'activity' || category.value === 'volunteers') {
+    return items.value.filter(item => charityTabFor(item) === 'volunteer')
+  }
   if (category.value) return items.value
-  if (tab.value === 'adoption') {
-    return items.value.filter(item => item.category === 'adoption' || item.institutionContent === 'adoption')
-  }
-  if (tab.value === 'volunteer') {
-    return items.value.filter(item => item.kind === 'enrollment' || item.institutionContent === 'volunteer')
-  }
-  return items.value.filter(
-    item =>
-      item.category !== 'adoption' &&
-      item.institutionContent !== 'adoption' &&
-      item.kind !== 'enrollment' &&
-      item.institutionContent !== 'volunteer',
-  )
+  return items.value.filter(item => charityTabFor(item) === tab.value)
 })
 
 const { error, loading, refresh } = pageLoad(async () => {
@@ -102,15 +93,6 @@ function shortDate(iso?: string | null) {
   return `${d.getUTCMonth() + 1}月${d.getUTCDate()}日`
 }
 
-function badgeText(item: Listing) {
-  if (category.value) return item.adoptionStatus ? adoptionStatuses[item.adoptionStatus] : currentMeta.value.title
-  if (tab.value === 'adoption') return item.adoptionStatus ? adoptionStatuses[item.adoptionStatus] : '待领养'
-  if (tab.value === 'volunteer') return '公益免费'
-  if (item.institutionContent === 'project') return '公益项目'
-  if (item.institutionContent === 'projectNews') return '项目公示'
-  return '救助进展'
-}
-
 function openItem(item: Listing) {
   go('directory', { module: 'charity', id: item.id })
 }
@@ -156,13 +138,13 @@ onShareTimeline(share.timeline)
           <view v-else class="cgrid-img cgrid-empty">♡</view>
           <text
             class="cgrid-pill"
-            :class="[tab, item.adoptionStatus || 'open']"
-          >{{ badgeText(item) }}</text>
+            :class="[charityTabFor(item), item.adoptionStatus || 'open']"
+          >{{ charityBadge(item) }}</text>
         </view>
         <view class="cgrid-body">
           <text class="cgrid-title">{{ item.title }}</text>
           <text class="cgrid-org">{{ [item.provider, areaLabel(item.area, item.district)].filter(Boolean).join(' · ') }}</text>
-          <view v-if="tab === 'volunteer'" class="cgrid-foot">
+          <view v-if="charityTabFor(item) === 'volunteer'" class="cgrid-foot">
             <text class="cgrid-date">{{ shortDate(item.startsAt) || '近期开放' }}</text>
             <text v-if="item.stock !== null" class="cgrid-seats">余 {{ item.stock }} 位</text>
           </view>
@@ -174,7 +156,7 @@ onShareTimeline(share.timeline)
       <text class="clist-state-text">当前地区暂无{{ currentMeta.title }}</text>
       <button v-if="location" class="clist-retry" @tap="location = null; refresh()">查看全国</button>
     </view>
-    <ChannelPublisher id="charity-publisher" channel="charity" :publishers="publishers" />
+    <ChannelPublisher id="charity-publisher" channel="charity" :publisher="publisher" />
   </view>
 </template>
 

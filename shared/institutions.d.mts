@@ -64,6 +64,7 @@ export interface InstitutionApplication {
   notes: string
   reason: string
   submittedAt: string
+  expiresAt?: string | null
   proofCount: number
   subjectName: string
   logoVersion?: string | null

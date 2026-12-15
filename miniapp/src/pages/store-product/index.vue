@@ -2,7 +2,10 @@
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { productCategoryList, type ProductPrimaryCategory } from '../../../../src/h5/catalog'
-import type { BoundStore, StoreProductCategoryGroup } from '../../../../src/h5/types'
+import { requireStorePublisher } from '../../lib/stores'
+import { usePublicationKey } from '../../lib/publication-key'
+import type { StorePublisher } from '../../lib/qualification-home'
+import type { StoreProductCategoryGroup } from '../../../../src/h5/types'
 import ChoiceField from '../../components/ChoiceField.vue'
 import LoadState from '../../components/LoadState.vue'
 import LoginCard from '../../components/LoginCard.vue'
@@ -41,7 +44,7 @@ function createSku(name = '', price = '', stock = '20', imagePath = ''): DraftSk
 
 const storeId = ref('')
 const draftId = ref('')
-const store = ref<BoundStore>()
+const store = ref<StorePublisher>()
 const category = ref<ProductPrimaryCategory>('food')
 const storeCategory = ref('')
 const categoryTree = ref<Record<string, StoreProductCategoryGroup>>({})
@@ -58,6 +61,10 @@ const skus = ref<DraftSkuRow[]>([createSku('标准规格', '', '20')])
 const choosingPhoto = ref(false)
 const uploadStatus = ref('')
 const hydrated = ref(false)
+const requestKey = usePublicationKey(() => [
+  storeId.value, category.value, storeCategory.value, title.value, description.value,
+  skus.value, mainImages.value, detailImages.value,
+])
 
 const pricePreview = computed(() => {
   const validPrices = skus.value
@@ -108,14 +115,13 @@ onLoad(options => {
 const { loading, error, refresh } = pageLoad(
   async () => {
     if (!user.value) return
-    if (hydrated.value && store.value) return
-    const { stores } = await api<{ stores: BoundStore[] }>('/h5/catalog/stores/mine')
-    const matched = stores.find(item => item.id === storeId.value)
-    if (!matched) throw new Error('请从自己的门店主页打开发布商品')
+    const matched = await requireStorePublisher('goods', storeId.value)
+    storeId.value = matched.storeId
     store.value = matched
+    if (hydrated.value) return
     try {
       const sf = await api<{ productCategoryTree?: Record<string, StoreProductCategoryGroup> }>(
-        `/h5/catalog/storefront/${encodeURIComponent(matched.id)}?kind=product&page=1`,
+        `/h5/catalog/storefront/${encodeURIComponent(matched.storeId)}?kind=product&page=1`,
       )
       categoryTree.value = sf.productCategoryTree || {}
     } catch {
@@ -124,56 +130,59 @@ const { loading, error, refresh } = pageLoad(
 
     if (draftId.value) {
       const draft = await getStoreDraft(draftId.value)
-      if (draft.kind === 'product') {
-        const p = draft.payload
-        if (typeof p.category === 'string' && primaryCategories.some(c => c.id === p.category)) {
-          category.value = p.category as ProductPrimaryCategory
-        }
-        if (typeof p.storeCategory === 'string') {
-          storeCategory.value = p.storeCategory
-        }
-        if (typeof p.title === 'string') title.value = p.title
-        if (typeof p.description === 'string') description.value = p.description
-        if (Array.isArray(p.skus) && p.skus.length) {
-          const rawSkus = p.skus.slice(0, MAX_SKUS).map(raw =>
-            raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {},
-          )
-          const skuFlags = rawSkus.map(row => Boolean(row.hasImage))
-          const restoredSkuImgs = skuFlags.some(Boolean)
-            ? await restoreDraftSkuImages(draft.id, skuFlags)
-            : []
-          skus.value = rawSkus.map((row, idx) =>
-            createSku(
-              typeof row.name === 'string' ? row.name : '',
-              typeof row.price === 'string' ? row.price : '',
-              typeof row.stock === 'string' ? row.stock : '0',
-              restoredSkuImgs[idx] || '',
-            ),
-          )
-        } else if (typeof p.price === 'string' || typeof p.stock === 'string') {
-          skus.value = [
-            createSku(
-              '标准规格',
-              typeof p.price === 'string' ? p.price : '',
-              typeof p.stock === 'string' ? p.stock : '20',
-            ),
-          ]
-        }
-        const mainCount = draft.mainImageCount ?? draft.imageCount ?? 0
-        const detailCount = draft.detailImageCount ?? 0
-        const [restoredMain, restoredDetail] = await Promise.all([
-          restoreDraftSlotImages(draft.id, 'main', mainCount),
-          restoreDraftSlotImages(draft.id, 'detail', detailCount),
-        ])
-        mainImages.value = restoredMain
-        detailImages.value = restoredDetail
+      if (draft.storeId !== matched.storeId || draft.kind !== 'product') throw new Error('商品草稿与当前门店不匹配')
+      const p = draft.payload
+      if (typeof p.category === 'string' && primaryCategories.some(c => c.id === p.category)) {
+        category.value = p.category as ProductPrimaryCategory
       }
+      if (typeof p.storeCategory === 'string') {
+        storeCategory.value = p.storeCategory
+      }
+      if (typeof p.title === 'string') title.value = p.title
+      if (typeof p.description === 'string') description.value = p.description
+      if (Array.isArray(p.skus) && p.skus.length) {
+        const rawSkus = p.skus.slice(0, MAX_SKUS).map(raw =>
+          raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {},
+        )
+        const skuFlags = rawSkus.map(row => Boolean(row.hasImage))
+        const restoredSkuImgs = skuFlags.some(Boolean)
+          ? await restoreDraftSkuImages(draft.id, skuFlags)
+          : []
+        skus.value = rawSkus.map((row, idx) =>
+          createSku(
+            typeof row.name === 'string' ? row.name : '',
+            typeof row.price === 'string' ? row.price : '',
+            typeof row.stock === 'string' ? row.stock : '0',
+            restoredSkuImgs[idx] || '',
+          ),
+        )
+      } else if (typeof p.price === 'string' || typeof p.stock === 'string') {
+        skus.value = [
+          createSku(
+            '标准规格',
+            typeof p.price === 'string' ? p.price : '',
+            typeof p.stock === 'string' ? p.stock : '20',
+          ),
+        ]
+      }
+      const mainCount = draft.mainImageCount ?? draft.imageCount ?? 0
+      const detailCount = draft.detailImageCount ?? 0
+      const [restoredMain, restoredDetail] = await Promise.all([
+        restoreDraftSlotImages(draft.id, 'main', mainCount),
+        restoreDraftSlotImages(draft.id, 'detail', detailCount),
+      ])
+      mainImages.value = restoredMain
+      detailImages.value = restoredDetail
     }
     hydrated.value = true
   },
   () => {
     store.value = undefined
     hydrated.value = false
+    title.value = description.value = storeCategory.value = ''
+    mainImages.value = []
+    detailImages.value = []
+    skus.value = [createSku('标准规格', '', '20')]
   },
 )
 
@@ -270,7 +279,7 @@ function validateSkus() {
 }
 
 function saveDraft() {
-  if (choosingPhoto.value || !storeId.value) return
+  if (loading.value || error.value || choosingPhoto.value || !storeId.value) return
   if (!hasDraftContent.value) {
     toast('请先填写部分商品信息再存草稿')
     return
@@ -362,7 +371,7 @@ async function uploadSkuImages(itemId: string, skuIds: string[]) {
 }
 
 function publish() {
-  if (choosingPhoto.value || !store.value?.enabled) return
+  if (loading.value || error.value || choosingPhoto.value || !store.value?.enabled) return
   return run(async () => {
     const owner = user.value?.id
     if (mainImages.value.length < 1 || mainImages.value.length > MAX_MAIN_IMAGES) {
@@ -376,11 +385,12 @@ function publish() {
 
     uploadStatus.value = '正在创建商品…'
     try {
-      const { id, skuIds } = await api<{ id: string; skuIds: string[] }>(
+      const { id, skuIds, published } = await api<{ id: string; skuIds: string[]; published?: boolean }>(
         '/h5/catalog/store-products',
         'POST',
         {
           storeId: storeId.value,
+          requestKey: requestKey(),
           category: category.value,
           storeCategory: storeCategory.value.trim() || null,
           title: title.value.trim(),
@@ -390,11 +400,18 @@ function publish() {
         },
         35000,
       )
-      await uploadProductImages(id, 'main', mainImages.value)
-      await uploadProductImages(id, 'detail', detailImages.value)
-      await uploadSkuImages(id, skuIds || [])
-      uploadStatus.value = '正在上架发布…'
-      await api(`/h5/catalog/store-products/${encodeURIComponent(id)}/publish`, 'POST', {})
+      if (owner !== user.value?.id) return
+      // A lost final response may mean the original item is already on sale.
+      if (!published) {
+        if (skuIds?.length !== parsedSkus.length) throw new Error('未能获取商品规格，请重试')
+        await uploadProductImages(id, 'main', mainImages.value)
+        await uploadProductImages(id, 'detail', detailImages.value)
+        await uploadSkuImages(id, skuIds)
+        if (owner !== user.value?.id) return
+        uploadStatus.value = '正在上架发布…'
+        await api(`/h5/catalog/store-products/${encodeURIComponent(id)}/publish`, 'POST', {})
+      }
+      if (owner !== user.value?.id) return
       if (draftId.value) {
         await deleteStoreDraft(draftId.value).catch(() => {})
       }
@@ -411,12 +428,12 @@ function publish() {
   <view class="screen product-publish-page">
     <LoginCard v-if="!user" />
     <template v-else>
-      <LoadState :loading="loading && !store" :error="error" @retry="refresh" />
+      <LoadState :loading="loading && !hydrated" :error="error" @retry="refresh" />
 
-      <template v-if="store">
+      <template v-if="store && hydrated && !error">
         <view class="publish-store-bar">
           <view class="publish-store-badge"><UiIcon name="entry-shop" :size="15" /></view>
-          <text class="publish-store-name">{{ store.name }}</text>
+          <text class="publish-store-name">{{ store.storeName }}</text>
           <text v-if="draftId" class="publish-draft-tag">草稿编辑中</text>
         </view>
 
@@ -468,7 +485,7 @@ function publish() {
         <view class="card product-form-card">
           <view class="form-row">
             <text class="field-label">商品分类 <text class="required-dot">*</text></text>
-            <ChoiceField v-model="category" :options="primaryCategories" placeholder="选择商品大类" />
+            <ChoiceField v-model="category" :options="primaryCategories" :disabled="busy" placeholder="选择商品大类" />
           </view>
 
           <view class="form-row">
@@ -688,7 +705,7 @@ function publish() {
             id="publish-store-product"
             class="primary publish-btn"
             :loading="busy"
-            :disabled="busy || choosingPhoto || !canPublish"
+            :disabled="busy || loading || choosingPhoto || !canPublish"
             @tap="publish"
           >
             立即上架发布

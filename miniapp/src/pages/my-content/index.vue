@@ -172,11 +172,11 @@ function unlike(item: PersonalContentItem) {
             </view>
           </view>
 
-          <view v-if="item.qualificationId && item.visible" class="post-store">
-            <button class="text-button" @tap="go('qualification', { id: item.qualificationId })">{{ item.author || '机构主页' }} ›</button>
-          </view>
-          <view v-else-if="item.storeId" class="post-store">
+          <view v-if="item.storeId" class="post-store">
             <StoreLink :store-id="item.storeId" :name="item.storeName || item.author" />
+          </view>
+          <view v-else-if="item.qualificationId && item.visible" class="post-store">
+            <button class="text-button" @tap="go('qualification', { id: item.qualificationId })">{{ item.author || '门店主页' }} ›</button>
           </view>
         </view>
       </view>

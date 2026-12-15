@@ -1,3 +1,4 @@
+import { payOnce } from './payment'
 import type { Listing } from '../../../src/h5/business'
 import { api, publicImage } from './client'
 
@@ -11,7 +12,8 @@ export interface EducationTaskStep {
 
 export interface EducationTask {
   id: string
-  qualificationId: string
+  storeId?: string | null
+  qualificationId?: string | null
   provider: string
   track: EducationTrack
   stage: EducationStage
@@ -184,7 +186,7 @@ export function listEducationTasks(params: {
   page?: number
   track?: EducationTrack
   stage?: EducationStage
-  qualificationId?: string
+  storeId?: string
   petId?: string
   q?: string
 } = {}) {
@@ -200,14 +202,16 @@ export function getEducationTask(id: string, petId?: string) {
   return api<{ task: EducationTaskDetail }>('/h5/education/tasks/' + encodeURIComponent(id) + qs)
 }
 
-export function enrollEducationTask(taskId: string, body: { petId?: string | null; note?: string }) {
-  return api<{
+export function enrollEducationTask(taskId: string, amount: number, body: { petId?: string | null; note?: string }) {
+  type Enrollment = {
     enrolled: boolean
     paidCents: number
     paymentStatus: 'paid' | 'free'
     certificateNo: string
     enrolledAt: string
-  }>('/h5/education/tasks/' + encodeURIComponent(taskId) + '/enroll', 'POST', body)
+  }
+  if (amount > 0) return payOnce<Enrollment>('course', amount, body, taskId)
+  return api<Enrollment>('/h5/education/tasks/' + encodeURIComponent(taskId) + '/enroll', 'POST', body)
 }
 
 export function toggleEducationCheckin(
@@ -225,7 +229,8 @@ export function toggleEducationCheckin(
 }
 
 export function createEducationTask(body: {
-  qualificationId: string
+  storeId: string
+  requestKey: string
   track: EducationTrack
   stage: EducationStage
   title: string

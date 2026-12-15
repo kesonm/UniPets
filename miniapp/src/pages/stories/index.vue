@@ -102,7 +102,6 @@ const uploadStatus = ref('')
 let loadedDraft = false
 
 const petOptions = computed(() => pets.value.map(p => ({ id: p.id, label: p.name })))
-const draftTargetStoreId = computed(() => storeId.value || initialStoreId.value)
 const hasStoryDraft = computed(() =>
   Boolean(
     title.value.trim() ||
@@ -311,12 +310,10 @@ async function load() {
   }
   if (mode.value === 'write') {
     if (loadedDraft && pets.value.length) return
-    const [p, options, myRes] = await Promise.all([
+    const [p, myRes] = await Promise.all([
       listPets(),
-      publishingStoreOptions(),
       id.value ? api<{ stories: PersonalStory[] }>('/h5/my-stories') : Promise.resolve({ stories: [] }),
     ])
-    stores.value = options
     pets.value = p
     if (myRes.stories.length) mine.value = myRes.stories
 
@@ -340,7 +337,7 @@ async function load() {
             scenes.value = rawScenes.map(text => createScene(text))
           }
           cover.value = typeof d.coverAssetId === 'string' ? d.coverAssetId : ''
-          storeId.value = typeof d.storeId === 'string' ? d.storeId : initialStoreId.value
+          storeId.value = storeDraft.storeId
         }
         loadedDraft = true
       } else if (id.value) {
@@ -373,7 +370,7 @@ async function load() {
         loadedDraft = true
       }
     }
-    if (!options.some(option => option.id === storeId.value)) storeId.value = ''
+    stores.value = await publishingStoreOptions(mediaType.value === 'video' ? 'video' : 'story', storeId.value)
   }
 }
 
@@ -519,7 +516,7 @@ async function syncStorySceneImages(storyId: string, rows: EditableScene[]) {
 
 function saveStoryDraft() {
   if (choosingPhoto.value) return
-  if (!draftTargetStoreId.value) return save(false)
+  if (!storeId.value) return save(false)
   if (!hasStoryDraft.value) {
     toast('请先填写标题或内容再存草稿')
     return
@@ -531,7 +528,7 @@ function saveStoryDraft() {
         : scenes.value.map(s => s.text.trim()).find(Boolean) || ''
     const savedDraft = await saveStoreDraft({
       draftId: draftId.value || undefined,
-      storeId: draftTargetStoreId.value,
+      storeId: storeId.value,
       kind: 'story',
       title: title.value || '未命名创作',
       excerpt: firstScene,
@@ -542,7 +539,7 @@ function saveStoryDraft() {
         mediaType: mediaType.value,
         scenes: mediaType.value === 'video' ? [videoCaption.value.trim() || ''] : scenes.value.map(s => s.text),
         coverAssetId: cover.value,
-        storeId: storeId.value || draftTargetStoreId.value,
+        storeId: storeId.value,
       },
     })
     draftId.value = savedDraft.id
@@ -901,7 +898,7 @@ onShareTimeline(share.timeline)
           v-if="user"
           id="save-story-draft"
           class="compose-top-draft-btn"
-          :disabled="busy || choosingPhoto || (draftTargetStoreId ? !hasStoryDraft : (!title.trim() || !petId))"
+          :disabled="busy || choosingPhoto || (storeId ? !hasStoryDraft : (!title.trim() || !petId))"
           @tap="saveStoryDraft"
         >
           存草稿
@@ -1104,7 +1101,7 @@ onShareTimeline(share.timeline)
 
           <view v-if="stores.length > 1" class="compose-row">
             <view class="compose-row-icon"><UiIcon name="entry-shop" :size="17" /></view>
-            <text class="compose-row-label">发布门店</text>
+            <text class="compose-row-label">发布身份</text>
             <view class="compose-row-right">
               <ChoiceField v-model="storeId" :options="stores" appearance="text" :disabled="busy" />
             </view>

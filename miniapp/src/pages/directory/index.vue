@@ -10,13 +10,14 @@ import { transportRouteFor } from '../../../../src/h5/transport-routes'
 import type { H5Event, H5EventRegistration, H5TrainingCourse } from '../../../../src/h5/types'
 import type { Pet } from '../../../../src/lib/types'
 import { api, user, go, productCover, servicePostImage, toast } from '../../lib/client'
+import { pagePath } from '../../lib/routes'
 import { listPets } from '../../lib/pets'
 import { money } from '../../lib/cart'
 import { recordInstitutionVisit } from '../../lib/home'
 import { searchListings } from '../../lib/directory'
 import { pageLoad, submitAction } from '../../lib/page'
 import { isPublicationChannel } from '../../lib/publication-channels'
-import { useApprovedPublishers } from '../../lib/qualifications'
+import { useStorePublisher } from '../../lib/stores'
 import { selectedLocation } from '../../lib/location'
 import { useMenuLayout } from '../../lib/tab-page'
 import BrowseLocation from '../../components/BrowseLocation.vue'
@@ -66,7 +67,7 @@ const category = ref('')
 const forwarding = ref(false)
 const browse = computed(() => !id.value && !['events','training'].includes(section.value))
 const publicationChannel = computed(() => !forwarding.value && browse.value && isPublicationChannel(section.value) ? section.value : undefined)
-const publishers = useApprovedPublishers(() => !!publicationChannel.value)
+const publisher = useStorePublisher(undefined, () => !!publicationChannel.value)
 const medicalList = computed(() => browse.value && section.value === 'medical')
 const medicalProject = computed(() => item.value?.module === 'medical' && item.value.kind !== 'product' ? item.value : null)
 const memorialService = computed(() => item.value?.module === 'immortality' && item.value.kind !== 'product' ? item.value : null)
@@ -115,7 +116,7 @@ onLoad((o) => {
   if ((section.value === 'immortality' || section.value === 'travel' || section.value === 'charity' || section.value === 'education') && !id.value) {
     forwarding.value = true
     uni.redirectTo({
-      url: '/pages/' + section.value + '/index',
+      url: pagePath(section.value),
       fail() {
         forwarding.value = false
         void refresh()
@@ -380,7 +381,7 @@ onShareTimeline(share.timeline)
         <text v-for="r in registrations" :key="r.petId" class="line">{{ r.petName }} 已报名</text>
       </view>
     </template>
-    <ChannelPublisher v-if="publicationChannel" :id="publicationChannel + '-publisher'" :channel="publicationChannel" :publishers="publishers" />
+    <ChannelPublisher v-if="publicationChannel" :id="publicationChannel + '-publisher'" :channel="publicationChannel" :publisher="publisher" />
     <FloatingDeskPet :docked="(medicalList || memorialScreen) && !deskPetExpanded" @expand="deskPetExpanded = true" />
   </view>
 </template>

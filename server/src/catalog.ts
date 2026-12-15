@@ -1,3 +1,6 @@
+import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
+import { lockPublicationStore } from './store-permissions.js'
+import { HttpError } from './errors.js'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { h5Areas } from '../../shared/h5-areas.mjs'
@@ -57,8 +60,29 @@ export function catalogValues(item: CatalogInput & {storeId?: string|null}) {
     item.priceCents,item.stock,item.externalUrl,item.published,item.storeId ?? null]
 }
 
+export const catalogRequestKey = z.string().regex(/^[a-zA-Z0-9-]{16,64}$/).optional()
+
+// Serialize retries for the same store, including a retry after the first image upload failed.
+export async function previousSubmission(
+  conn: PoolConnection,
+  owner: string,
+  input: { storeId: string; requestKey?: string },
+  module: 'services' | 'shop',
+) {
+  if (!input.requestKey) return
+  const storeId = await lockPublicationStore(conn, owner, { storeId: input.storeId })
+  const [[prior]] = await conn.execute<RowDataPacket[]>(
+    'SELECT id,module,institution_content,published FROM h5_catalog_items WHERE store_id=? AND institution_request_key=? FOR SHARE',
+    [storeId, input.requestKey],
+  )
+  if (!prior) return
+  if (prior.module !== module || prior.institution_content !== null)
+    throw new HttpError(409, '此次提交已用于另一种内容，请重新发布')
+  return { id: String(prior.id), published: Boolean(prior.published) }
+}
+
 export async function createCatalogItem(
-  item: CatalogInput & {storeId?: string|null; storeCategory?: string|null; publisherId?: string},
+  item: CatalogInput & {storeId?: string|null; storeCategory?: string|null; publisherId?: string; requestKey?: string},
   connection: Pick<typeof db,'execute'> = db,
 ) {
   const required = item.kind === 'product' ? 'petStore' : item.module === 'services' ? 'serviceAgency' : null
@@ -67,9 +91,9 @@ export async function createCatalogItem(
   const id = randomUUID()
   await connection.execute(`INSERT INTO h5_catalog_items
     (id,module,category,kind,title,provider,description,area,venue,starts_at,closes_at,price_cents,
-      stock,external_url,published,store_id,publisher_user_id,store_category) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    [id,...catalogValues(item),item.publisherId ?? null,item.storeCategory ?? null])
-  if (grant) await connection.execute('UPDATE h5_catalog_items SET institution_application_id=? WHERE id=?', [grant,id])
+      stock,external_url,published,store_id,publisher_user_id,store_category,institution_request_key) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [id,...catalogValues(item),item.publisherId ?? null,item.storeCategory ?? null,item.requestKey ?? null])
+  if (grant) await connection.execute('UPDATE h5_catalog_items SET institution_application_id=?,original_qualification_id=? WHERE id=?', [grant,grant,id])
   return id
 }
 

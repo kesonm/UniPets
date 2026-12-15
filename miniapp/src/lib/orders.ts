@@ -12,6 +12,6 @@ export type OrderFilter = typeof orderFilters[number]['id']
 
 export function matchesOrderFilter(order: H5Order, filter: OrderFilter) {
   if (filter === 'all') return true
-  if (filter === 'support') return Boolean(order.supportMessage)
+  if (filter === 'support') return Boolean(order.supportMessage || order.refundState)
   return order.status === filter
 }

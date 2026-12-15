@@ -1,3 +1,4 @@
+import { migrateStorePermissions } from './migrations/store-permissions.js'
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,6 +21,7 @@ export async function migrate() {
       if (name === '059_merge_store_qualifications.sql') await mergeStoreQualifications(connection)
       const sql = await readFile(path.join(serverRoot, 'migrations', name), 'utf8')
       for (const statement of sql.split(';').map(s => s.trim()).filter(Boolean)) await connection.query(statement)
+      if (name === '095_store_permissions.sql') await migrateStorePermissions(connection)
       await connection.execute('INSERT INTO schema_migrations (name) VALUES (?)', [name])
       console.log(`Applied ${name}`)
     }

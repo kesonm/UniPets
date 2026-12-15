@@ -1,3 +1,4 @@
+import { logStoreEvent } from './store-permissions.js'
 import { randomUUID } from 'node:crypto'
 import { Router, type RequestHandler } from 'express'
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
@@ -52,11 +53,12 @@ export const submitQualification: RequestHandler = async (req, res) => {
       const org = await resolveSubject(conn,owner,site,site.name)
       if (input.institutionId && input.institutionId!==org) throw new HttpError(403,'申请主体与门店不一致')
       const [[active]] = await conn.execute<RowDataPacket[]>(
-        "SELECT id FROM h5_institution_applications WHERE store_id=? AND type=? AND status IN ('pending','approved') LIMIT 1 FOR UPDATE",[site.id,type])
+        "SELECT id FROM h5_store_qualifications WHERE store_id=? AND type=? AND status IN ('pending','approved') LIMIT 1 FOR UPDATE",[site.id,type])
       if (active) throw new HttpError(409,'这项资质已申请，请查看当前进度')
-      await conn.execute(`INSERT INTO h5_institution_applications
+      await conn.execute(`INSERT INTO h5_store_qualifications
         (id,institution_id,applicant_user_id,type,registered_name,phone,reference_no,notes,store_id,site_address,site_latitude,site_longitude,site_city_code)
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,[id,org,owner,type,input.name,input.phone,input.reference,input.notes,site.id,site.address,site.latitude,site.longitude,site.city_code])
+      await logStoreEvent(conn,{storeId:site.id,operatorId:owner,type,action:'申请资质'})
       for (const [i,proof] of proofs.entries()) await conn.execute('INSERT INTO h5_institution_proofs(application_id,position,image) VALUES(?,?,?)',[id,i+1,proof])
     })
   } catch (error) {
@@ -71,8 +73,8 @@ accountQualifications.use(qualificationProfiles)
 
 accountQualifications.put('/:id/details', requireAuth, async (req,res) => {
   const {publicDetails} = z.object({publicDetails:z.string().trim().max(800)}).strict().parse(req.body)
-  const [result] = await db.execute<ResultSetHeader>(`UPDATE h5_institution_applications a
-    JOIN h5_institutions org ON org.id=a.institution_id LEFT JOIN h5_stores site ON site.id=a.store_id
+  const [result] = await db.execute<ResultSetHeader>(`UPDATE h5_store_qualifications a
+    JOIN h5_store_subject_links org ON org.id=a.institution_id LEFT JOIN h5_stores site ON site.id=a.store_id
     SET a.public_details=? WHERE a.id=? AND org.owner_user_id=? AND ${approvedApplication}`, [publicDetails,uuid.parse(req.params.id),req.user.id])
   if (!result.affectedRows) throw new HttpError(403, '该资质不可编辑')
   res.json({ok:true})

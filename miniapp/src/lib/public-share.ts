@@ -1,5 +1,6 @@
 import { onHide, onShow } from '@dcloudio/uni-app'
 import { watch, type ComputedRef } from 'vue'
+import { pagePath } from './routes'
 
 type PublicParams = Partial<
   Record<
@@ -49,7 +50,7 @@ export function publicShare(page: string, content: () => PublicCard, options: Sh
   }
   function friend() {
     const { title, query, imageUrl } = card(visible())
-    return { title, imageUrl, path: '/pages/' + (visible() ? page : 'home') + '/index' + (query ? '?' + query : '') }
+    return { title, imageUrl, path: pagePath(visible() ? page : 'home') + (query ? '?' + query : '') }
   }
   return { timeline: () => card(timelineVisible()), friend }
 }

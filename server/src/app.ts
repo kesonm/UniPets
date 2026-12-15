@@ -8,6 +8,7 @@ import { h5Router } from './h5.js'
 import { companionRouter } from './companion.js'
 import { config } from './config.js'
 import { db } from './db.js'
+import { notifyWechatPay, paymentsRouter } from './payments.js'
 import { HttpError } from './errors.js'
 const publicImageRoute =
   /^\/api\/h5\/(catalog\/institutions\/(items\/[0-9a-fA-F-]{36}\/images\/[1-3]|subjects\/(store|org)\/[0-9a-fA-F-]{36}\/avatar|qualifications\/[0-9a-fA-F-]{36}\/logo)|(jobs|catalog\/service-posts|activities)\/[0-9a-fA-F-]{36}\/images\/[1-3]|catalog\/[0-9a-fA-F-]{36}\/(cover|images\/(main\/[1-5]|detail\/([1-9]|10))|skus\/[0-9a-fA-F-]{36}\/image)|catalog\/stores\/[0-9a-fA-F-]{36}\/logo|education\/tasks\/[0-9a-fA-F-]{36}\/cover|posts\/[0-9a-fA-F-]{36}\/image|demo-pets\/[0-9a-fA-F-]{36}\/(cover|(motions|room)\/[0-9a-fA-F-]{36}\/image)|stories\/[0-9a-fA-F-]{36}\/(cover|author-avatar|scenes\/[1-8]\/image))$/
@@ -36,6 +37,7 @@ export function createApp(privateRoutes = apiRouter) {
       res.setHeader('Access-Control-Allow-Methods','GET,POST,PATCH,PUT,DELETE,OPTIONS')
     }
     if (req.method === 'OPTIONS') return res.sendStatus(204)
+    if (req.method==='POST' && req.path==='/api/wechat-pay/notify') return next()
     if (!['GET','HEAD'].includes(req.method)) {
       const storyVideoUpload =
         req.method === 'POST' && /^\/api\/h5\/stories\/[0-9a-fA-F-]{36}\/video$/.test(req.path)
@@ -58,10 +60,13 @@ export function createApp(privateRoutes = apiRouter) {
     legacyHeaders: false,
     message: { error: '请求过于频繁，请稍后再试' },
   }))
+  // Verify the exact signed bytes, before JSON parsing. No session is accepted as proof of payment.
+  app.post('/api/wechat-pay/notify',express.raw({ type:'application/json',limit:'64kb',inflate:false }),notifyWechatPay)
   app.use(express.json({ limit: '12mb' }))
   app.get('/api/health', async (_req,res) => { await db.query('SELECT 1'); res.json({ ok: true, database: 'mysql' }) })
   app.use('/api/auth',authRouter)
   app.use('/api/admin',adminRouter)
+  app.use('/api/h5/payments', paymentsRouter)
   app.use('/api/h5',h5Router)
   app.use('/api/companion',requireAuth,companionRouter)
   app.use('/api',requireAuth,privateRoutes)

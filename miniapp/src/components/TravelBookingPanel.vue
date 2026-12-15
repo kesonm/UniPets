@@ -5,6 +5,7 @@ import type { Pet } from '../../../src/lib/types'
 import { api, user, toast } from '../lib/client'
 import { listPets } from '../lib/pets'
 import { submitAction } from '../lib/page'
+import { bookingLabel, type BookingStatus as Status } from '../lib/travel'
 import PetPicker from './PetPicker.vue'
 import LoginCard from './LoginCard.vue'
 const props = defineProps<{ item: Listing }>()
@@ -16,7 +17,6 @@ const pets = ref<Pet[]>([]),
   checkout = ref(''),
   phone = ref(''),
   details = ref('')
-type Status = 'requested' | 'accepted' | 'started' | 'completed' | 'cancelled'
 interface Booking {
   id: string
   petName: string
@@ -29,13 +29,6 @@ interface Booking {
 }
 const bookings = ref<Booking[]>([]),
   manages = ref(false)
-const labels = computed(() => ({
-  requested: '待受理',
-  accepted: '已受理',
-  started: hotel.value ? '已入住' : '运输中',
-  completed: hotel.value ? '已退房' : '已签收',
-  cancelled: '已取消',
-}))
 const { run, busy, error } = submitAction()
 let seq = 0
 async function load() {
@@ -115,7 +108,7 @@ function advance(id: string, status: Status) {
     </button>
     <text v-if="error" class="error">{{ error }}</text>
     <view v-for="b in bookings" :key="b.id" class="card">
-      <text class="heading">{{ b.petName }} · {{ labels[b.status] }}</text>
+      <text class="heading">{{ b.petName }} · {{ bookingLabel(b.status, hotel) }}</text>
       <text class="line">{{ b.travelDay }} {{ b.checkoutDay ? '至 ' + b.checkoutDay : '' }}</text>
       <text class="sub">{{ b.phone }} · {{ b.details }}</text>
       <view class="actions">

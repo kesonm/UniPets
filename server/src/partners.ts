@@ -122,8 +122,13 @@ partnerReviewRouter.post('/applications/:id',async (req,res) => {
 const today = 'DATE(UTC_TIMESTAMP() + INTERVAL 8 HOUR)'
 partnerRouter.get('/rewards',async (req,res) => {
   const owner = req.user.id
+  if (req.query.statusOnly === '1') {
+    const [status] = await rows(`SELECT EXISTS(SELECT 1 FROM h5_daily_checkins WHERE user_id=? AND day=${today}) AS checkedIn`,[owner])
+    return res.json({checkedIn:Boolean(status.checkedIn)})
+  }
   const [[summary],items,monthDays] = await Promise.all([
-    rows(`SELECT COALESCE((SELECT SUM(quantity) FROM h5_wallet_entries WHERE user_id=? AND currency='points'),0) AS balance,
+    rows(`SELECT DATE_FORMAT(${today},'%Y-%m-%d') AS day,
+      COALESCE((SELECT SUM(quantity) FROM h5_wallet_entries WHERE user_id=? AND currency='points'),0) AS balance,
       EXISTS(SELECT 1 FROM h5_daily_checkins WHERE user_id=? AND day=${today}) AS checkedIn`,[owner,owner]),
     rows(`SELECT i.id,i.title,${catalogProvider} AS provider,i.reward_points AS points,sku.id AS skuId,sku.name AS skuName,
       COALESCE(sku.price_cents,i.price_cents) AS unitCents
@@ -134,6 +139,7 @@ partnerRouter.get('/rewards',async (req,res) => {
       WHERE user_id=? AND DATE_FORMAT(day,'%Y-%m')=DATE_FORMAT(${today},'%Y-%m') ORDER BY day`,[owner]),
   ])
   res.json({
+    day:summary.day,
     balance:Number(summary.balance),
     checkedIn:Boolean(summary.checkedIn),
     checkedDays:monthDays.map(r => r.day),
@@ -141,18 +147,22 @@ partnerRouter.get('/rewards',async (req,res) => {
   })
 })
 partnerRouter.post('/checkin',async (req,res) => {
-  await transaction(async conn => {
+  const result = await transaction(async conn => {
     const owner = req.user.id
     await conn.execute('SELECT id FROM users WHERE id=? FOR UPDATE',[owner])
     // Bind the day once so a request crossing midnight remains idempotent.
     const [[clock]] = await conn.execute<RowDataPacket[]>(`SELECT DATE_FORMAT(${today},'%Y-%m-%d') AS day`)
     const [[already]] = await conn.execute<RowDataPacket[]>('SELECT day FROM h5_daily_checkins WHERE user_id=? AND day=?',[owner,clock.day])
-    if (already) return
-    await conn.execute('INSERT INTO h5_daily_checkins(user_id,day) VALUES (?,?)',[owner,clock.day])
-    await conn.execute("INSERT INTO h5_wallet_entries(id,user_id,currency,quantity,label) VALUES (?,?,'points',?,'每日签到')",
-      [randomUUID(),owner,dailyPoints])
+    if (!already) {
+      await conn.execute('INSERT INTO h5_daily_checkins(user_id,day) VALUES (?,?)',[owner,clock.day])
+      await conn.execute("INSERT INTO h5_wallet_entries(id,user_id,currency,quantity,label) VALUES (?,?,'points',?,'每日签到')",
+        [randomUUID(),owner,dailyPoints])
+    }
+    const [[wallet]] = await conn.execute<RowDataPacket[]>(
+      "SELECT COALESCE(SUM(quantity),0) AS balance FROM h5_wallet_entries WHERE user_id=? AND currency='points'", [owner])
+    return {day: clock.day, awardedPoints: already ? 0 : dailyPoints, balance: Number(wallet.balance)}
   })
-  res.json({ok:true})
+  res.json({ok:true,...result})
 })
 
 partnerReviewRouter.get('/goods',async (req,res) => {

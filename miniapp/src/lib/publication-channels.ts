@@ -1,6 +1,6 @@
 import type { ContentType } from '../../../shared/institutions.mjs'
 
-export type ChannelPostType = ContentType | 'eduTask'
+export type ChannelPostType = ContentType | 'petTask' | 'ownerTask'
 
 export const publicationChannels = {
   charity: {
@@ -48,7 +48,8 @@ export const publicationChannels = {
       { id: 'ownerClass', description: '开设面向宠主的养宠课程' },
       { id: 'careerClass', description: '发布面向从业者的技能培训' },
       { id: 'classNotice', description: '公布培训班期和报名信息' },
-      { id: 'eduTask', description: '设置分步打卡、结业徽章和证书' },
+      { id: 'petTask', description: '设置宠物训练步骤、结业徽章和证书' },
+      { id: 'ownerTask', description: '设置分步打卡、结业徽章和证书' },
     ],
   },
 } as const satisfies Record<string, { button: string; types: readonly { id: ChannelPostType; description: string }[] }>

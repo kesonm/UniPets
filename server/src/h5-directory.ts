@@ -10,6 +10,7 @@ import { db, rows, transaction } from './db.js'
 import { districtAreaIds, districtById, knownDistrictInput } from './districts.js'
 import { HttpError } from './errors.js'
 import { publicPromotions } from './home-promotions.js'
+import { engagementSelect, participationHistory } from './participation-history.js'
 
 import { travelBookingRouter } from './travel-bookings.js'
 export const h5DirectoryRouter = Router()
@@ -47,7 +48,7 @@ const listingDistrict = 'COALESCE(IF(i.institution_application_id IS NULL,NULL,i
 const fields = `i.id,store.id AS storeId,i.module,i.category,i.kind,i.title,${catalogProvider} AS provider,i.description,
   (${catalogInstitutionId}) AS institutionId,(${catalogQualificationId}) AS qualificationId,i.institution_content AS institutionContent,
   CASE WHEN i.institution_content='adoption' THEN COALESCE((SELECT ac.status FROM h5_adoption_cases ac WHERE ac.item_id=i.id),'open') END AS adoptionStatus,
-  (SELECT a.phone FROM h5_institution_applications a WHERE a.id=i.institution_application_id) AS institutionPhone,
+  IF(i.institution_application_id IS NULL,NULL,store.phone) AS institutionPhone,
   IF(i.institution_application_id IS NULL,0,(SELECT COUNT(*) FROM h5_institution_content_images photo WHERE photo.item_id=i.id)) AS institutionImageCount,
   IF(i.module='services' AND i.kind<>'product',EXISTS(SELECT 1 FROM h5_service_post_images photo WHERE photo.item_id=i.id),FALSE) AS hasServiceCover,
   ${catalogArea} AS area,${catalogVenue} AS venue,i.starts_at AS startsAt,i.closes_at AS closesAt,
@@ -385,10 +386,11 @@ h5DirectoryRouter.delete('/catalog/:id/reviews/:reviewId', requireAuth, async (r
   res.json({ summary: await productReviewSummary(itemId) })
 })
 
-export const engagementSelect = `SELECT r.id, r.item_id AS itemId, r.pet_id AS petId,
-  i.module,i.category,i.kind,i.title,${catalogProvider} AS provider,${catalogVenue} AS venue,i.starts_at AS startsAt,
-  p.name AS petName, r.status, r.note, r.checked_in_at AS checkedInAt, r.created_at AS createdAt
-  FROM h5_engagements r JOIN h5_catalog_items i ON i.id=r.item_id ${catalogStore} LEFT JOIN pets p ON p.id=r.pet_id`
+export { engagementSelect }
+
+h5DirectoryRouter.get('/participation-history', requireAuth, async (req, res) => {
+  res.json(await participationHistory(req.user.id, req.query))
+})
 
 h5DirectoryRouter.get('/engagements', requireAuth, async (req, res) => {
   const engagements = await rows(`${engagementSelect} WHERE r.user_id=? ORDER BY r.created_at DESC,r.id LIMIT 150`, [req.user.id])

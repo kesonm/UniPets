@@ -1,18 +1,17 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { qualifiedStoreSections, storeSections, type StoreSection } from '../../../shared/storefront.mjs'
+import { ref, watch } from 'vue'
+import { storeSections, type StoreSection } from '../../../shared/storefront.mjs'
 import type { StoreOverview } from '../../../src/h5/types'
 import { api, toast } from '../lib/client'
 import { submitAction } from '../lib/page'
 import UiIcon from './UiIcon.vue'
-const props = defineProps<{ overview: StoreOverview }>()
+const props = defineProps<{ overview: StoreOverview; allowed: StoreSection[] }>()
 const emit = defineEmits<{ saved: []; choose: []; unpin: [] }>()
-const allowed = computed(() => qualifiedStoreSections(props.overview.store.qualifications || []))
 const selected = ref<StoreSection[]>([])
 watch(
-  () => [props.overview.store.id, props.overview.configuredSections.join(), allowed.value.join()],
+  () => [props.overview.store.id, props.overview.configuredSections.join(), props.allowed.join()],
   () => {
-    selected.value = props.overview.configuredSections.filter((key) => allowed.value.includes(key))
+    selected.value = props.overview.configuredSections.filter((key) => props.allowed.includes(key))
   },
   { immediate: true },
 )
@@ -48,7 +47,7 @@ function save() {
         >{{ storeSections[key].label }}
       </button></view
     >
-    <text v-if="!allowed.length" class="hint">取得业务资质后即可设置对应入口。</text>
+    <text v-if="!allowed.length" class="hint">开通业务后即可设置对应入口。</text>
     <text v-if="error" class="error">{{ error }}</text>
     <button
       v-if="allowed.length || overview.configuredSections.length"

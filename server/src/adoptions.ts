@@ -5,7 +5,7 @@ import { servicePhone } from '../../shared/h5-discovery.mjs'
 import type { AdoptionStatus } from '../../shared/institutions.mjs'
 import { db, transaction } from './db.js'
 import { optionalAuth, requireAuth } from './auth.js'
-import { approvedApplication } from './institution-access.js'
+import { approvedApplication, hasRule } from './institution-access.js'
 import { HttpError } from './errors.js'
 
 export const adoptionInfoInput = z.object({
@@ -37,10 +37,10 @@ async function readCase(conn: Pick<PoolConnection, 'execute'>, id: string, lock 
     COALESCE(c.status,'open') AS status,c.selected_user_id AS selectedUserId,COALESCE(c.revision,0) AS revision,
     COALESCE(c.pet_name,'') AS petName,c.pet_type AS petType,COALESCE(c.city,'') AS city,
     COALESCE(c.requirements,'') AS requirements
-    FROM h5_catalog_items i JOIN h5_institution_applications a ON a.id=i.institution_application_id
-    JOIN h5_institutions org ON org.id=a.institution_id LEFT JOIN h5_stores site ON site.id=a.store_id
+    FROM h5_catalog_items i JOIN h5_store_qualifications a ON a.id=i.institution_application_id
+    JOIN h5_store_subject_links org ON org.id=a.institution_id LEFT JOIN h5_stores site ON site.id=a.store_id
     LEFT JOIN h5_adoption_cases c ON c.item_id=i.id
-    WHERE i.id=? AND i.published=TRUE AND i.institution_content='adoption' AND a.type='rescue'
+    WHERE i.id=? AND i.published=TRUE AND i.institution_content='adoption' AND a.store_id=i.store_id AND ${hasRule("'adoption'")}
     AND ${approvedApplication} ${lock ? 'FOR UPDATE OF i,a' : ''}`, [id])
   if (!item) throw new HttpError(404, '领养帖不存在或已下架')
   return item

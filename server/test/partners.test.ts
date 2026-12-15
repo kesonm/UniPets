@@ -5,6 +5,7 @@ import test from 'node:test'
 import { createApp } from '../src/app.js'
 import { config } from '../src/config.js'
 import { db, rows } from '../src/db.js'
+import { paidCartFixture } from './cart-fixture.js'
 
 test('check-in, redemption, cancellation and partner approvals settle once per account',async () => {
   const server = createApp().listen(0,'127.0.0.1')
@@ -39,7 +40,12 @@ test('check-in, redemption, cancellation and partner approvals settle once per a
     const hub='/h5/catalog/partners'
     await self('/admin/partners/goods/'+product,'PUT',{points:10},403)
     await review('/goods/'+product,'PUT',{points:10})
-    await Promise.all([0,1].map(()=>self(hub+'/checkin','POST',{})))
+    const status=async ()=>(await self(hub+'/rewards?statusOnly=1')).json
+    assert.deepEqual(await status(), {checkedIn:false})
+    const signins = await Promise.all([0,1].map(()=>self(hub+'/checkin','POST',{})))
+    assert.deepEqual(signins.map(r => r.json.awardedPoints).sort((a,b) => a-b),[0,10])
+    assert.ok(signins.every(r => r.json.balance === 10 && r.json.day === signins[0].json.day))
+    assert.deepEqual(await status(), {checkedIn:true})
     const summary=async ()=>(await self(hub+'/rewards')).json
     assert.equal((await summary()).balance,10)
     assert.ok((await summary()).items.some((item:{id:string})=>item.id===product))
@@ -80,8 +86,12 @@ test('check-in, redemption, cancellation and partner approvals settle once per a
       }
     }
     assert.ok((await self('/h5/creator-account')).json.creator)
-    const sale=await self('/h5/orders','POST',{items,requestKey:randomUUID(),expectedPercent:88})
-    assert.equal(sale.json.order.totalCents,881)
+    const discounted={items,requestKey:randomUUID(),expectedPercent:88}
+    await self('/h5/orders','POST',discounted,402)
+    const [unpurchased]=await rows('SELECT stock FROM h5_catalog_items WHERE id=?',[product])
+    assert.equal(unpurchased.stock,4)
+    const sale=await paidCartFixture(member.json.user.id,discounted,881)
+    assert.equal(sale.totalCents,881)
   } finally {
     if(priorGift) await db.execute("UPDATE h5_partner_gifts SET contents=? WHERE tier='star'",[priorGift.contents])
     else await db.execute("DELETE FROM h5_partner_gifts WHERE tier='star'")

@@ -2,6 +2,8 @@
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { type ServiceCategory } from '../../../../shared/h5-discovery.mjs'
+import { requireStorePublisher } from '../../lib/stores'
+import { usePublicationKey } from '../../lib/publication-key'
 import type { BoundStore } from '../../../../src/h5/types'
 import { api, toast, user } from '../../lib/client'
 import { deleteStoreDraft, getStoreDraft, restoreDraftImages, saveStoreDraft } from '../../lib/drafts'
@@ -24,6 +26,9 @@ const title = ref('')
 const description = ref('')
 const price = ref('')
 const photos = ref<string[]>([])
+const requestKey = usePublicationKey(() => [
+  storeId.value, category.value, title.value, description.value, price.value, photos.value,
+])
 const choosingPhoto = ref(false)
 const hasServiceDraft = computed(() => Boolean(title.value.trim() || description.value.trim() || price.value.trim() || photos.value.length))
 const {run,busy,error:actionError} = submitAction()
@@ -33,7 +38,9 @@ const {loading,error,refresh} = pageLoad(async () => {
   const current = ++revision
   const owner = user.value?.id
   if (!owner || !storeId.value) return
-  if (storeId.value && draftHydrated.value && selected.value) return
+  await requireStorePublisher('nearby', storeId.value)
+  if (current !== revision || owner !== user.value?.id) return
+  if (draftHydrated.value && selected.value) return
   const {stores:owned} = await api<{stores:BoundStore[]}>(endpoint+'/mine')
   if (current !== revision || owner !== user.value?.id) return
   stores.value = owned
@@ -44,15 +51,14 @@ const {loading,error,refresh} = pageLoad(async () => {
     if (draftId.value && !draftHydrated.value) {
       const draft = await getStoreDraft(draftId.value)
       if (current !== revision) return
-      if (draft.kind === 'service') {
-        const p = draft.payload
-        if (typeof p.category === 'string' && categories.value.some(item => item.id === p.category)) category.value = p.category
-        if (typeof p.title === 'string') title.value = p.title
-        if (typeof p.description === 'string') description.value = p.description
-        if (typeof p.price === 'string') price.value = p.price
-        if (draft.imageCount > 0) {
-          photos.value = await restoreDraftImages(draft.id, draft.imageCount)
-        }
+      if (draft.storeId !== storeId.value || draft.kind !== 'service') throw new Error('服务草稿与当前门店不匹配')
+      const p = draft.payload
+      if (typeof p.category === 'string' && categories.value.some(item => item.id === p.category)) category.value = p.category
+      if (typeof p.title === 'string') title.value = p.title
+      if (typeof p.description === 'string') description.value = p.description
+      if (typeof p.price === 'string') price.value = p.price
+      if (draft.imageCount > 0) {
+        photos.value = await restoreDraftImages(draft.id, draft.imageCount)
       }
     }
     if (!draftId.value && !category.value) category.value = initialCategory
@@ -83,7 +89,7 @@ onLoad(options => {
 })
 
 function saveServiceDraft() {
-  if (choosingPhoto.value || !storeId.value) return
+  if (loading.value || error.value || choosingPhoto.value || !storeId.value) return
   if (!hasServiceDraft.value) {
     toast('请先填写部分服务信息再存草稿')
     return
@@ -112,7 +118,7 @@ function saveServiceDraft() {
 }
 
 function publish() {
-  if (choosingPhoto.value) return
+  if (loading.value || error.value || choosingPhoto.value) return
   return run(async () => {
     const owner = user.value?.id
     const amount = price.value.trim()
@@ -122,10 +128,12 @@ function publish() {
     const images = await Promise.all(photos.value.map(path => readPhoto(path, postPhotoLimitMb)))
     if (!owner || user.value?.id !== owner) return
     const {id} = await api<{id:string}>('/h5/catalog/service-posts','POST',{
+      requestKey: requestKey(),
       storeId:storeId.value,category:category.value,title:title.value,description:description.value,
       priceCents:amount ? Math.round(Number(amount)*100) : null,
       images,
     },35000)
+    if (owner !== user.value?.id) return
     if (draftId.value) await deleteStoreDraft(draftId.value).catch(() => {})
     toast('服务帖已发布')
     const showDetail = () => uni.redirectTo({ url: '/pages/services/index?id=' + encodeURIComponent(id) })
@@ -149,13 +157,13 @@ function publish() {
         <view class="card">
           <text class="heading">{{ selected.name }}</text>
           <text class="label">分类</text>
-          <ChoiceField v-model="category" :options="categories" placeholder="选择服务分类" />
+          <ChoiceField v-model="category" :options="categories" :disabled="busy" placeholder="选择服务分类" />
           <text class="label">服务名称</text>
-          <input id="service-publish-title" v-model="title" :always-embed="true" maxlength="120" placeholder="例如宠物洗护" />
+          <input id="service-publish-title" v-model="title" :disabled="busy" :always-embed="true" maxlength="120" placeholder="例如宠物洗护" />
           <text class="label">服务详情</text>
-          <textarea id="service-publish-description" v-model="description" maxlength="5000" placeholder="填写服务内容" />
+          <textarea id="service-publish-description" v-model="description" :disabled="busy" maxlength="5000" placeholder="填写服务内容" />
           <text class="label">价格（元，选填）</text>
-          <input v-model="price" :always-embed="true" type="digit" maxlength="9" placeholder="填写价格" />
+          <input v-model="price" :disabled="busy" :always-embed="true" type="digit" maxlength="9" placeholder="填写价格" />
           <PostPhotoPicker v-model="photos" v-model:choosing="choosingPhoto" label="服务配图" :disabled="busy || loading" />
           <text v-if="actionError" class="error">{{ actionError }}</text>
           <view class="actions service-submit-row">
@@ -164,7 +172,7 @@ function publish() {
           </view>
         </view>
       </template>
-      <view v-else-if="!loading && !error" class="card empty-card">请先取得服务机构资质并完善经营资料</view>
+      <view v-else-if="!loading && !error" class="card empty-card">请先完善门店所在城市和联系电话</view>
     </template>
   </view>
 </template>

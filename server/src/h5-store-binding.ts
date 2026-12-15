@@ -1,3 +1,4 @@
+import { refreshStoreGrants } from './store-permissions.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
@@ -129,14 +130,17 @@ h5StoreBindingRouter.put(route + '/mine/:id', requireAuth, async (req,res) => {
   const fields = storeProfile(profile)
   const logo = profile.logoImage === undefined ? null : await resizeStoreLogo(profile.logoImage)
   try {
+    await transaction(async conn=>{
     const [result] = logo
-      ? await db.execute<ResultSetHeader>(`UPDATE h5_stores
+      ? await conn.execute<ResultSetHeader>(`UPDATE h5_stores
           SET name=?,address=?,phone=?,district_code=?,city_code=?,latitude=?,longitude=?,registration_key=?,logo_version=?,logo_image=?
           WHERE id=? AND owner_user_id=?`,[...fields,logo.version,logo.image,id,req.user.id])
-      : await db.execute<ResultSetHeader>(`UPDATE h5_stores
+      : await conn.execute<ResultSetHeader>(`UPDATE h5_stores
           SET name=?,address=?,phone=?,district_code=?,city_code=?,latitude=?,longitude=?,registration_key=?
           WHERE id=? AND owner_user_id=?`,[...fields,id,req.user.id])
     if (!result.affectedRows) throw new HttpError(404,'门店不存在')
+    await refreshStoreGrants(conn,id)
+    })
   } catch (error) {
     if (isDuplicate(error)) throw new HttpError(409,'同名同地址的门店已绑定，请核对门店资料')
     throw error
@@ -147,8 +151,8 @@ h5StoreBindingRouter.put(route + '/mine/:id', requireAuth, async (req,res) => {
 h5StoreBindingRouter.get(route + '/resolve/:kind/:id', async (req,res) => {
   const {kind,id} = z.object({kind:z.enum(['org','qualification']),id:z.string().uuid()}).parse(req.params)
   const current = kind === 'qualification'
-    ? 'SELECT store_id FROM h5_institution_applications WHERE id=?'
-    : 'SELECT site_key AS store_id FROM h5_institutions WHERE id=?'
+    ? 'SELECT store_id FROM h5_store_qualifications WHERE id=?'
+    : 'SELECT site_key AS store_id FROM h5_store_subject_links WHERE id=?'
   const [store] = await rows(`SELECT s.id FROM h5_stores s JOIN
     (SELECT store_id FROM h5_store_aliases WHERE kind=? AND old_id=? UNION ${current}) links ON links.store_id=s.id
     WHERE s.enabled=TRUE AND s.owner_user_id IS NOT NULL LIMIT 1`,[kind,id,id])

@@ -81,11 +81,13 @@ test('one account owns one store with eight independently reviewed qualification
       assert.equal(row.applicant,owner.name)
       assert.equal(row.applicantPublicId,owner.publicId)
     }
+    const approved = new Set<QualificationType>()
     for (const [type,id] of ids) {
       assert.equal((await request(hub+'/'+id)).status,404)
       assert.equal((await request(review+id,owner.cookie,'PATCH',{status:'approved'})).status,403)
       const responses=await Promise.all([1,2].map(()=>request(review+id,admin.cookie,'PATCH',{status:'approved'})))
       assert.deepEqual(responses.map(r=>r.status).sort(),[200,409],type)
+      approved.add(type)
       const pub=(await request(hub+'/'+id)).data.profile
       assert.equal(pub.type,type); assert.equal(pub.name,form.name)
       for (const field of ['notes','proofs','reference','applicant','ownerId']) assert.equal(pub[field],undefined)
@@ -97,8 +99,8 @@ test('one account owns one store with eight independently reviewed qualification
       assert.equal((await apply(type,{...form,...venue})).status,409)
       const publication=root+'/applications/'+id+'/publications'
       const draft={type:'specialty',title:'测试业务'+type,description:'测试资料',requestKey:randomUUID(),images:[photo]}
-      if (type !== 'petHospital') assert.equal((await request(publication,owner.cookie,'POST',draft)).status,403)
-      const chosen=institutionPermissions[type][0]
+      if (!approved.has('petHospital')) assert.equal((await request(publication,owner.cookie,'POST',draft)).status,403)
+      const chosen=type==='petClinic'?'sessions':institutionPermissions[type][0]
       const extra=chosen==='goods'?{productCategory:'food',priceCents:100,stock:3}:institutionContent[chosen].kind==='enrollment'?{startsAt:new Date(Date.now()+86400000).toISOString(),stock:2}:{}
       const posted=await request(publication,owner.cookie,'POST',{...draft,type:chosen,...extra})
       assert.equal(posted.status,201,type+': '+posted.data.error)
@@ -109,6 +111,11 @@ test('one account owns one store with eight independently reviewed qualification
     }
     const home='/h5/catalog/storefront/'+storeId
     assert.deepEqual(new Set((await request(home)).data.store.qualifications),new Set(qualificationIds))
+    const history = await rows<{type:QualificationType}>(
+      "SELECT qualification_type AS type FROM h5_store_permission_history WHERE store_id=? AND operator_id=? AND action='通过资质'",
+      [storeId,admin.id])
+    assert.equal(history.length,8)
+    assert.deepEqual(new Set(history.map(item=>item.type)),approved)
     const rename = {...profile,name:'新门店名称',logoImage:photo}
     assert.equal((await request(sitePath+'/'+storeId,admin.cookie,'PUT',rename)).status,404)
     assert.equal((await request(sitePath+'/'+storeId,owner.cookie,'PUT',rename)).status,200)
@@ -118,7 +125,9 @@ test('one account owns one store with eight independently reviewed qualification
       assert.equal(record.name,rename.name); assert.ok(record.logoVersion)
       assert.equal((await fetch(origin+hub+'/'+id+'/logo')).status,200)
     }
-    const created=await request('/h5/catalog/service-posts',owner.cookie,'POST',service)
+    const servicePayload={...service, requestKey:randomUUID()}
+    const created=await request('/h5/catalog/service-posts',owner.cookie,'POST',servicePayload)
+    assert.equal((await request('/h5/catalog/service-posts',owner.cookie,'POST',servicePayload)).data.id,created.data.id)
     assert.equal(created.status,201); items.push(created.data.id)
     const agency=ids.get('serviceAgency')!
     assert.equal((await request(root+'/applications/'+agency+'/withdraw',owner.cookie,'POST',{})).status,200)
@@ -138,9 +147,13 @@ test('one account owns one store with eight independently reviewed qualification
     for(const id of items) await db.execute('DELETE FROM h5_catalog_items WHERE id=?',[id])
     for(const id of users) {
       const owned=await rows<{id:string}>('SELECT id FROM h5_stores WHERE owner_user_id=?',[id]);stores.push(...owned.map(s=>s.id))
+      await db.execute('DELETE j FROM h5_store_jobs j JOIN h5_stores s ON s.id=j.store_id WHERE s.owner_user_id=?',[id])
       await db.execute('DELETE FROM h5_institutions WHERE owner_user_id=?',[id])
     }
-    for(const id of new Set(stores)) await db.execute('DELETE FROM h5_stores WHERE id=?',[id])
+    for(const id of new Set(stores)) {
+      await db.execute('DELETE FROM h5_store_permission_history WHERE store_id=?',[id])
+      await db.execute('DELETE FROM h5_stores WHERE id=?',[id])
+    }
     for(const id of users) await db.execute('DELETE FROM users WHERE id=?',[id])
     await db.end()
   }

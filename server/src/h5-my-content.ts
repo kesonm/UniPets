@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { requireAuth } from './auth.js'
 import { catalogProductHasCover, catalogProvider, catalogStore, catalogVisible, servicePostScope, servicePostVisible } from './catalog.js'
-import { approvedApplication } from './institution-access.js'
+import { activityAuthorized, taskAuthorized } from './institution-access.js'
 import { publicName } from './qualification-profile.js'
 import { jobEmployerName, publicStoreJobScope, storeJobsFrom } from './h5-jobs.js'
 import { activityFrom } from './h5-activities.js'
@@ -81,11 +81,11 @@ function activity(tab: Tab, owner: string) {
         EXISTS(SELECT 1 FROM h5_store_job_images img WHERE img.job_id=j.id),${jobEmployerName},NULL,j.store_id,s.name,NULL,NULL,
         j.published_at,j.published_at,NULL,NULL,j.qualification_id FROM ${storeJobsFrom}
         WHERE COALESCE(org.owner_user_id,s.owner_user_id)=? AND j.published_at IS NOT NULL AND j.internal_demo=FALSE
-      UNION ALL SELECT 'task',t.id,t.title,(t.published=1 AND ${approvedApplication}),t.cover_image IS NOT NULL,
-        ${publicName},NULL,NULL,NULL,NULL,t.price_cents,t.created_at,t.created_at,NULL,NULL,a.id ${taskFrom} WHERE t.user_id=?
-      UNION ALL SELECT 'activity',act.id,act.title,(act.published=1 AND ${approvedApplication}),
+      UNION ALL SELECT 'task',t.id,t.title,(t.published=1 AND ${taskAuthorized}),t.cover_image IS NOT NULL,
+        ${publicName},NULL,t.store_id,site.name,NULL,t.price_cents,t.created_at,t.created_at,NULL,NULL,a.id ${taskFrom} WHERE t.user_id=?
+      UNION ALL SELECT 'activity',act.id,act.title,(act.published=1 AND ${activityAuthorized}),
         EXISTS(SELECT 1 FROM h5_offline_activity_images img WHERE img.activity_id=act.id),
-        ${publicName},NULL,NULL,NULL,NULL,act.price_cents,act.created_at,act.created_at,NULL,NULL,a.id ${activityFrom} WHERE act.user_id=?`,
+        ${publicName},NULL,act.store_id,site.name,NULL,act.price_cents,act.created_at,act.created_at,NULL,NULL,a.id ${activityFrom} WHERE act.user_id=?`,
     values:[owner,owner,owner,owner,owner,owner,owner,owner],
   }
   if (tab === 'receivedLikes') return {

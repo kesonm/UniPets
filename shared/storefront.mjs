@@ -34,7 +34,7 @@ export function storeActionSection(action) {
   if (action === 'goods') return 'goods'
   if (action === 'job') return 'jobs'
   if (action === 'offlineActivity') return 'activity'
-  if (action === 'eduTask') return 'education'
+  if (['petTask','ownerTask','eduTask'].includes(action)) return 'education'
   return institutionContent[action]?.module || 'content'
 }
 export function qualifiedStoreSections(types) {
