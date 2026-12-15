@@ -1,16 +1,17 @@
+import { requirePayment, queueRefund, type PaymentPhase } from './checkout.js'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { Router } from 'express'
-import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
+import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
 import { z } from 'zod'
-import { activityPublisherTypes } from '../../shared/institutions.mjs'
 import { optionalAuth, requireAuth } from './auth.js'
-import { db, rows, transaction } from './db.js'
+import { rows, transaction } from './db.js'
 import { coordinatesInput, districtById, districtForPoint, knownDistrictInput } from './districts.js'
 import { HttpError } from './errors.js'
-import { applicationFrom, approvedApplication } from './institution-access.js'
+import { activityAuthorized } from './institution-access.js'
 import { mapPointToWgs84 } from './map-coordinates.js'
 import { postImagePosition, readPostImage } from './post-images.js'
-import { publicCity, publicName } from './qualification-profile.js'
+import { publicName } from './qualification-profile.js'
+import { lockPublicationStore, resolvePublication } from './store-permissions.js'
 
 export const h5ActivitiesRouter = Router()
 
@@ -25,6 +26,7 @@ interface ActivityRow {
   performanceType: string|null
   distanceMeters?:number|null
   id: string
+  storeId: string
   qualificationId: string
   qualificationType: string
   userId: string
@@ -95,12 +97,12 @@ export function activityStatus(row: {
 }
 
 export const activityFrom = `FROM h5_offline_activities act
-  JOIN h5_institution_applications a ON a.id = act.qualification_id
-  JOIN h5_institutions org ON org.id = a.institution_id
+  JOIN h5_store_qualifications a ON a.id = act.qualification_id
+  JOIN h5_store_subject_links org ON org.id = a.institution_id
   LEFT JOIN h5_stores site ON site.id = a.store_id`
 
-const activityFields = `act.id, act.qualification_id AS qualificationId, a.type AS qualificationType,
-  act.user_id AS userId, ${publicName} AS provider, a.phone AS institutionPhone,
+const activityFields = `act.id, site.id AS storeId, act.qualification_id AS qualificationId, a.type AS qualificationType,
+  act.user_id AS userId, ${publicName} AS provider, site.phone AS institutionPhone,
   act.title, act.description, act.performance_type AS performanceType, act.starts_at AS startsAt, act.ends_at AS endsAt,
   act.signup_deadline AS signupDeadline, act.district_code AS districtCode,
   act.city_code AS cityCode, act.city_name AS cityName, act.venue,
@@ -118,6 +120,7 @@ function serializeActivity(row: ActivityRow, viewerId?: string, mySignup?: Signu
   const district = districtById(row.districtCode) ?? null
   return {
     id: row.id,
+    storeId: row.storeId,
     qualificationId: row.qualificationId,
     qualificationType: row.qualificationType,
     provider: row.provider,
@@ -181,6 +184,7 @@ h5ActivitiesRouter.get('/activities', optionalAuth, async (req, res) => {
       originLng:z.coerce.number().gt(-180).max(180).optional(),
       district: knownDistrictInput.optional(),
       cityCode: z.string().trim().max(32).optional(),
+      storeId: uuid.optional(),
       qualificationId: uuid.optional(),
       performance: z.union([performanceType,z.literal('all')]).optional(),
       page: z.coerce.number().int().min(1).max(100000).optional(),
@@ -189,7 +193,7 @@ h5ActivitiesRouter.get('/activities', optionalAuth, async (req, res) => {
     })
     .parse(req.query)
 
-  const conditions = ['act.published = 1', approvedApplication]
+  const conditions = ['act.published = 1', activityAuthorized]
   const params: Array<string | number> = []
 
   if (query.performance === 'all') conditions.push('act.performance_type IS NOT NULL')
@@ -205,6 +209,10 @@ h5ActivitiesRouter.get('/activities', optionalAuth, async (req, res) => {
     params.push(req.user.id)
   }
 
+  if (query.storeId) {
+    conditions.push('site.id = ?')
+    params.push(query.storeId)
+  }
   if (query.qualificationId) {
     conditions.push('act.qualification_id = ?')
     params.push(query.qualificationId)
@@ -279,7 +287,7 @@ h5ActivitiesRouter.get('/activities/:id/images/:position', async (req, res) => {
   const [photo] = await rows<{ image: Buffer }>(
     `SELECT img.image ${activityFrom}
      JOIN h5_offline_activity_images img ON img.activity_id = act.id
-     WHERE act.id = ? AND img.position = ? AND act.published = 1 AND ${approvedApplication}`,
+     WHERE act.id = ? AND img.position = ? AND act.published = 1 AND ${activityAuthorized}`,
     [id, pos],
   )
   if (!photo) throw new HttpError(404, '活动图片不存在')
@@ -289,7 +297,7 @@ h5ActivitiesRouter.get('/activities/:id/images/:position', async (req, res) => {
 h5ActivitiesRouter.get('/activities/:id', optionalAuth, async (req, res) => {
   const id = uuid.parse(req.params.id)
   const [row] = await rows<ActivityRow>(
-    `SELECT ${activityFields} ${activityFrom} WHERE act.id = ? AND act.published = 1 AND ${approvedApplication}`,
+    `SELECT ${activityFields} ${activityFrom} WHERE act.id = ? AND act.published = 1 AND ${activityAuthorized}`,
     [id],
   )
   if (!row) throw new HttpError(404, '线下活动不存在或已取消')
@@ -318,7 +326,9 @@ const isoDate = z
 
 const createActivityInput = z
   .object({
-    qualificationId: uuid,
+    storeId: uuid.optional(),
+    qualificationId: uuid.optional(),
+    requestKey: z.string().regex(/^[a-zA-Z0-9-]{16,64}$/).optional(),
     performanceType: performanceType.optional(),
     title: z.string().trim().min(2, '请填写活动标题').max(120),
     description: z.string().trim().min(10, '请详细介绍活动内容与流程（至少 10 个字）').max(3000),
@@ -347,7 +357,6 @@ h5ActivitiesRouter.post('/activities', requireAuth, async (req, res) => {
   if (deadlineMs > endMs) throw new HttpError(400, '报名截止时间不能晚于活动结束时间')
 
   const images = await Promise.all(input.images.map(readPostImage))
-  const id = randomUUID()
 
   let resolvedDistrict = input.districtCode ? districtById(input.districtCode) : undefined
   if (!resolvedDistrict && input.location) {
@@ -355,35 +364,47 @@ h5ActivitiesRouter.post('/activities', requireAuth, async (req, res) => {
     resolvedDistrict = districtForPoint(point.latitude, point.longitude)
   }
 
-  await transaction(async conn => {
-    const [[grant]] = await conn.execute<RowDataPacket[]>(
-      `SELECT a.id, a.type, a.phone, ${publicCity} AS cityCode, site.district_code AS storeDistrict
-       ${applicationFrom}
-       WHERE a.id = ? AND org.owner_user_id = ? AND ${approvedApplication} FOR SHARE`,
-      [input.qualificationId, req.user.id],
-    )
-    if (!grant || !activityPublisherTypes.has(grant.type)) {
-      throw new HttpError(403, '当前认证机构暂不支持发布同城线下活动')
+  const id = await transaction(async conn => {
+    if (input.requestKey) {
+      const storeId = await lockPublicationStore(conn, req.user.id, input)
+      const [[previous]] = await conn.execute<RowDataPacket[]>(
+        'SELECT id, performance_type AS performanceType FROM h5_offline_activities WHERE store_id=? AND request_key=? FOR SHARE',
+        [storeId, input.requestKey],
+      )
+      if (previous) {
+        if (previous.performanceType !== (input.performanceType ?? null)) throw new HttpError(409, '此次提交已用于另一类活动')
+        return previous.id as string
+      }
     }
-    if (!resolvedDistrict && grant.storeDistrict) {
-      resolvedDistrict = districtById(String(grant.storeDistrict))
+    const { storeId, qualificationId } = await resolvePublication(conn, req.user.id, 'offlineActivity', input)
+    const [[site]] = await conn.execute<RowDataPacket[]>(
+      'SELECT phone, city_code AS cityCode, district_code AS storeDistrict FROM h5_stores WHERE id=? FOR SHARE',
+      [storeId],
+    )
+    if (!resolvedDistrict && site.storeDistrict) {
+      resolvedDistrict = districtById(String(site.storeDistrict))
     }
 
+    const id = randomUUID()
     const districtCode = resolvedDistrict?.id || ''
-    const cityCode = resolvedDistrict?.serviceCityCode || String(grant.cityCode || '')
+    const cityCode = resolvedDistrict?.serviceCityCode || String(site.cityCode || '')
     const cityName = resolvedDistrict?.city || resolvedDistrict?.name || ''
-    const phone = input.contactPhone || String(grant.phone || '')
+    const phone = input.contactPhone || String(site.phone || '')
     const allowedSpecies = input.petPolicy === 'none' ? 'all' : input.allowedSpecies
 
     await conn.execute(
       `INSERT INTO h5_offline_activities
-         (id, qualification_id, user_id, title, description, performance_type, starts_at, ends_at, signup_deadline,
+         (id, store_id, qualification_id, original_qualification_id, request_key, user_id,
+          title, description, performance_type, starts_at, ends_at, signup_deadline,
           district_code, city_code, city_name, venue, latitude, longitude, capacity, price_cents,
           pet_policy, allowed_species, safety_tags, contact_phone, published)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
       [
         id,
-        input.qualificationId,
+        storeId,
+        qualificationId,
+        qualificationId,
+        input.requestKey ?? null,
         req.user.id,
         input.title,
         input.description,
@@ -412,6 +433,7 @@ h5ActivitiesRouter.post('/activities', requireAuth, async (req, res) => {
         [id, idx + 1, buf],
       )
     }
+    return id
   })
 
   res.status(201).json({ id })
@@ -419,16 +441,24 @@ h5ActivitiesRouter.post('/activities', requireAuth, async (req, res) => {
 
 h5ActivitiesRouter.delete('/activities/:id', requireAuth, async (req, res) => {
   const id = uuid.parse(req.params.id)
-  const [result] = await db.execute<ResultSetHeader>(
-    'DELETE FROM h5_offline_activities WHERE id = ? AND user_id = ?',
-    [id, req.user.id],
-  )
-  if (!result.affectedRows) throw new HttpError(404, '活动不存在或无权删除')
+  await transaction(async conn => {
+    const [[item]] = await conn.execute<RowDataPacket[]>('SELECT id FROM h5_offline_activities WHERE id=? AND user_id=? FOR UPDATE',[id,req.user.id])
+    if (!item) throw new HttpError(404, '活动不存在或无权删除')
+    const [[paid]] = await conn.execute<RowDataPacket[]>(
+      "SELECT id FROM h5_offline_activity_signups WHERE activity_id=? AND status='confirmed' AND paid_cents>0 LIMIT 1 FOR UPDATE",[id])
+    if (paid) throw new HttpError(409,'活动存在已付费报名，无法直接删除')
+    await conn.execute('DELETE FROM h5_offline_activities WHERE id=?',[id])
+  })
   res.json({ ok: true })
 })
 
 h5ActivitiesRouter.post('/activities/:id/signup', requireAuth, async (req, res) => {
-  const activityId = uuid.parse(req.params.id)
+  const signup = await transaction(conn => checkoutActivity(conn, req.user.id, uuid.parse(req.params.id), req.body))
+  if ('priceCents' in signup) throw new HttpError(402, '请使用微信支付')
+  res.status(signup.alreadyConfirmed ? 200 : 201).json(signup)
+})
+
+export async function checkoutActivity(conn: PoolConnection, userId: string, activityId: string, input: unknown, phase?: PaymentPhase) {
   const body = z
     .object({
       petId: uuid.nullable().optional(),
@@ -438,108 +468,89 @@ h5ActivitiesRouter.post('/activities/:id/signup', requireAuth, async (req, res) 
       note: z.string().trim().max(300).default(''),
     })
     .strict()
-    .parse(req.body ?? {})
+    .parse(input ?? {})
 
-  const signup = await transaction(async conn => {
-    const [[act]] = await conn.execute<RowDataPacket[]>(
-      `SELECT act.id, act.starts_at AS startsAt, act.ends_at AS endsAt, act.signup_deadline AS signupDeadline,
-              act.capacity, act.price_cents AS priceCents, act.pet_policy AS petPolicy,
-              act.allowed_species AS allowedSpecies, act.performance_type AS performanceType
-       ${activityFrom}
-       WHERE act.id = ? AND act.published = 1 AND ${approvedApplication}
-       FOR UPDATE OF act`,
-      [activityId],
-    )
-    if (!act) throw new HttpError(404, '线下活动不存在或已下架')
+  const [[act]] = await conn.execute<RowDataPacket[]>(
+    `SELECT act.id, act.title, act.starts_at AS startsAt, act.ends_at AS endsAt, act.signup_deadline AS signupDeadline,
+            act.capacity, act.price_cents AS priceCents, act.pet_policy AS petPolicy,
+            act.allowed_species AS allowedSpecies, act.performance_type AS performanceType
+     ${activityFrom}
+     WHERE act.id = ? AND act.published = 1 AND ${activityAuthorized}
+     FOR UPDATE OF act`,
+    [activityId],
+  )
+  if (!act) throw new HttpError(404, '线下活动不存在或已下架')
 
-    const now = Date.now()
-    if (now >= new Date(act.endsAt).getTime()) throw new HttpError(409, '该活动已结束')
-    if (now >= new Date(act.signupDeadline).getTime()) throw new HttpError(409, '报名已截止')
+  const now = Date.now()
+  if (act.priceCents > 0 && now >= new Date(act.startsAt).getTime()) throw new HttpError(409, '收费活动已经开始')
+  if (now >= new Date(act.endsAt).getTime()) throw new HttpError(409, '该活动已结束')
+  if (now >= new Date(act.signupDeadline).getTime()) throw new HttpError(409, '报名已截止')
 
-    const [[existing]] = await conn.execute<RowDataPacket[]>(
-      `SELECT id, status, checkin_code AS checkinCode, paid_cents AS paidCents
-       FROM h5_offline_activity_signups
-       WHERE activity_id = ? AND user_id = ? FOR UPDATE`,
-      [activityId, req.user.id],
-    )
+  const [[existing]] = await conn.execute<RowDataPacket[]>(
+    `SELECT id, status, checkin_code AS checkinCode, paid_cents AS paidCents
+     FROM h5_offline_activity_signups
+     WHERE activity_id = ? AND user_id = ? FOR UPDATE`,
+    [activityId, userId],
+  )
 
-    const [[countRow]] = await conn.execute<RowDataPacket[]>(
-      `SELECT COUNT(*) AS total FROM h5_offline_activity_signups
-       WHERE activity_id = ? AND status = 'confirmed'`,
-      [activityId],
-    )
-    const confirmedCount = Number(countRow?.total || 0)
-    const alreadyConfirmed = existing?.status === 'confirmed'
-    if (!alreadyConfirmed && confirmedCount >= Number(act.capacity || 0)) {
-      throw new HttpError(409, '活动名额已满')
-    }
+  const [[countRow]] = await conn.execute<RowDataPacket[]>(
+    `SELECT COUNT(*) AS total FROM h5_offline_activity_signups
+     WHERE activity_id = ? AND status = 'confirmed'`,
+    [activityId],
+  )
+  const confirmedCount = Number(countRow?.total || 0)
+  const alreadyConfirmed = existing?.status === 'confirmed'
+  if (!alreadyConfirmed && confirmedCount >= Number(act.capacity || 0)) {
+    throw new HttpError(409, '活动名额已满')
+  }
 
-    let petId: string | null = null
-    let petName = ''
-    let petSpecies = ''
-    let petBreed = ''
+  let petId: string | null = null
+  let petName = ''
+  let petSpecies = ''
+  let petBreed = ''
 
-    if (Boolean(act.performanceType) !== Boolean(body.participantRole)) throw new HttpError(400, '请为演出比赛选择报名身份')
-    const contestant = body.participantRole === 'contestant'
-    if (contestant || (act.petPolicy !== 'none' && body.participantRole !== 'spectator')) {
-      if (body.petId) {
-        const [[pet]] = await conn.execute<RowDataPacket[]>(
-          'SELECT id, name, species, breed FROM pets WHERE id = ? AND user_id = ?',
-          [body.petId, req.user.id],
-        )
-        if (!pet) throw new HttpError(404, '所选宠物档案不存在')
-        const sp = String(pet.species || '')
-        if (act.allowedSpecies === 'dog' && sp !== 'dog') {
-          throw new HttpError(400, '本场活动仅限犬类参加，请选择狗狗档案')
-        }
-        if (act.allowedSpecies === 'cat' && sp !== 'cat') {
-          throw new HttpError(400, '本场活动仅限猫咪参加，请选择猫咪档案')
-        }
-        petId = String(pet.id)
-        petName = String(pet.name || '')
-        petSpecies = sp
-        petBreed = String(pet.breed || '')
-      } else if (contestant || act.petPolicy === 'required') {
-        throw new HttpError(400, '本场活动需携宠参加，请先选择宠物档案')
-      }
-    }
-
-    const paidCents = Number(act.priceCents || 0)
-    const checkinCode = existing?.checkinCode ? String(existing.checkinCode) : makeCheckinCode()
-
-    if (existing) {
-      await conn.execute(
-        `UPDATE h5_offline_activity_signups
-         SET pet_id = ?, pet_name = ?, pet_species = ?, pet_breed = ?,
-             participant_role = ?, contact_phone = ?, attendee_count = ?, note = ?, paid_cents = ?,
-             status = 'confirmed', updated_at = UTC_TIMESTAMP(3)
-         WHERE id = ?`,
-        [
-          petId,
-          petName,
-          petSpecies,
-          petBreed,
-          body.participantRole ?? null,
-          body.contactPhone,
-          body.attendeeCount,
-          body.note,
-          paidCents,
-          existing.id,
-        ],
+  if (Boolean(act.performanceType) !== Boolean(body.participantRole)) throw new HttpError(400, '请为演出比赛选择报名身份')
+  const contestant = body.participantRole === 'contestant'
+  if (contestant || (act.petPolicy !== 'none' && body.participantRole !== 'spectator')) {
+    if (body.petId) {
+      const [[pet]] = await conn.execute<RowDataPacket[]>(
+        'SELECT id, name, species, breed FROM pets WHERE id = ? AND user_id = ? FOR SHARE',
+        [body.petId, userId],
       )
-      return { id: String(existing.id), checkinCode, paidCents, alreadyConfirmed }
+      if (!pet) throw new HttpError(404, '所选宠物档案不存在')
+      const sp = String(pet.species || '')
+      if (act.allowedSpecies === 'dog' && sp !== 'dog') {
+        throw new HttpError(400, '本场活动仅限犬类参加，请选择狗狗档案')
+      }
+      if (act.allowedSpecies === 'cat' && sp !== 'cat') {
+        throw new HttpError(400, '本场活动仅限猫咪参加，请选择猫咪档案')
+      }
+      petId = String(pet.id)
+      petName = String(pet.name || '')
+      petSpecies = sp
+      petBreed = String(pet.breed || '')
+    } else if (contestant || act.petPolicy === 'required') {
+      throw new HttpError(400, '本场活动需携宠参加，请先选择宠物档案')
     }
+  }
 
-    const signupId = randomUUID()
+  const paidCents = Number(act.priceCents || 0)
+  if (alreadyConfirmed) {
+    if (phase && phase !== 'quote') throw new HttpError(409, '该场活动已报名')
+    return {id:String(existing.id), checkinCode:String(existing.checkinCode), paidCents:Number(existing.paidCents), alreadyConfirmed}
+  }
+  if (phase === 'quote') return { priceCents:paidCents, description:String(act.title) }
+  requirePayment(paidCents, phase)
+  const checkinCode = makeCheckinCode()
+
+  if (existing) {
     await conn.execute(
-      `INSERT INTO h5_offline_activity_signups
-         (id, activity_id, user_id, pet_id, pet_name, pet_species, pet_breed,
-          participant_role, contact_phone, attendee_count, note, checkin_code, paid_cents, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed')`,
+      `UPDATE h5_offline_activity_signups
+       SET pet_id = ?, pet_name = ?, pet_species = ?, pet_breed = ?,
+           participant_role = ?, contact_phone = ?, attendee_count = ?, note = ?, paid_cents = ?, checkin_code = ?,
+           status = 'confirmed', updated_at = UTC_TIMESTAMP(3)
+       WHERE id = ?`,
       [
-        signupId,
-        activityId,
-        req.user.id,
         petId,
         petName,
         petSpecies,
@@ -548,30 +559,54 @@ h5ActivitiesRouter.post('/activities/:id/signup', requireAuth, async (req, res) 
         body.contactPhone,
         body.attendeeCount,
         body.note,
-        checkinCode,
         paidCents,
+        checkinCode,
+        existing.id,
       ],
     )
-    return { id: signupId, checkinCode, paidCents, alreadyConfirmed: false }
-  })
+    return { id: String(existing.id), checkinCode, paidCents, alreadyConfirmed }
+  }
 
-  res.status(signup.alreadyConfirmed ? 200 : 201).json({
-    id: signup.id,
-    checkinCode: signup.checkinCode,
-    paidCents: signup.paidCents,
-  })
-})
+  const signupId = randomUUID()
+  await conn.execute(
+    `INSERT INTO h5_offline_activity_signups
+       (id, activity_id, user_id, pet_id, pet_name, pet_species, pet_breed,
+        participant_role, contact_phone, attendee_count, note, checkin_code, paid_cents, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed')`,
+    [
+      signupId,
+      activityId,
+      userId,
+      petId,
+      petName,
+      petSpecies,
+      petBreed,
+      body.participantRole ?? null,
+      body.contactPhone,
+      body.attendeeCount,
+      body.note,
+      checkinCode,
+      paidCents,
+    ],
+  )
+  return { id: signupId, checkinCode, paidCents, alreadyConfirmed: false }
+}
 
 h5ActivitiesRouter.delete('/activities/:id/signup', requireAuth, async (req, res) => {
   const activityId = uuid.parse(req.params.id)
-  const [result] = await db.execute<ResultSetHeader>(
-    `UPDATE h5_offline_activity_signups
-     SET status = 'cancelled', updated_at = UTC_TIMESTAMP(3)
-     WHERE activity_id = ? AND user_id = ? AND status = 'confirmed'`,
-    [activityId, req.user.id],
-  )
-  if (!result.affectedRows) throw new HttpError(404, '未找到有效报名记录')
-  res.json({ ok: true })
+  const refund = await transaction(async conn => {
+    const [[activity]] = await conn.execute<RowDataPacket[]>(
+      'SELECT starts_at<=UTC_TIMESTAMP(3) AS started FROM h5_offline_activities WHERE id=? FOR UPDATE',[activityId])
+    if (!activity) throw new HttpError(404,'活动不存在')
+    if (activity.started) throw new HttpError(409,'活动已开始，请联系主办方')
+    const [[signup]] = await conn.execute<RowDataPacket[]>(
+      "SELECT id FROM h5_offline_activity_signups WHERE activity_id=? AND user_id=? AND status='confirmed' FOR UPDATE",
+      [activityId,req.user.id])
+    if (!signup) throw new HttpError(404, '未找到有效报名记录')
+    await conn.execute("UPDATE h5_offline_activity_signups SET status='cancelled', updated_at=UTC_TIMESTAMP(3) WHERE id=?", [signup.id])
+    return queueRefund(conn, 'activity', signup.id, req.user.id)
+  })
+  res.json({ ok: true, refund })
 })
 
 h5ActivitiesRouter.get('/activities/:id/signups', requireAuth, async (req, res) => {

@@ -1,3 +1,5 @@
+import { adminPermissionRouter } from './permission-routes.js'
+import { logStoreEvent,refreshStoreGrants } from './store-permissions.js'
 import { randomBytes } from 'node:crypto'
 import { Router, type RequestHandler } from 'express'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
@@ -65,6 +67,7 @@ adminRouter.use(requireAuth,(req,_res,next) => {
   next()
 })
 adminRouter.get('/me',(req,res) => res.json({user:req.user}))
+adminRouter.use(adminPermissionRouter)
 adminRouter.use('/support', adminSupportRouter)
 adminRouter.use('/home-promotions', managePromotions)
 adminRouter.use('/partners', partnerReviewRouter)
@@ -120,7 +123,13 @@ adminRouter.patch('/stores/jobs/:id',async (req,res) => {
 })
 adminRouter.patch('/stores/:id',async (req,res) => {
   const {enabled} = enabledInput.parse(req.body)
-  await update('UPDATE h5_stores SET enabled=? WHERE id=?',[enabled,uuid.parse(req.params.id)],'门店不存在')
+  const storeId=uuid.parse(req.params.id)
+  await transaction(async conn=>{
+    const [result]=await conn.execute<ResultSetHeader>('UPDATE h5_stores SET enabled=? WHERE id=?',[enabled,storeId])
+    if(!result.affectedRows) throw new HttpError(404,'门店不存在')
+    if(enabled) await refreshStoreGrants(conn,storeId)
+    await logStoreEvent(conn,{storeId,operatorId:req.user.id,action:enabled?'启用门店':'停用门店'})
+  })
   res.json({ok:true})
 })
 

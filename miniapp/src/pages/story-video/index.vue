@@ -27,6 +27,7 @@ import { pageLoad, submitAction } from '../../lib/page'
 import { listPets } from '../../lib/pets'
 import { choosePhotoPath, postPhotoLimitMb, readPhoto } from '../../lib/photo'
 import { publishingStoreOptions } from '../../lib/stores'
+import { checkPublishingIdentity } from '../../lib/qualification-home'
 import { takeCompanionVideo } from '../../lib/companion-scene'
 import { useMenuLayout } from '../../lib/tab-page'
 
@@ -53,7 +54,6 @@ const uploadStatus = ref('')
 let loadedDraft = false
 
 const petOptions = computed(() => [{id:'',label:'不关联宠物'}, ...pets.value.map(p => ({ id: p.id, label: p.name }))])
-const draftTargetStoreId = computed(() => storeId.value || initialStoreId.value)
 const hasDraftContent = computed(() =>
   Boolean(title.value.trim() || videoCaption.value.trim() || videoLocalPath.value || existingHasVideo.value),
 )
@@ -64,7 +64,7 @@ const videoPreviewSrc = computed(() => {
 })
 const canPublish = computed(
   () =>
-    !busy.value &&
+    !busy.value && !loading.value && !error.value &&
     !choosingMedia.value &&
     Boolean(title.value.trim()) &&
     Boolean(videoLocalPath.value || existingHasVideo.value),
@@ -84,10 +84,13 @@ function back() {
 
 async function load() {
   if (!user.value) return
-  if (loadedDraft) return
+  if (loadedDraft) {
+    stores.value = await publishingStoreOptions('video', storeId.value)
+    return
+  }
   const [p, options, myRes] = await Promise.all([
     listPets(),
-    publishingStoreOptions(),
+    publishingStoreOptions('video'),
     id.value ? api<{ stories: PersonalStory[] }>('/h5/my-stories') : Promise.resolve({ stories: [] }),
   ])
   pets.value = p
@@ -96,15 +99,14 @@ async function load() {
   if (!loadedDraft) {
     if (draftId.value) {
       const storeDraft = await getStoreDraft(draftId.value)
-      if (storeDraft.kind === 'story') {
-        const d = storeDraft.payload
-        petId.value = typeof d.petId === 'string' && p.some(x => x.id === d.petId) ? d.petId : ''
-        title.value = typeof d.title === 'string' ? d.title : ''
-        const rawScenes = Array.isArray(d.scenes) && d.scenes.length ? d.scenes.map(String) : ['']
-        videoCaption.value = rawScenes[0] || ''
-        cover.value = typeof d.coverAssetId === 'string' ? d.coverAssetId : ''
-        storeId.value = typeof d.storeId === 'string' ? d.storeId : initialStoreId.value
-      }
+      if (storeDraft.kind !== 'story' || (initialStoreId.value && initialStoreId.value !== storeDraft.storeId)) throw new Error('创作草稿与当前门店不匹配')
+      const d = storeDraft.payload
+      petId.value = typeof d.petId === 'string' && p.some(x => x.id === d.petId) ? d.petId : ''
+      title.value = typeof d.title === 'string' ? d.title : ''
+      const rawScenes = Array.isArray(d.scenes) && d.scenes.length ? d.scenes.map(String) : ['']
+      videoCaption.value = rawScenes[0] || ''
+      cover.value = typeof d.coverAssetId === 'string' ? d.coverAssetId : ''
+      storeId.value = storeDraft.storeId
       loadedDraft = true
     } else if (id.value) {
       const existing = myRes.stories.find(s => s.id === id.value)
@@ -131,13 +133,15 @@ async function load() {
       loadedDraft = true
     }
   }
-  if (!options.some(option => option.id === storeId.value)) storeId.value = ''
+  checkPublishingIdentity(options, storeId.value)
 }
 
 const { loading, error, refresh } = pageLoad(load, () => {
   pets.value = []
   stores.value = []
   storeId.value = ''
+  title.value = petId.value = videoCaption.value = videoLocalPath.value = videoCoverPath.value = cover.value = ''
+  existingHasVideo.value = false
   loadedDraft = false
 })
 const { run, busy, error: actionError } = submitAction()
@@ -201,8 +205,8 @@ function previewLocalPhoto(path: string) {
 }
 
 function saveDraft() {
-  if (choosingMedia.value) return
-  if (!draftTargetStoreId.value) return save(false)
+  if (loading.value || error.value || choosingMedia.value) return
+  if (!storeId.value) return save(false)
   if (!hasDraftContent.value) {
     toast('请先选择视频或填写标题再存草稿')
     return
@@ -210,7 +214,7 @@ function saveDraft() {
   return run(async () => {
     const savedDraft = await saveStoreDraft({
       draftId: draftId.value || undefined,
-      storeId: draftTargetStoreId.value,
+      storeId: storeId.value,
       kind: 'story',
       title: title.value || '未命名视频创作',
       excerpt: videoCaption.value.trim(),
@@ -221,7 +225,7 @@ function saveDraft() {
         mediaType: 'video',
         scenes: [videoCaption.value.trim() || ''],
         coverAssetId: cover.value,
-        storeId: storeId.value || draftTargetStoreId.value,
+        storeId: storeId.value,
       },
     })
     draftId.value = savedDraft.id
@@ -230,7 +234,7 @@ function saveDraft() {
 }
 
 function save(publish: boolean) {
-  if (choosingMedia.value) return
+  if (loading.value || error.value || choosingMedia.value) return
   return run(async () => {
     if (publish && !videoLocalPath.value && !existingHasVideo.value) {
       throw new Error('请先拍摄或选择一段视频')
@@ -283,10 +287,10 @@ function save(publish: boolean) {
         </view>
         <text class="story-compose-title">{{ id ? '编辑视频作品' : '视频创作' }}</text>
         <button
-          v-if="user"
+          v-if="user && !error"
           id="save-story-draft"
           class="compose-top-draft-btn"
-          :disabled="busy || choosingMedia || (draftTargetStoreId ? !hasDraftContent : !title.trim())"
+          :disabled="busy || loading || choosingMedia || (storeId ? !hasDraftContent : !title.trim())"
           @tap="saveDraft"
         >
           存草稿
@@ -300,7 +304,7 @@ function save(publish: boolean) {
       <LoginCard v-if="!user" />
     </view>
 
-    <template v-if="user">
+    <template v-if="user && !error">
       <view class="story-compose-body">
         <view class="video-upload-section">
           <view v-if="videoPreviewSrc" class="video-preview-card">
@@ -384,7 +388,7 @@ function save(publish: boolean) {
 
           <view v-if="stores.length > 1" class="compose-row">
             <view class="compose-row-icon"><UiIcon name="entry-shop" :size="17" /></view>
-            <text class="compose-row-label">发布门店</text>
+            <text class="compose-row-label">发布身份</text>
             <view class="compose-row-right">
               <ChoiceField v-model="storeId" :options="stores" appearance="text" :disabled="busy" />
             </view>

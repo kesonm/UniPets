@@ -68,10 +68,15 @@ test('only approved openings at active stores appear in the job directory', {tim
     assert.equal((await request(mine,'POST',{...form,images:[cover,'data:image/png;base64,AAAA']},owner.cookie)).status,400)
     assert.equal((await request(mine,'POST',{...form,images:[cover,cover,cover,cover]},owner.cookie)).status,400)
     assert.deepEqual((await request(mine,'GET',undefined,owner.cookie)).data.items,[])
-    const submitted = await request(mine,'POST',{...form,images:[cover,cover,cover]},owner.cookie)
+    const jobRequest = {...form,images:[cover,cover,cover],requestKey:randomUUID()}
+    const [submitted,retry] = await Promise.all([1,2].map(()=>request(mine,'POST',jobRequest,owner.cookie)))
     assert.equal(submitted.status,201)
     const id = submitted.data.id as string
+    assert.equal(retry.status,201)
+    assert.equal(retry.data.id,id)
+    assert.equal((await request(mine,'POST',jobRequest,other.cookie)).status,404)
     const pending = await request(mine,'GET',undefined,owner.cookie)
+    assert.equal(pending.data.items.length,1)
     assert.equal(pending.data.items[0].status,'pending')
     assert.equal(pending.data.items[0].imageCount,3)
     assert.equal(jobCategoryLabel(pending.data.items[0]),'宠物美容')
@@ -147,6 +152,8 @@ test('only approved openings at active stores appear in the job directory', {tim
 
     assert.equal((await admin('/'+store,'PATCH',{enabled:false})).status,200)
     assert.equal((await request('/h5/jobs/'+id)).status,404)
+    assert.equal((await request(mine,'POST',jobRequest,owner.cookie)).data.id,id)
+    assert.equal((await request(mine,'GET',undefined,owner.cookie)).data.store.enabled,false)
     assert.equal((await request(mine,'POST',form,owner.cookie)).status,409)
     assert.equal((await admin('/'+store,'PATCH',{enabled:true})).status,200)
     assert.equal((await request('/h5/jobs/'+id)).status,200)
@@ -164,6 +171,10 @@ test('only approved openings at active stores appear in the job directory', {tim
     assert.ok((await request(mine,'GET',undefined,owner.cookie)).data.items.some((job: {id:string;status:string}) =>
       job.id === rejected.data.id && job.status === 'rejected'))
   } finally {
+    for (const id of stores) {
+      await db.execute('DELETE FROM h5_store_jobs WHERE store_id=?',[id])
+      await db.execute('DELETE FROM h5_store_permission_history WHERE store_id=?',[id])
+    }
     await clearStoreFixtureQualifications(stores)
     for (const id of stores) await db.execute('DELETE FROM h5_stores WHERE id=?',[id])
     for (const id of users) await db.execute('DELETE FROM users WHERE id=?',[id])

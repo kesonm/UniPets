@@ -5,6 +5,7 @@ import test from 'node:test'
 import { createApp } from '../src/app.js'
 import { config } from '../src/config.js'
 import { db, rows } from '../src/db.js'
+import { paidCartFixture } from './cart-fixture.js'
 
 test('H5 business pages keep purchases and pet records private and persist participation', {timeout:20_000}, async () => {
   const server = createApp().listen(0,'127.0.0.1')
@@ -111,12 +112,18 @@ test('H5 business pages keep purchases and pet records private and persist parti
       {itemId:goods,quantity:2,unitCents:1500},{itemId:memorialGoods,quantity:1,unitCents:990},
     ]}
     assert.equal((await request('/h5/orders','POST',{...checkout,items:[{...checkout.items[0],unitCents:1}]},owner.cookie)).status,409)
+    assert.equal((await request('/h5/orders','POST',checkout,owner.cookie)).status,402)
+    assert.equal((await request('/h5/orders','POST',{...checkout,verifiedCents:3990},owner.cookie)).status,400)
+    await assert.rejects(paidCartFixture(owner.id,checkout,3991), {status:409})
     assert.equal(await stock(goods),3)
-    const [paidRequest,retry]=await Promise.all([
+    assert.equal(await stock(memorialGoods),2)
+    const order=await paidCartFixture(owner.id,checkout,3990)
+    const [firstRetry,retry]=await Promise.all([
       request('/h5/orders','POST',checkout,owner.cookie),request('/h5/orders','POST',checkout,owner.cookie),
     ])
-    assert.equal(paidRequest.status,200)
-    const order=paidRequest.data.order
+    assert.equal(firstRetry.status,200)
+    assert.deepEqual(firstRetry.data.order,order)
+    assert.equal(retry.status,200)
     assert.deepEqual(retry.data.order,order)
     assert.equal(order.totalCents,3990)
     assert.equal(order.status,'submitted')
@@ -130,9 +137,10 @@ test('H5 business pages keep purchases and pet records private and persist parti
     for(let count=0;count<2;count++) assert.equal((await request('/h5/orders/'+order.id+'/cancel','POST',{},owner.cookie)).status,200)
     assert.equal(await stock(goods),3)
     assert.equal(await stock(memorialGoods),2)
-    const bought=await request('/h5/orders','POST',{...checkout,requestKey:randomUUID()},owner.cookie)
-    assert.equal(bought.status,200)
-    const settlement='/h5/operations/orders/'+bought.data.order.id
+    const repeatCheckout={...checkout,requestKey:randomUUID()}
+    assert.equal((await request('/h5/orders','POST',repeatCheckout,owner.cookie)).status,402)
+    const bought=await paidCartFixture(owner.id,repeatCheckout,3990)
+    const settlement='/h5/operations/orders/'+bought.id
     assert.equal((await request(settlement,'PATCH',{action:'confirm'},other.cookie)).status,200)
     assert.equal((await request(settlement,'PATCH',{action:'complete'},other.cookie)).status,200)
     const sold=(await request(productCatalog)).data.listings

@@ -1,3 +1,4 @@
+import { payOnce } from './payment'
 import type { District } from '../../../shared/h5-districts.mjs'
 import type { QualificationType } from '../../../shared/institutions.mjs'
 import { api, publicImage } from './client'
@@ -32,8 +33,9 @@ export interface OfflineActivity {
   performanceType?: PerformanceType|null
   distanceMeters?: number|null
   id: string
-  qualificationId: string
-  qualificationType: QualificationType
+  storeId?: string | null
+  qualificationId?: string | null
+  qualificationType?: QualificationType | null
   provider: string
   isPublisher: boolean
   title: string
@@ -61,7 +63,6 @@ export interface OfflineActivity {
   updatedAt: string
 }
 
-export { activityPublisherTypes } from '../../../shared/institutions.mjs'
 
 export const activitySafetyPresets = [
   '需完成基础疫苗',
@@ -124,7 +125,7 @@ export function listActivities(params: {
   district?: string
   origin?: {latitude:number;longitude:number}
   cityCode?: string
-  qualificationId?: string
+  storeId?: string
   mine?: boolean
   q?: string
 } = {}) {
@@ -134,7 +135,7 @@ export function listActivities(params: {
   if (params.page) entries.push(['page', String(params.page)])
   if (params.district) entries.push(['district', params.district])
   if (params.cityCode) entries.push(['cityCode', params.cityCode])
-  if (params.qualificationId) entries.push(['qualificationId', params.qualificationId])
+  if (params.storeId) entries.push(['storeId', params.storeId])
   if (params.mine) entries.push(['mine', '1'])
   if (params.q) entries.push(['q', params.q])
   const qs = entries.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&')
@@ -147,7 +148,8 @@ export function getActivity(id: string) {
 
 export function createActivity(body: {
   performanceType?: PerformanceType
-  qualificationId: string
+  storeId: string
+  requestKey: string
   title: string
   description: string
   startsAt: string
@@ -173,9 +175,12 @@ export function deleteActivity(id: string) {
 
 export function signupActivity(
   id: string,
+  amount: number,
   body: { participantRole?: ParticipantRole; petId?: string | null; contactPhone: string; attendeeCount: number; note?: string },
 ) {
-  return api<{ id: string; checkinCode: string; paidCents: number }>(
+  type Signup = { id: string; checkinCode: string; paidCents: number }
+  if (amount > 0) return payOnce<Signup>('activity', amount, body, id)
+  return api<Signup>(
     '/h5/activities/' + encodeURIComponent(id) + '/signup',
     'POST',
     body,
@@ -183,7 +188,7 @@ export function signupActivity(
 }
 
 export function cancelActivitySignup(id: string) {
-  return api<{ ok: boolean }>('/h5/activities/' + encodeURIComponent(id) + '/signup', 'DELETE')
+  return api<{ ok: boolean; refund: boolean }>('/h5/activities/' + encodeURIComponent(id) + '/signup', 'DELETE')
 }
 
 export function listActivitySignups(id: string) {

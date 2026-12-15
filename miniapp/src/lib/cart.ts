@@ -1,3 +1,4 @@
+import { CancelledOrderError, payOnce } from './payment'
 import { ref, watch } from 'vue'
 import type { Listing, ProductSku } from '../../../src/h5/business'
 import type { CartProductStore } from '../../../src/h5/types'
@@ -128,7 +129,8 @@ export async function checkout(items: readonly CheckoutLine[], expectedPercent?:
       quantity,
       unitCents,
     }))
-    await api('/h5/orders', 'POST', { requestKey, items: payloadItems, expectedPercent })
+    const total = Math.round(payloadItems.reduce((sum, item) => sum + item.unitCents * item.quantity, 0) * (expectedPercent ?? 100) / 100)
+    await payOnce('cart', total, {requestKey, items: payloadItems, expectedPercent})
     if (cart.value === state) {
       state.items = state.items.filter(line => {
         const ordered = selected.get(cartLineKey(line))
@@ -139,6 +141,14 @@ export async function checkout(items: readonly CheckoutLine[], expectedPercent?:
       delete keys[snapshot]
       save()
     }
+  } catch (error) {
+    // A lost checkout response can leave the key of an already cancelled order in this cart.
+    // Only discard it when cancellation is definitive. A network error must keep the same key.
+    if (error instanceof CancelledOrderError && cart.value === state) {
+      delete keys[snapshot]
+      save()
+    }
+    throw error
   } finally {
     checkoutInProgress = false
   }

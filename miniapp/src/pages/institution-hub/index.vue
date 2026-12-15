@@ -5,6 +5,8 @@ import { isQualification, type InstitutionApplication, type QualificationType } 
 import type { BoundStore, MerchantStoreProfile } from '../../../../src/h5/types'
 import { api, toast, user } from '../../lib/client'
 import { institutionsPath } from '../../lib/institutions'
+import { loadStorePermissions } from '../../lib/stores'
+import { storePublicationOptions, type StorePublisher } from '../../lib/qualification-home'
 import { currentQualification } from '../../lib/qualifications'
 import StorePublishMenu from '../../components/StorePublishMenu.vue'
 import { pageLoad, submitAction } from '../../lib/page'
@@ -14,6 +16,7 @@ import StoreDetailsForm from '../../components/StoreDetailsForm.vue'
 import LoadState from '../../components/LoadState.vue'
 import LoginCard from '../../components/LoginCard.vue'
 
+const publisher = ref<StorePublisher>()
 const mode = ref('open'), store = ref<BoundStore>(), records = ref<InstitutionApplication[]>([])
 const selected = ref<QualificationType>(), ready = ref(false)
 const {busy,error:actionError,run} = submitAction()
@@ -28,6 +31,15 @@ function enter(id:string, disabled=false) {
 const {loading,error,refresh} = pageLoad(async () => {
   const owner = user.value?.id
   if (!owner) return
+  if (mode.value === 'publish') {
+    publisher.value = undefined
+    const current = await loadStorePermissions()
+    if (owner !== user.value?.id) return
+    if (!current || !storePublicationOptions(current).length) throw new Error('当前门店暂无可发布的内容')
+    publisher.value = current
+    ready.value = true
+    return
+  }
   const {stores} = await api<{stores:BoundStore[]}>('/h5/catalog/stores/mine')
   if (owner!==user.value?.id) return
   store.value = stores[0]
@@ -40,7 +52,7 @@ const {loading,error,refresh} = pageLoad(async () => {
     if (existing?.status==='pending' || existing?.status==='approved') selected.value=undefined
   }
   ready.value=true
-}, () => {store.value=undefined; records.value=[]; ready.value=false; selected.value=undefined})
+}, () => {publisher.value=undefined; store.value=undefined; records.value=[]; ready.value=false; selected.value=undefined})
 function create(profile:MerchantStoreProfile) {
   const owner=user.value?.id
   return run(async()=>{
@@ -62,13 +74,13 @@ function back() { uni.navigateBack({fail:()=>uni.switchTab({url:'/pages/account/
     <template v-else>
       <LoadState :loading="loading && !ready" :error="error" @retry="refresh" />
       <template v-if="ready && !error">
-        <StoreDetailsForm v-if="!store" :busy="busy" :error="actionError" @save="create" @cancel="back" />
-        <template v-else-if="mode==='qualifications'">
+        <StorePublishMenu v-if="publisher" inline :publisher="publisher" />
+        <StoreDetailsForm v-else-if="!store && mode!=='publish'" :busy="busy" :error="actionError" @save="create" @cancel="back" />
+        <template v-else-if="store && mode==='qualifications'">
           <InstitutionApplicationForm v-if="selected" :key="selected" :store="store" :selected-type="selected"
             :initial="currentQualification(records,selected)" @cancel="selected=undefined" @submitted="submitted" />
           <QualificationList v-else :store="store" :records="records" :busy="busy" @apply="selected=$event" @withdraw="withdraw" />
         </template>
-        <StorePublishMenu v-else-if="mode==='publish' && store.enabled" inline :store-id="store.id" :records="records"/>
         <text v-if="store && actionError" class="error">{{ actionError }}</text>
       </template>
     </template>

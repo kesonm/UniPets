@@ -121,6 +121,7 @@ export interface Engagement {
 }
 
 export interface H5Order {
+  refundState?: 'requested' | 'processing' | 'refunded' | 'exception' | null
   pointsSpent?: number
   discountPercent?: number
   id: string

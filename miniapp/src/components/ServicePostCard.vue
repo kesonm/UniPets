@@ -51,7 +51,7 @@ function openStore() {
       <text class="salon-card-title">{{ [post.provider, post.title].filter(Boolean).join(' · ') }}</text>
 
       <view class="salon-provider-row">
-        <text class="salon-provider" @tap.stop="openStore">{{ post.provider }}</text>
+        <text class="salon-provider" @tap.stop="openStore">{{ post.venue || (post.storeId ? '查看认证门店主页 ›' : '实名认证门店') }}</text>
         <text v-if="distance" class="salon-dist">· {{ distance }}</text>
       </view>
 

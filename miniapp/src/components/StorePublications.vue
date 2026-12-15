@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { StoreContent, StoreFacet, StoreProductCategoryGroup } from '../../../src/h5/types'
 import { productCategoryLabel } from '../../../src/h5/catalog'
 import { storeSubtypeLabels, type StoreChannel } from '../../../shared/storefront.mjs'
+import { matchesSubtype, type StorePublicationOption } from '../lib/qualification-home'
 import { api, message } from '../lib/client'
 import StoreProductCategoryEditor from './StoreProductCategoryEditor.vue'
 import StorePublicationCard from './StorePublicationCard.vue'
@@ -16,7 +17,7 @@ const props = defineProps<{
   query?: string
   owner?: boolean
   manage?: boolean
-  canPublish?: boolean
+  publicationOptions?: StorePublicationOption[]
   initialType?: string
   legacyKind?: string
   featured?: StoreContent | null
@@ -35,6 +36,9 @@ const rows = ref<StoreContent[]>([]),
   page = ref(0)
 const edit = ref<StoreContent>()
 const formatChanged = ref(false)
+const canPublish = computed(() =>
+  props.publicationOptions?.some(option => option.section === props.group && matchesSubtype(option, subtype.value)),
+)
 let generation = 0
 const formats = [
   { id: '', label: '全部' },

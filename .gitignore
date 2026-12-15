@@ -25,3 +25,8 @@ anime_tabby_cat/textures/
 anime_tabby_cat/references/
 anime_tabby_cat/reports/
 __pycache__/
+
+# Merchant secrets
+*.pem
+*.p12
+*.pfx

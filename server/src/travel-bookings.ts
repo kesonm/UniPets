@@ -25,14 +25,20 @@ const booking = z
     details: z.string().trim().min(1, '请填写交接或入住要求').max(500),
   })
   .strict()
+// An unavailable listing must not hide a reservation or prevent the owner from cancelling it.
+export const travelHistorySelect = `SELECT b.id,b.item_id AS itemId,i.title,b.pet_name AS petName,b.status,
+  IF(b.checkout_day IS NULL,'places','hotels') AS category,
+  IF(i.module='travel' AND i.category=IF(b.checkout_day IS NULL,'places','hotels') AND ${catalogVisible},1,0) AS available,
+  DATE_FORMAT(b.travel_day,'%Y-%m-%d') AS travelDay,DATE_FORMAT(b.checkout_day,'%Y-%m-%d') AS checkoutDay
+  FROM h5_travel_bookings b JOIN h5_catalog_items i ON i.id=b.item_id ${catalogStore}
+  WHERE b.user_id=?`
+
 travelBookingRouter.get('/mine', async (req, res) => {
   const category = z.enum(['places', 'hotels']).parse(req.query.category)
   const bookings = await rows(
-    `SELECT b.id,b.item_id AS itemId,i.title,b.pet_name AS petName,b.status,
-    DATE_FORMAT(b.travel_day,'%Y-%m-%d') AS travelDay,DATE_FORMAT(b.checkout_day,'%Y-%m-%d') AS checkoutDay
-    FROM h5_travel_bookings b JOIN h5_catalog_items i ON i.id=b.item_id
-    WHERE b.user_id=? AND i.category=? AND i.module='travel' ORDER BY b.created_at DESC`,
-    [req.user.id, category],
+    `${travelHistorySelect} AND b.checkout_day IS ${category === 'hotels' ? 'NOT NULL' : 'NULL'}
+    ORDER BY b.created_at DESC,b.id`,
+    [req.user.id],
   )
   res.json({ bookings })
 })

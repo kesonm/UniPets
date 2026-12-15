@@ -54,7 +54,8 @@ function cancelOrder(id: string) {
   return run(async () => {
     const owner = user.value?.id
     if (!owner || !(await confirm('取消订单', '确认取消这笔订单？')) || user.value?.id !== owner) return
-    await api('/h5/orders/' + id + '/cancel', 'POST')
+    const { refund } = await api<{ refund: boolean }>('/h5/orders/' + id + '/cancel', 'POST')
+    if (refund) toast('订单已取消，已申请原路退款')
     if (editing.value === id) closeEditor()
     await refresh()
   })
@@ -105,6 +106,7 @@ function orderTime(iso: string) {
           <view class="order-units"><text>{{ money(line.unitCents) }}</text><text class="sub">× {{ line.quantity }}</text></view>
         </view>
         <view class="order-total"><text>{{ order.pointsSpent ? '兑换' : order.discountPercent && order.discountPercent<100 ? '主理人 '+order.discountPercent/10+' 折' : '合计' }}</text><text class="order-amount">{{ order.pointsSpent ? order.pointsSpent+' 积分' : money(order.totalCents) }}</text></view>
+        <text v-if="order.refundState" class="order-support-note">{{ order.refundState === 'refunded' ? '微信已原路退款' : order.refundState === 'exception' ? '退款异常，请联系客服' : '微信原路退款处理中' }}</text>
         <text v-if="order.supportMessage" class="order-support-note">售后{{ order.supportResolved ? '已处理' : '处理中' }} · {{ order.supportMessage }}</text>
         <view v-if="order.status !== 'cancelled' && editing !== order.id" class="actions order-actions">
           <button v-if="order.status === 'submitted'" class="small order-cancel" :disabled="busy" @tap="cancelOrder(order.id)">取消订单</button>

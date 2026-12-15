@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { api, user, go, confirm, toast, productCover, productSkuImage } from '../../lib/client'
+import { api, user, go, toast, productCover, productSkuImage } from '../../lib/client'
 import { cart, cartLineKey, quantity, checkout, money, refreshCartStores, type CartLine } from '../../lib/cart'
 import { pageLoad, submitAction } from '../../lib/page'
 import { useTabPage } from '../../lib/tab-page'
@@ -75,12 +75,10 @@ function order() {
     const owner = user.value?.id
     const quotedPercent=percent.value
     if (!items.length || !owner) return
-    if (!(await confirm('确认结算', '已选 ' + items.length + ' 种商品，合计 ' + money(total.value) + '。提交后等待商家确认。'))) return
-    if (cart.value !== state || user.value?.id !== owner) return
     try { await checkout(items,quotedPercent) }
     catch (cause) { await refreshDiscount(); throw cause }
     if (cart.value !== state || user.value?.id !== owner) return
-    toast('订单已提交')
+    toast('支付成功，订单已提交')
     const pages = getCurrentPages()
     if (pages[pages.length - 1]?.route === 'pages/orders/index') go('order-list')
   })
@@ -146,7 +144,7 @@ function order() {
       </button>
       <view class="cart-totals"><text>{{ percent<100 ? '主理人 '+percent/10+' 折' : '合计' }}</text><text class="cart-total">{{ money(total) }}</text></view>
       <button id="cart-checkout" class="primary cart-checkout" :disabled="busy || !selectedItems.length" @tap="order">
-        {{ selectedItems.length ? '结算（' + selectedItems.length + '）' : '结算' }}
+        {{ busy ? '支付确认中…' : selectedItems.length ? '微信支付（' + selectedItems.length + '）' : '结算' }}
       </button>
     </view>
   </view>

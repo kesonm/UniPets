@@ -125,7 +125,7 @@ watch(deskPetPosition, (next) => {
   if (!dragging.value && next) pos.value = clamp(next)
 })
 watch(() => user.value?.id, () => {
-  void syncCheckinStatus(true)
+  void syncCheckinStatus()
 }, { immediate: true })
 
 onShow(() => {

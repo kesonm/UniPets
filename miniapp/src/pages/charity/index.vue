@@ -3,20 +3,18 @@ import { publicShare } from '../../lib/public-share'
 import { onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { computed, ref } from 'vue'
 import { businessModules } from '../../../../src/h5/business'
-import { adoptionStatuses } from '../../../../shared/institutions.mjs'
+import { charityBadge, charityTabFor, type CharityTab } from '../../lib/charity'
 import { areaLabel, type Listing } from '../../../../src/h5/business'
 import ChannelPublisher from '../../components/ChannelPublisher.vue'
 import { api, go, productCover, servicePostImage } from '../../lib/client'
 import { institutionImage } from '../../lib/institutions'
 import { openMapPicker, type MapLocation } from '../../lib/location'
 import { pageLoad } from '../../lib/page'
-import { useApprovedPublishers } from '../../lib/qualifications'
+import { useStorePublisher } from '../../lib/stores'
 import { useMenuLayout } from '../../lib/tab-page'
 
-type CharityTab = 'adoption' | 'volunteer' | 'stories'
-
 const layout = useMenuLayout()
-const publishers = useApprovedPublishers()
+const publisher = useStorePublisher()
 const activeTab = ref<CharityTab>('adoption')
 const searchOpen = ref(false)
 const input = ref('')
@@ -49,21 +47,9 @@ async function fetchAllCharity(q: string, district?: string) {
   return all
 }
 
-const adoptions = computed(() =>
-  allItems.value.filter(item => item.category === 'adoption' || item.institutionContent === 'adoption'),
-)
-const volunteers = computed(() =>
-  allItems.value.filter(item => item.kind === 'enrollment' || item.institutionContent === 'volunteer'),
-)
-const stories = computed(() =>
-  allItems.value.filter(
-    item =>
-      item.category !== 'adoption' &&
-      item.institutionContent !== 'adoption' &&
-      item.kind !== 'enrollment' &&
-      item.institutionContent !== 'volunteer',
-  ),
-)
+const adoptions = computed(() => allItems.value.filter(item => charityTabFor(item) === 'adoption'))
+const volunteers = computed(() => allItems.value.filter(item => charityTabFor(item) === 'volunteer'))
+const stories = computed(() => allItems.value.filter(item => charityTabFor(item) === 'stories'))
 
 const { error, loading, refresh } = pageLoad(async () => {
   const current = ++request
@@ -128,13 +114,6 @@ function calendarParts(iso?: string | null) {
 function shortPetLabel(title: string) {
   const cleaned = title.replace(/^【[^】]+】/, '').trim()
   return cleaned || title
-}
-
-function storyTag(item: Listing) {
-  if (item.institutionContent === 'project') return '公益项目'
-  if (item.institutionContent === 'projectNews') return '项目公示'
-  if (item.institutionContent === 'rescueNews' || item.category === 'rescue') return '救助进展'
-  return '透明日报'
 }
 
 const charityCategoryMeta: Record<string, { icon: string; tone: string }> = {
@@ -265,7 +244,7 @@ onShareTimeline(share.timeline)
             <image v-if="coverUrl(item)" class="polaroid-photo" :src="coverUrl(item)" mode="aspectFill" lazy-load />
             <view v-else class="polaroid-photo polaroid-empty">♡</view>
             <text class="polaroid-stamp" :class="item.adoptionStatus || 'open'">
-              {{ item.adoptionStatus ? adoptionStatuses[item.adoptionStatus] : '待领养' }}
+              {{ charityBadge(item) }}
             </text>
           </view>
           <view class="polaroid-caption">
@@ -297,7 +276,7 @@ onShareTimeline(share.timeline)
           <button class="tl-card" @tap="openItem(item)">
             <view class="tl-card-top">
               <view class="tl-tags">
-                <text class="tl-free">公益免费</text>
+                <text class="tl-free">{{ charityBadge(item) }}</text>
                 <text v-if="item.stock !== null" class="tl-seats">余 {{ item.stock }} 席</text>
               </view>
               <text class="tl-time">{{ calendarParts(item.startsAt).time }}</text>
@@ -328,7 +307,7 @@ onShareTimeline(share.timeline)
         <button v-for="(item, idx) in stories" :key="item.id" class="ledger-card" @tap="openItem(item)">
           <view class="ledger-head">
             <text class="ledger-issue">NO.{{ String(idx + 1).padStart(2, '0') }}</text>
-            <text class="ledger-stamp" :class="item.institutionContent === 'project' ? 'proj' : 'news'">{{ storyTag(item) }}</text>
+            <text class="ledger-stamp" :class="item.institutionContent === 'project' ? 'proj' : 'news'">{{ charityBadge(item) }}</text>
             <text class="ledger-org">{{ item.provider }}</text>
           </view>
           <view class="ledger-body">
@@ -345,7 +324,7 @@ onShareTimeline(share.timeline)
         <button v-if="location || query" class="journal-retry" @tap="location = null; closeSearch(); refresh()">查看全部</button>
       </view>
     </template>
-    <ChannelPublisher id="charity-publisher" channel="charity" :publishers="publishers" />
+    <ChannelPublisher id="charity-publisher" channel="charity" :publisher="publisher" />
   </view>
 </template>
 

@@ -16,5 +16,11 @@ export async function approveStoreFixture(storeId: string, type: QualificationTy
 }
 
 export async function clearStoreFixtureQualifications(stores: string[]) {
-  for (const id of stores) await db.execute('DELETE FROM h5_institutions WHERE site_key=?',[id])
+  for (const id of stores) {
+    for (const table of ['h5_store_jobs','h5_education_tasks','h5_offline_activities']) {
+      await db.execute(`DELETE b FROM ${table} b JOIN h5_store_qualifications a ON a.id=b.qualification_id WHERE a.store_id=?`,[id])
+    }
+    await db.execute('DELETE FROM h5_store_permission_history WHERE store_id=?',[id])
+    await db.execute('DELETE FROM h5_institutions WHERE site_key=?',[id])
+  }
 }

@@ -8,31 +8,25 @@ import { rows, transaction } from './db.js'
 import { HttpError } from './errors.js'
 import { applicationFrom, approvedApplication } from './institution-access.js'
 import { readPostImage } from './post-images.js'
-import { resolveSubject, ownedSite } from './publisher-subject.js'
+import { ownedSite } from './publisher-subject.js'
 
 export const publisherProfiles = Router()
 const params = z.object({ kind: z.enum(['store', 'org']), id: z.string().uuid() })
 
-async function readProfile(raw: unknown, owner?: string) {
-  const { kind, id } = params.parse(raw)
-  const store = kind === 'store'
-  const [subject] = await rows(
-    store
-      ? `SELECT s.name,s.phone,s.address,org.bio,s.logo_version AS avatarVersion FROM h5_stores s
-       LEFT JOIN h5_institutions org ON org.site_key=s.id AND org.owner_user_id=s.owner_user_id
-       WHERE s.id=? AND s.enabled=TRUE AND (? IS NULL OR s.owner_user_id=?)`
-      : `SELECT COALESCE(org.display_name,org.name) AS name,org.contact_phone AS phone,NULL AS address,org.bio,org.avatar_version AS avatarVersion FROM h5_institutions org
-       WHERE org.id=? AND org.site_key IS NULL AND (? IS NULL OR org.owner_user_id=?)`,
-    [id, owner ?? null, owner ?? null]
-  )
-  if (!subject) throw new HttpError(404, '主体不存在或暂不可用')
-  const qualifications = await rows(
-    `SELECT a.id,a.type,a.public_details AS publicDetails,a.phone ${applicationFrom}
-    WHERE ${store ? 'a.store_id=?' : 'org.id=? AND a.store_id IS NULL'} AND ${approvedApplication} ORDER BY a.submitted_at,a.id`,
-    [id]
-  )
-  if (!store && !owner && !qualifications.length) throw new HttpError(404, '机构暂无有效认证')
-  return { ...subject, phone: subject.phone || qualifications[0]?.phone || '', qualifications }
+async function storeFor(raw:unknown) {
+  const {kind,id}=params.parse(raw)
+  if(kind==='store')return id
+  const [link]=await rows("SELECT site_key AS id FROM h5_store_subject_links WHERE id=? AND site_key IS NOT NULL UNION SELECT store_id FROM h5_store_aliases WHERE kind='org' AND old_id=? LIMIT 1",[id,id])
+  if(!link) throw new HttpError(404,'门店不存在')
+  return String(link.id)
+}
+async function readProfile(raw:unknown,owner?:string) {
+  const id=await storeFor(raw)
+  const [subject]=await rows("SELECT name,phone,address,bio,logo_version AS avatarVersion FROM h5_stores WHERE id=? AND enabled=TRUE AND (? IS NULL OR owner_user_id=?)",[id,owner??null,owner??null])
+  if(!subject) throw new HttpError(404,'门店不存在或暂不可用')
+  const qualifications=await rows(`SELECT a.id,a.type,a.public_details AS publicDetails,site.phone ${applicationFrom}
+    WHERE a.store_id=? AND ${approvedApplication} ORDER BY a.submitted_at,a.id`,[id])
+  return {...subject,qualifications}
 }
 
 publisherProfiles.get('/:kind/:id', async (req, res) => res.json(await readProfile(req.params)))
@@ -40,19 +34,13 @@ publisherProfiles.get('/:kind/:id/mine', requireAuth, async (req, res) =>
   res.json(await readProfile(req.params, req.user.id))
 )
 publisherProfiles.get('/:kind/:id/avatar', async (req, res) => {
-  const { kind, id } = params.parse(req.params)
-  await readProfile(req.params)
-  const [row] = await rows(
-    kind === 'store'
-      ? 'SELECT logo_image AS avatar FROM h5_stores WHERE id=? AND enabled=TRUE'
-      : 'SELECT avatar FROM h5_institutions WHERE id=?',
-    [id]
-  )
+  const id=await storeFor(req.params)
+  const [row]=await rows('SELECT logo_image AS avatar FROM h5_stores WHERE id=? AND enabled=TRUE',[id])
   if (!row?.avatar) throw new HttpError(404, '暂无头像')
   res.type('webp').send(row.avatar)
 })
 publisherProfiles.put('/:kind/:id', requireAuth, async (req, res) => {
-  const { kind, id } = params.parse(req.params)
+  const id = await storeFor(req.params)
   const data = z
     .object({
       name: z.string().trim().min(2).max(120).optional(),
@@ -65,30 +53,18 @@ publisherProfiles.put('/:kind/:id', requireAuth, async (req, res) => {
     .parse(req.body)
   const avatar = data.avatar ? await readPostImage(data.avatar) : null
   await transaction(async (conn) => {
-    const site = kind === 'store' ? await ownedSite(conn, req.user.id, id) : undefined
-    const org = await resolveSubject(conn, req.user.id, site, site?.name || '', site ? undefined : id)
-    await conn.execute(
-      `UPDATE h5_institutions SET bio=?, display_name=COALESCE(?,display_name),contact_phone=COALESCE(?,contact_phone)
-      WHERE id=?`,
-      [data.bio, site ? null : (data.name ?? null), site ? null : (data.phone ?? null), org]
-    )
-    if (avatar && site) {
-      await conn.execute('UPDATE h5_stores SET logo_image=?,logo_version=? WHERE id=?',[avatar,randomUUID().replace(/-/g,'').slice(0,16),id])
-    } else if (avatar)
-      await conn.execute('UPDATE h5_institutions SET avatar=?,avatar_version=? WHERE id=?', [
-        avatar,
-        randomUUID(),
-        org,
-      ])
+    await ownedSite(conn, req.user.id, id)
+    await conn.execute('UPDATE h5_stores SET bio=? WHERE id=?',[data.bio,id])
+    if (avatar) await conn.execute('UPDATE h5_stores SET logo_image=?,logo_version=? WHERE id=?',[avatar,randomUUID().replace(/-/g,'').slice(0,16),id])
     for (const section of data.sections) {
       const [[allowed]] = await conn.execute<RowDataPacket[]>(
         `SELECT a.id ${applicationFrom}
-        WHERE a.id=? AND org.owner_user_id=? AND ${site ? 'a.store_id=?' : 'org.id=? AND a.store_id IS NULL'}
+        WHERE a.id=? AND org.owner_user_id=? AND a.store_id=?
         AND ${approvedApplication} FOR UPDATE`,
         [section.id, req.user.id, id]
       )
       if (!allowed) throw new HttpError(409, '资质已变化，请重新打开主页资料')
-      await conn.execute('UPDATE h5_institution_applications SET public_details=? WHERE id=?', [
+      await conn.execute('UPDATE h5_store_qualifications SET public_details=? WHERE id=?', [
         section.text,
         section.id,
       ])

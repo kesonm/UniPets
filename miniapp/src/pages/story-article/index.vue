@@ -14,6 +14,7 @@ import { pageLoad, submitAction } from '../../lib/page'
 import { listPets } from '../../lib/pets'
 import { choosePhotoPath, postPhotoLimitMb, readPhoto } from '../../lib/photo'
 import { publishingStoreOptions } from '../../lib/stores'
+import { checkPublishingIdentity } from '../../lib/qualification-home'
 import { useMenuLayout } from '../../lib/tab-page'
 
 const layout = useMenuLayout()
@@ -59,7 +60,6 @@ const activeArchivePreview = computed(() => (selectedAssetId.value ? assetPrevie
 const displayLocation = computed(() =>
   pickedLocation.value ? areaLabel(null, pickedLocation.value.district) : locationText.value.trim(),
 )
-const draftTargetStoreId = computed(() => storeId.value || initialStoreId.value)
 const effectivePetId = computed(() => selectedPetId.value || null)
 const hasReferenceImage = computed(() => Boolean(selectedAssetId.value || customImages.value.length))
 const hasContent = computed(() =>
@@ -67,7 +67,7 @@ const hasContent = computed(() =>
 )
 const canPublish = computed(
   () =>
-    !busy.value &&
+    !busy.value && !loading.value && !error.value &&
     !choosingPhoto.value &&
     hasReferenceImage.value &&
     Boolean(promptText.value.trim()),
@@ -114,11 +114,14 @@ watch(
 
 async function load() {
   if (!user.value) return
-  if (loadedDraft) return
+  if (loadedDraft) {
+    stores.value = await publishingStoreOptions('story', storeId.value)
+    return
+  }
   const [p, assetRes, options, myRes] = await Promise.all([
     listPets(),
     api<{ assets: Asset[] }>('/assets?kind=photo'),
-    publishingStoreOptions(),
+    publishingStoreOptions('story'),
     id.value ? api<{ stories: PersonalStory[] }>('/h5/my-stories') : Promise.resolve({ stories: [] }),
   ])
   pets.value = p
@@ -134,21 +137,24 @@ async function load() {
   if (!loadedDraft) {
     if (draftId.value) {
       const storeDraft = await getStoreDraft(draftId.value)
-      if (storeDraft.kind === 'story') {
-        const d = storeDraft.payload
-        const draftPetId = typeof d.petId === 'string' ? d.petId : ''
-        const draftPetPhotos = assetRes.assets.filter(a => a.petId === draftPetId)
-        if (draftPetId && draftPetPhotos.length) {
-          selectedPetId.value = draftPetId
-          const wantedAsset = typeof d.coverAssetId === 'string' ? d.coverAssetId : ''
-          selectedAssetId.value = draftPetPhotos.some(a => a.id === wantedAsset) ? wantedAsset : draftPetPhotos[0].id
-        }
-        title.value = typeof d.title === 'string' ? d.title : ''
-        const rawScenes = Array.isArray(d.scenes) && d.scenes.length ? d.scenes.map(String) : ['']
-        promptText.value = rawScenes.join('\n')
-        locationText.value = typeof d.locationLabel === 'string' ? d.locationLabel : ''
-        storeId.value = typeof d.storeId === 'string' ? d.storeId : initialStoreId.value
+      if (storeDraft.kind !== 'story' || (initialStoreId.value && initialStoreId.value !== storeDraft.storeId)) throw new Error('创作草稿与当前门店不匹配')
+      const d = storeDraft.payload
+      if (d.mediaType === 'video') {
+        uni.redirectTo({ url: '/pages/story-video/index?storeId=' + encodeURIComponent(storeDraft.storeId) + '&draftId=' + encodeURIComponent(storeDraft.id) })
+        return
       }
+      const draftPetId = typeof d.petId === 'string' ? d.petId : ''
+      const draftPetPhotos = assetRes.assets.filter(a => a.petId === draftPetId)
+      if (draftPetId && draftPetPhotos.length) {
+        selectedPetId.value = draftPetId
+        const wantedAsset = typeof d.coverAssetId === 'string' ? d.coverAssetId : ''
+        selectedAssetId.value = draftPetPhotos.some(a => a.id === wantedAsset) ? wantedAsset : draftPetPhotos[0].id
+      }
+      title.value = typeof d.title === 'string' ? d.title : ''
+      const rawScenes = Array.isArray(d.scenes) && d.scenes.length ? d.scenes.map(String) : ['']
+      promptText.value = rawScenes.join('\n')
+      locationText.value = typeof d.locationLabel === 'string' ? d.locationLabel : ''
+      storeId.value = storeDraft.storeId
       loadedDraft = true
     } else if (id.value) {
       const existing = myRes.stories.find(s => s.id === id.value)
@@ -177,7 +183,7 @@ async function load() {
       storeId.value = initialStoreId.value || ''
       loadedDraft = true
     }
-    if (!options.some(option => option.id === storeId.value)) storeId.value = ''
+    checkPublishingIdentity(options, storeId.value)
     initialSnapshot = currentSnapshot()
   }
 }
@@ -187,6 +193,9 @@ const { loading, error, refresh } = pageLoad(load, () => {
   photoAssets.value = []
   stores.value = []
   storeId.value = ''
+  title.value = promptText.value = selectedPetId.value = selectedAssetId.value = locationText.value = ''
+  pickedLocation.value = null
+  customImages.value = []
   loadedDraft = false
 })
 const { run, busy, error: actionError } = submitAction()
@@ -272,17 +281,17 @@ async function syncCustomImages(storyId: string) {
 }
 
 async function persistDraft(navigateBackAfter = false) {
-  if (choosingPhoto.value || busy.value) return
+  if (loading.value || error.value || choosingPhoto.value || busy.value) return
   if (!hasContent.value) {
     toast('请先选择参考图或填写提示词')
     return
   }
-  if (draftTargetStoreId.value) {
+  if (storeId.value) {
     await run(async () => {
       const effectiveTitle = title.value.trim() || promptText.value.trim().slice(0, 18) || '未命名图文草稿'
       const savedDraft = await saveStoreDraft({
         draftId: draftId.value || undefined,
-        storeId: draftTargetStoreId.value,
+        storeId: storeId.value,
         kind: 'story',
         title: effectiveTitle,
         excerpt: promptText.value.trim(),
@@ -294,7 +303,7 @@ async function persistDraft(navigateBackAfter = false) {
           scenes: [promptText.value.trim()],
           coverAssetId: selectedAssetId.value || null,
           locationLabel: displayLocation.value || null,
-          storeId: storeId.value || draftTargetStoreId.value,
+          storeId: storeId.value,
         },
       })
       draftId.value = savedDraft.id
@@ -309,7 +318,7 @@ async function persistDraft(navigateBackAfter = false) {
 }
 
 function save(publish: boolean, navigateBackAfter = false) {
-  if (choosingPhoto.value) return
+  if (loading.value || error.value || choosingPhoto.value) return
   return run(async () => {
     const petTarget = effectivePetId.value
     if (publish && !hasReferenceImage.value) throw new Error('请选择带照片的宠物档案或上传参考图')
@@ -384,7 +393,7 @@ function handleBack() {
         </view>
         <text class="studio-top-title">{{ id ? '编辑图文' : '图文创作' }}</text>
         <view
-          v-if="user"
+          v-if="user && !error"
           id="save-story-draft"
           :class="['studio-draft-btn', { disabled: busy || choosingPhoto || !hasContent }]"
           hover-class="studio-press"
@@ -401,7 +410,7 @@ function handleBack() {
       <LoginCard v-if="!user" />
     </view>
 
-    <template v-if="user">
+    <template v-if="user && !error">
       <view class="studio-body">
         <!-- 1. 参考图区（宠物档案照 + 自定义上传） -->
         <view class="ref-section">

@@ -2,21 +2,21 @@
 import { publicShare } from '../../lib/public-share'
 import { computed, ref } from 'vue'
 import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
-import { institutionContent, institutionPermissions } from '../../../../shared/institutions.mjs'
+import { institutionContent } from '../../../../shared/institutions.mjs'
 import { areaLabel, type Listing } from '../../../../src/h5/business'
 import UiIcon from '../../components/UiIcon.vue'
 import { api, go, productCover, servicePostImage } from '../../lib/client'
 import { institutionImage } from '../../lib/institutions'
 import { openMapPicker, type MapLocation } from '../../lib/location'
 import { pageLoad } from '../../lib/page'
-import { useApprovedPublisher } from '../../lib/qualifications'
+import { useStorePublisher, openPublicationForm } from '../../lib/stores'
 import { useMenuLayout } from '../../lib/tab-page'
 
 const notes = {
   hospice: '以无痛、尊严与少应激为核心的安宁陪伴',
   farewell: '一对一静谧相送，给最后一次相见应有的体面',
   storage: '阳光纪念格位、生命晶石与生态树葬安放',
-  blessing: '祈福地点、活动时间及参与方式由发布机构提供',
+  blessing: '祈福地点、活动时间及参与方式由发布门店提供',
 }
 type MemorialType = keyof typeof notes
 
@@ -39,10 +39,10 @@ function chooseType(type:MemorialType){
   contentType.value=type
   void refresh()
 }
-const publisher = useApprovedPublisher(grant => institutionPermissions[grant.type]?.includes(contentType.value))
+const publisher = useStorePublisher(() => contentType.value)
 
 function openPublisher() {
-  if (publisher.value) go('institution-publish', { id: publisher.value.id, type: contentType.value })
+  openPublicationForm(publisher.value, contentType.value)
 }
 
 const { error, loading, refresh } = pageLoad(async () => {

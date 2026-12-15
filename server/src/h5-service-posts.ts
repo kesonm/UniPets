@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { serviceSorts, sortsByDistance, type ServiceCoordinates, type ServiceSort } from '../../shared/h5-discovery.mjs'
 import { legacyDistricts } from '../../shared/h5-districts.mjs'
 import { optionalAuth, requireAuth } from './auth.js'
-import { catalogVenue, createCatalogItem, servicePostVisible as visible } from './catalog.js'
+import { catalogRequestKey, previousSubmission, catalogVenue, createCatalogItem, servicePostVisible as visible } from './catalog.js'
 import { db, rows, transaction } from './db.js'
 import { coordinatesInput, districtInput, districtsInServiceRegion, serviceRegionInput } from './districts.js'
 import { HttpError } from './errors.js'
@@ -127,7 +127,7 @@ h5ServicePostsRouter.get(route, optionalAuth, async (req, res) => {
 })
 h5ServicePostsRouter.post(route, requireAuth, async (req,res) => {
   const item = z.object({
-    storeId:uuid, category:serviceCategoryId,
+    storeId:uuid, category:serviceCategoryId, requestKey:catalogRequestKey,
     title:z.string().trim().min(1,'请填写服务名称').max(120),
     description:z.string().trim().min(1,'请填写服务详情').max(5000),
     priceCents:z.number().int().min(1).max(10_000_000).nullable().default(null),
@@ -135,6 +135,8 @@ h5ServicePostsRouter.post(route, requireAuth, async (req,res) => {
   }).strict().parse(req.body)
   await checkServiceCategory(item.category)
   const id = await transaction(async conn => {
+    const previous = await previousSubmission(conn, req.user.id, item, 'services')
+    if (previous) return previous.id
     const [[store]] = await conn.execute<(RowDataPacket & StoreContact & {name:string})[]>(`SELECT
       name,phone,area,city_code AS cityCode,district_code AS districtCode FROM h5_stores
       WHERE id=? AND owner_user_id=? AND enabled=TRUE FOR SHARE`, [item.storeId,req.user.id])

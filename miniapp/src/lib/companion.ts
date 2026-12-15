@@ -6,7 +6,7 @@ import {
   timeOfDay,
   type CompanionMessage,
 } from '../../../shared/companion.mjs'
-import { api, user } from './client'
+import { api, toast, user } from './client'
 import { currentDeskPet, deskPetEnabled, deskPetId } from './desk-pet'
 import { browseDistrict } from './location'
 
@@ -17,7 +17,7 @@ export const companionAction = ref<CompanionActionState | null>(null)
 export const checkedInToday = ref(false)
 
 let checkinLoadedKey = ''
-let checkinInflight: Promise<void> | null = null
+let checkinInflight: { key: string; promise: Promise<void> } | undefined
 
 function shanghaiDay() {
   const d = new Date(Date.now() + 8 * 3600_000)
@@ -25,39 +25,66 @@ function shanghaiDay() {
 }
 
 export function setCheckedInToday(done: boolean) {
-  checkedInToday.value = done
-  if (user.value?.id) checkinLoadedKey = `${user.value.id}:${shanghaiDay()}`
+  checkinInflight = undefined
+  const key = user.value?.id ? `${user.value.id}:${shanghaiDay()}` : ''
+  // A pre-sign-in status request can finish after the claim has committed.
+  if (key && key === checkinLoadedKey && checkedInToday.value && !done) return
+  checkedInToday.value = Boolean(key && done)
+  checkinLoadedKey = key
 }
 
-export async function syncCheckinStatus(force = false) {
+export async function syncCheckinStatus() {
   const uid = user.value?.id
   if (!uid) {
-    checkedInToday.value = false
-    checkinLoadedKey = ''
+    setCheckedInToday(false)
     return
   }
   const key = `${uid}:${shanghaiDay()}`
-  if (!force && checkinLoadedKey === key) return
-  if (checkinInflight) return checkinInflight
-  checkinInflight = api<{ checkedIn: boolean }>('/h5/catalog/partners/rewards')
+  if (checkinLoadedKey === key) return
+  if (checkinInflight?.key === key) return checkinInflight.promise
+  checkedInToday.value = false
+  checkinLoadedKey = ''
+  const promise = api<{ checkedIn: boolean }>('/h5/catalog/partners/rewards?statusOnly=1')
     .then(result => {
-      if (user.value?.id === uid) {
-        checkedInToday.value = Boolean(result.checkedIn)
-        checkinLoadedKey = key
+      if (checkinInflight?.promise === promise && key === `${user.value?.id}:${shanghaiDay()}`) {
+        setCheckedInToday(result.checkedIn)
       }
     })
     .catch(() => {})
     .finally(() => {
-      checkinInflight = null
+      if (checkinInflight?.promise === promise) checkinInflight = undefined
     })
-  return checkinInflight
+  checkinInflight = { key, promise }
+  return promise
+}
+
+export async function claimDailyPoints(summary: { balance: number; checkedIn: boolean; day?: string; checkedDays?: string[] }) {
+  const uid = user.value?.id
+  if (!uid || summary.checkedIn) return
+  const receipt = await api<{ day?: string; awardedPoints?: number; balance?: number }>('/h5/catalog/partners/checkin', 'POST')
+  if (user.value?.id !== uid) return
+  summary.day = receipt.day || shanghaiDay()
+  summary.checkedIn = true
+  summary.checkedDays = Array.from(new Set([...(summary.checkedDays || []), summary.day]))
+  setCheckedInToday(true)
+  if (typeof receipt.balance === 'number') {
+    summary.balance = receipt.balance
+  } else {
+    // An older API only returns {ok:true}. Never invent an award when retrying.
+    const wallet = await api<{ balance: number }>('/h5/catalog/partners/rewards').catch(() => null)
+    if (user.value?.id !== uid) return
+    if (!wallet) return toast('签到已确认，请重新打开查看余额')
+    summary.balance = wallet.balance
+  }
+  if (receipt.awardedPoints === 0) toast('已签到，无需重复领取')
+  else toast(receipt.awardedPoints ? `签到成功 +${receipt.awardedPoints} 积分` : '签到已确认')
 }
 
 const blockedRoutes = new Set([
   'pages/profile/index',
   'pages/pet-edit/index',
   'pages/stores/index',
-  'pages/store-jobs/index',
+  'pkg-channels/store-jobs/index',
 ])
 
 let bubbleTimer: ReturnType<typeof setTimeout> | undefined

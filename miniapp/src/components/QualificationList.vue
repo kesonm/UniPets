@@ -25,7 +25,10 @@ const rows = computed(() => qualificationIds.map(type => {
   const history = props.records.filter(record => record.type === type)
   const active = history.find(record => record.status === 'approved' || record.status === 'pending')
   const record = active ?? history[0]
-  return { type, active, record, action: record ? '重新认证' : '去认证' }
+  const expires = active?.status === 'approved' && active.expiresAt ? Date.parse(active.expiresAt) : NaN
+  const expiry = Number.isFinite(expires) ? new Date(expires + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ') : ''
+  const expired = Boolean(expiry && !active?.available && expires <= Date.now())
+  return { type, active, record, expiry, expired, action: record ? '重新认证' : '去认证' }
 }))
 
 function apply(row: (typeof rows.value)[number]) {
@@ -50,9 +53,10 @@ function apply(row: (typeof rows.value)[number]) {
       <view class="qualification-copy">
         <text class="qualification-name">{{ qualifications[row.type].label }}</text>
         <text class="qualification-status" :class="row.record?.status">
-          {{ row.record ? applicationStatuses[row.record.status] : '未认证' }}
+          {{ row.expired ? '已到期' : row.record ? applicationStatuses[row.record.status] : '未认证' }}
         </text>
-        <text v-if="row.active && !row.active.available" class="qualification-note">经营地点已变更或暂停</text>
+        <text v-if="row.expiry" class="qualification-note">有效期至 {{ row.expiry }}（北京时间）</text>
+        <text v-if="row.active && !row.active.available && !row.expired" class="qualification-note">经营地点已变更或暂停</text>
         <text v-if="row.record?.reason" class="qualification-note">{{ row.record.reason }}</text>
       </view>
       <button v-if="row.active" class="withdraw-action" :disabled="busy" @tap.stop="emit('withdraw', row.active)">

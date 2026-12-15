@@ -8,6 +8,7 @@ import { createApp } from '../src/app.js'
 import { removeFile } from '../src/assets.js'
 import { config } from '../src/config.js'
 import { db, rows } from '../src/db.js'
+import { paidCartFixture } from './cart-fixture.js'
 
 test('admin management updates the same records used by the customer APIs', {timeout:30_000}, async () => {
   const server = createApp().listen(0,'127.0.0.1')
@@ -158,7 +159,9 @@ test('admin management updates the same records used by the customer APIs', {tim
 
     const productRecord = (await admin('/products?q='+suffix)).data.items[0]
     const orderInput = {requestKey:randomUUID(),items:[{itemId:productId,quantity:1,unitCents:2590}]}
-    assert.equal((await request('/h5/orders','POST',orderInput,member.cookie)).status,200)
+    assert.equal((await request('/h5/orders','POST',orderInput,member.cookie)).status,402)
+    assert.equal((await admin('/products?q='+suffix)).data.items[0].stock,productRecord.stock)
+    await paidCartFixture(member.id,orderInput,2590)
     assert.equal((await admin('/products/'+productId,'PUT',{
       ...listing,updatedAt:productRecord.updatedAt,expectedStock:productRecord.stock,
     })).status,409)

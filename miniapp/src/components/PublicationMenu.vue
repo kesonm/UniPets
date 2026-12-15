@@ -1,26 +1,28 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { InstitutionApplication } from '../../../shared/institutions.mjs'
+import { openPublicationForm } from '../lib/stores'
 import { user } from '../lib/client'
-import { canPublish, openPublicationForm, publicationLabel, type HomeSection } from '../lib/qualification-home'
+import { storePublicationOptions, publicationLabel, type PublicationAction, type StorePublisher } from '../lib/qualification-home'
 import UiIcon from './UiIcon.vue'
 
-const props = defineProps<{ section: HomeSection; grant: InstitutionApplication }>()
-const actions = computed(() => props.section.actions.filter(action => canPublish(props.grant, action)))
+const props = defineProps<{ section: { actions: PublicationAction[] }; publisher: StorePublisher }>()
+const actions = computed(() => storePublicationOptions(props.publisher)
+  .map(option => option.action)
+  .filter(action => props.section.actions.includes(action)))
 function choose() {
   const choices = actions.value
-  if (choices.length === 1) return openPublicationForm(props.grant, choices[0])
-  const owner = user.value?.id, grantId = props.grant.id
+  if (choices.length === 1) return openPublicationForm(props.publisher, choices[0])
+  const owner = user.value?.id, storeId = props.publisher.storeId
   if (choices.length) uni.showActionSheet({
     itemList: choices.map(publicationLabel),
     success: ({tapIndex}) => {
-      if (owner === user.value?.id && grantId === props.grant.id && choices[tapIndex]) openPublicationForm(props.grant, choices[tapIndex])
+      if (owner === user.value?.id && storeId === props.publisher.storeId && choices[tapIndex]) openPublicationForm(props.publisher, choices[tapIndex])
     },
   })
 }
 </script>
 <template>
-  <button v-if="actions.length" id="qualification-publish" class="publish" @tap="choose">
+  <button v-if="actions.length" id="section-publish" class="publish" @tap="choose">
     <UiIcon name="plus" :size="12" />
     <text>{{ actions.length === 1 ? '发布' + publicationLabel(actions[0]) : '发布内容' }}</text>
   </button>

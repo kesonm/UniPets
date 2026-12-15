@@ -1,19 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import {
-  institutionContent, isClinical,
-  institutionPermissions,
-  institutionTypes,
-  type ContentType,
-  type InstitutionApplication,
-} from '../../../../shared/institutions.mjs'
+import { institutionContent, type ContentType } from '../../../../shared/institutions.mjs'
 import { businessModules } from '../../../../src/h5/business'
 import { transportVenue } from '../../../../src/h5/transport-routes'
-import { categories } from '../../../../src/h5/catalog'
 import { api, message, toast, user } from '../../lib/client'
 import { chooseNativeLocation } from '../../lib/district'
-import { institutionsPath } from '../../lib/institutions'
+import { requireStorePublisher } from '../../lib/stores'
+import { usePublicationKey } from '../../lib/publication-key'
+import type { StorePublisher } from '../../lib/qualification-home'
 import { pageLoad, submitAction } from '../../lib/page'
 import { postPhotoLimitMb, readPhoto } from '../../lib/photo'
 import ChoiceField from '../../components/ChoiceField.vue'
@@ -21,13 +16,12 @@ import LoginCard from '../../components/LoginCard.vue'
 import LoadState from '../../components/LoadState.vue'
 import PostPhotoPicker from '../../components/PostPhotoPicker.vue'
 
-const id = ref(''),
-  application = ref<InstitutionApplication>()
+const storeId = ref('')
+const publisher = ref<StorePublisher>()
 const type = ref<ContentType>(),
   title = ref(''),
   description = ref(''),
   venue = ref('')
-const fixedType = ref<ContentType>()
 const petType = ref('')
 const petName = ref('')
 const city = ref('')
@@ -43,44 +37,33 @@ const date = ref(''),
 const point = ref<{ latitude: number; longitude: number }>(),
   images = ref<string[]>([]),
   choosing = ref(false)
-const options = computed(() =>
-  application.value
-    ? institutionPermissions[application.value.type].map((id) => ({
-        id,
-        label: institutionContent[id].label,
-      }))
-    : []
-)
 const template = computed(() => (type.value ? institutionContent[type.value] : undefined))
 const enrollment = computed(() => template.value?.kind === 'enrollment')
-const product = computed(() => template.value?.kind === 'product')
-const productCategory = ref('food'),
-  stock = ref('')
-let requestKey = ''
-watch(
-  [type, title, description, venue, originCity, destinationCity, date, time, price, seats, productCategory, stock, images, point, petType, petName, city, requirements],
-  () => {
-    requestKey = ''
-  },
-  { deep: true }
-)
-const productOptions = categories.filter((option) => ['food', 'care', 'toys', 'culture'].includes(option.id))
-onLoad((o) => {
-  id.value = o?.id || ''
-  if(o?.type && Object.prototype.hasOwnProperty.call(institutionContent,o.type)) fixedType.value = type.value = o.type as ContentType
+const storeAddress = computed(() => template.value?.module === 'medical' || type.value === 'hospice')
+const requestKey = usePublicationKey(() => [
+  storeId.value, type.value, title.value, description.value, venue.value, originCity.value,
+  destinationCity.value, date.value, time.value, price.value, seats.value, images.value, point.value,
+  petType.value, petName.value, city.value, requirements.value,
+])
+onLoad(o => {
+  storeId.value = o?.storeId || ''
+  if (o?.type && Object.prototype.hasOwnProperty.call(institutionContent, o.type)) type.value = o.type as ContentType
+  else uni.redirectTo({ url: '/pages/institution-hub/index?mode=publish' })
 })
 const { busy, run, error: actionError } = submitAction()
 const { error, loading, refresh } = pageLoad(
   async () => {
-    if (!user.value) return
-    const { items } = await api<{ items: InstitutionApplication[] }>(institutionsPath + '/workspace')
-    application.value = items.find((a) => a.id === id.value && a.status === 'approved' && a.available)
-    if (!application.value) throw new Error('此项资质暂不可用于发布，请在「我的」查看对应资质')
-    if (fixedType.value && !options.value.some(o => o.id === fixedType.value)) throw new Error('当前资质没有这项发布权限')
-    if (!options.value.some((o) => o.id === type.value)) type.value = options.value[0]?.id
+    if (!user.value || !type.value) return
+    const current = await requireStorePublisher(type.value, storeId.value)
+    storeId.value = current.storeId
+    if (type.value === 'goods') {
+      uni.redirectTo({ url: '/pages/store-product/index?storeId=' + encodeURIComponent(current.storeId) })
+      return
+    }
+    publisher.value = current
   },
   () => {
-    application.value = undefined
+    publisher.value = undefined
     title.value = ''
     description.value = ''
     images.value = []
@@ -94,9 +77,6 @@ const { error, loading, refresh } = pageLoad(
     seats.value = ''
   }
 )
-watch(type, () => {
-  actionError.value = ''
-})
 async function chooseVenue() {
   const page = getCurrentPages().slice(-1)[0]
   try {
@@ -109,18 +89,14 @@ async function chooseVenue() {
   }
 }
 function publish() {
-  if (!template.value || !application.value) return
+  const owner = user.value?.id
+  if (!owner || !template.value || !publisher.value || loading.value || error.value) return
   return run(async () => {
     const amount = price.value.trim(),
       count = seats.value.trim()
     if (type.value === 'place' && !routeVenue.value) throw new Error('请填写两个不同的城市作为起点和终点')
     if (amount && (!/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) > 100000))
       throw new Error('请输入有效的价格，最多两位小数')
-    if (
-      product.value &&
-      (!Number(amount) || !/^\d+$/.test(stock.value) || Number(stock.value) > 100000 || !images.value.length)
-    )
-      throw new Error('商品请填写价格、库存并上传主图')
     if (enrollment.value && count && (!/^\d+$/.test(count) || Number(count) < 1 || Number(count) > 100000))
       throw new Error('请填写 1 至 100000 的整数名额')
     let startsAt: string | null = null
@@ -131,17 +107,13 @@ function publish() {
     }
     if (type.value === 'adoption' && (!petType.value || !city.value.trim() || !requirements.value.trim())) throw new Error('请补齐宠物类型、城市和领养条件')
     const photos = await Promise.all(images.value.map((path) => readPhoto(path, postPhotoLimitMb)))
-    requestKey ||=
-      Date.now().toString(36) +
-      '-' +
-      Math.random().toString(36).slice(2) +
-      '-' +
-      Math.random().toString(36).slice(2)
+    if (owner !== user.value?.id) return
     const result = await api<{ id: string; module: string }>(
-      institutionsPath + '/applications/' + id.value + '/publications',
+      '/h5/stores/mine/publications',
       'POST',
       {
-        requestKey,
+        storeId: storeId.value,
+        requestKey: requestKey(),
         type: type.value,
         ...(type.value === 'adoption' ? {adoption:{ petName:petName.value, petType:petType.value, city:city.value, requirements:requirements.value }} : {}),
         title: title.value,
@@ -149,8 +121,7 @@ function publish() {
         venue: type.value === 'place' ? routeVenue.value : venue.value,
         location: type.value === 'place' ? undefined : point.value,
         startsAt,
-        stock: product.value ? Number(stock.value) : enrollment.value && count ? Number(count) : null,
-        ...(product.value ? { productCategory: productCategory.value } : {}),
+        stock: enrollment.value && count ? Number(count) : null,
         priceCents:
           template.value?.module !== 'charity' && Number(amount) > 0
             ? Math.round(Number(amount) * 100)
@@ -181,32 +152,14 @@ function publish() {
     <LoginCard v-if="!user" />
     <template v-else>
       <LoadState :error="error" :loading="loading" @retry="refresh" />
-      <template v-if="application && template && !error">
+      <template v-if="publisher && template && !error">
         <view class="card">
-          <text class="heading">发布到 · {{ application.subjectName || application.storeName || application.name }}</text>
-          <text class="sub">
-            {{ institutionTypes[application.type] }}
-          </text>
+          <text class="heading">发布到 · {{ publisher.storeName }}</text>
         </view>
         <view class="card">
           <text class="label">发布类型</text>
-          <text v-if="fixedType" class="line">{{ template.label }}</text>
-          <ChoiceField v-else
-            :model-value="type || ''"
-            :options="options"
-            @update:model-value="type = $event as ContentType"
-          />
-          <text class="sub">
-            展示于机构主页和「{{
-              template.module === 'shop' ? '线上超市' : businessModules[template.module].title
-            }}」
-          </text>
-          <template v-if="product">
-            <text class="label">商品分类</text>
-            <ChoiceField v-model="productCategory" :options="productOptions" />
-            <text class="label">库存</text>
-            <input v-model="stock" :always-embed="true" type="number" maxlength="6" placeholder="可售数量" />
-          </template>
+          <text class="line">{{ template.label }}</text>
+          <text v-if="template.module !== 'shop'" class="sub">展示于门店主页和「{{ businessModules[template.module].title }}」</text>
           <template v-if="type === 'adoption'">
             <text class="label">宠物类型</text><ChoiceField v-model="petType" :options="petOptions" placeholder="选择宠物类型" />
             <text class="label">宠物名字（选填）</text><input v-model="petName" :always-embed="true" maxlength="60" placeholder="这只宠物叫什么" />
@@ -226,9 +179,9 @@ function publish() {
           </template>
           <template v-else>
             <text class="label">地点</text>
-            <text v-if="isClinical(application.type)" class="line">{{ application.siteAddress }}</text>
+            <text v-if="storeAddress" class="line">{{ publisher.address || '使用门店地址' }}</text>
             <button v-else class="small" @tap="chooseVenue">
-              {{ venue || application.siteAddress || '地图选择地点（选填）' }}
+              {{ venue || publisher.address || '地图选择地点（选填）' }}
             </button>
           </template>
           <template v-if="enrollment">
@@ -251,14 +204,13 @@ function publish() {
             />
           </template>
           <template v-if="template.module !== 'charity'">
-            <text class="label">{{ product ? '商品单价（元）' : '价格（元，选填）' }}</text>
+            <text class="label">价格（元，选填）</text>
             <input v-model="price" :always-embed="true" type="digit" maxlength="9" placeholder="例如 59.90" />
           </template>
           <PostPhotoPicker
             v-model="images"
             v-model:choosing="choosing"
-            :label="product ? '商品图片（首张作为主图）' : '内容配图'"
-            :required="product"
+            label="内容配图"
             :disabled="busy"
           />
           <text v-if="actionError" class="error">{{ actionError }}</text>

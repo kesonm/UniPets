@@ -9,6 +9,8 @@ import AdminRecommendationLabels from './AdminRecommendationLabels.vue'
 import AdminServiceCategories from './AdminServiceCategories.vue'
 import AdminStoreJobs from './AdminStoreJobs.vue'
 import AdminInstitutions from './AdminInstitutions.vue'
+import AdminStorePermissions from './AdminStorePermissions.vue'
+import AdminQualificationHistory from './AdminQualificationHistory.vue'
 import AdminPartners from './AdminPartners.vue'
 import AdminPromotionBoard from './AdminPromotionBoard.vue'
 import AdminSupportInbox from './AdminSupportInbox.vue'
@@ -16,7 +18,17 @@ import { canReview, detailTitle, recordAction, sections, tableCells, type AdminR
 import './admin.css'
 
 const logo = import.meta.env.BASE_URL + 'assets/brand-mark.png?v=20261126'
-const fromHash = () => sections.find(section => location.hash === '#'+section.id) ?? sections[0]
+const storeTabs = [
+  {id:'stores',label:'门店列表'},
+  {id:'stores/institutions',label:'资质审核'},
+  {id:'stores/permissions',label:'发布权限配置'},
+  {id:'stores/history',label:'资质变更记录'},
+] as const
+const storeTabFromHash = () => storeTabs.find(tab => location.hash === '#'+tab.id)?.id
+const fromHash = () => {
+  const id = storeTabFromHash() ? 'stores' : location.hash.slice(1)
+  return sections.find(section => section.id === id) ?? sections[0]
+}
 const active = ref(fromHash())
 const supportInbox = ref(location.hash === '#support')
 const user = ref<User|null>(null)
@@ -39,8 +51,8 @@ const working = ref('')
 const drawer = ref<{record?:AdminRecord}|null>(null)
 const categoryManager = ref(false)
 const isStores = computed(() => active.value.id === 'stores')
-const storeTab = ref<'stores'|'jobs'|'institutions'|'partners'>('institutions')
-const isStoreJobs = computed(() => isStores.value && storeTab.value === 'jobs')
+const storeTab = ref(storeTabFromHash() ?? 'stores')
+const permissionEditor = ref<InstanceType<typeof AdminStorePermissions>>()
 const postTab = ref<'posts'|'labels'>('posts')
 const isRecommendationLabels = computed(() => active.value.id === 'posts' && postTab.value === 'labels')
 const listTitle = computed(() => isStores.value ? '门店列表' : active.value.title+'列表')
@@ -59,7 +71,7 @@ const errorMessage = (cause: unknown, fallback: string) => cause instanceof Erro
 let revision = 0
 
 async function load() {
-  if (!user.value || active.value.id==='home-promotions' || supportInbox.value || (isStores.value && storeTab.value!=='stores') || isRecommendationLabels.value) return
+  if (!user.value || !active.value.columns.length || supportInbox.value || (isStores.value && storeTab.value!=='stores') || isRecommendationLabels.value) return
   const current = ++revision
   loading.value = true
   listError.value = ''
@@ -102,18 +114,29 @@ watch([keyword,state,page],() => {
 })
 
 function navigate() {
+  if (permissionEditor.value && !permissionEditor.value.canLeave()) {
+    history.replaceState(history.state,'','#'+storeTab.value)
+    return
+  }
   const wasSupport = supportInbox.value
   supportInbox.value = location.hash === '#support'
+  storeTab.value = storeTabFromHash() ?? 'stores'
   active.value = fromHash()
   navigationOpen.value = false
   if (wasSupport && !supportInbox.value && active.value.id === 'users') void load()
 }
-watch(active,() => {
+watch([active,storeTab],([section],[previous]) => {
+  revision++
+  loading.value = false
+  if (section === previous) {
+    if (storeTab.value === 'stores') void load()
+    return
+  }
   drawer.value = null
   categoryManager.value = false
-  storeTab.value = 'institutions'
   postTab.value = 'posts'
   records.value = []
+  hasMore.value = false
   search.value = ''
   state.value = ''
   filterRecords()
@@ -153,7 +176,7 @@ function expired() {
 }
 
 async function logout() {
-  if (sessionBusy.value) return
+  if (sessionBusy.value || (permissionEditor.value && !permissionEditor.value.canLeave())) return
   sessionBusy.value = true
   try {
     await api('/auth/logout',{method:'POST',body:{}})
@@ -264,16 +287,10 @@ onBeforeUnmount(() => {
           <a href="#users" class="admin-button" :class="{'admin-primary':!supportInbox}" :aria-current="!supportInbox ? 'page' : undefined">用户列表</a>
           <a href="#support" class="admin-button" :class="{'admin-primary':supportInbox}" :aria-current="supportInbox ? 'page' : undefined">客服消息</a>
         </nav>
-        <div v-else-if="isStores" class="admin-section-tabs" role="group" aria-label="门店管理栏目">
-          <button class="admin-button" :class="{'admin-primary':storeTab==='stores'}" type="button" :aria-pressed="storeTab==='stores'"
-            @click="storeTab='stores'; load()">门店列表</button>
-          <button class="admin-button" :class="{'admin-primary':storeTab==='institutions'}" type="button" :aria-pressed="storeTab==='institutions'"
-            @click="storeTab='institutions'">资质审核</button>
-          <button class="admin-button" :class="{'admin-primary':isStoreJobs}" type="button" :aria-pressed="isStoreJobs"
-            @click="storeTab='jobs'">招聘岗位</button>
-          <button class="admin-button" :class="{'admin-primary':storeTab==='partners'}" type="button"
-            @click="storeTab='partners'">合作与积分</button>
-        </div>
+        <nav v-else-if="isStores" class="admin-section-tabs admin-store-tabs" aria-label="门店管理栏目">
+          <a v-for="tab in storeTabs" :key="tab.id" :href="'#'+tab.id" class="admin-button"
+            :class="{'admin-primary':storeTab===tab.id}" :aria-current="storeTab===tab.id ? 'page' : undefined">{{ tab.label }}</a>
+        </nav>
         <div v-else-if="active.id==='posts'" class="admin-section-tabs" role="group" aria-label="动态管理栏目">
           <button class="admin-button" :class="{'admin-primary':postTab==='posts'}" type="button" :aria-pressed="postTab==='posts'"
             @click="postTab='posts'; load()">动态列表</button>
@@ -282,9 +299,11 @@ onBeforeUnmount(() => {
         </div>
         <AdminSupportInbox v-if="supportInbox" />
         <AdminPromotionBoard v-else-if="active.id==='home-promotions'" />
-        <AdminStoreJobs v-else-if="isStoreJobs" />
-        <AdminInstitutions v-else-if="isStores && storeTab==='institutions'" />
-        <AdminPartners v-else-if="isStores && storeTab==='partners'" />
+        <AdminStoreJobs v-else-if="active.id==='jobs'" />
+        <AdminPartners v-else-if="active.id==='partners'" />
+        <AdminInstitutions v-else-if="isStores && storeTab==='stores/institutions'" />
+        <AdminStorePermissions v-else-if="isStores && storeTab==='stores/permissions'" ref="permissionEditor" />
+        <AdminQualificationHistory v-else-if="isStores && storeTab==='stores/history'" />
         <AdminRecommendationLabels v-else-if="isRecommendationLabels" />
         <div v-else :class="{'admin-store-workspace':isStores}">
           <section class="admin-panel" :class="{'admin-bound-stores':isStores}" :aria-label="listTitle" :aria-busy="loading">

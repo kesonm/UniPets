@@ -3,7 +3,7 @@ import { Router } from 'express'
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { z } from 'zod'
 import { requireAuth } from './auth.js'
-import { createCatalogItem } from './catalog.js'
+import { catalogRequestKey, createCatalogItem, previousSubmission } from './catalog.js'
 import { storeGrant } from './institution-access.js'
 import { rows, transaction } from './db.js'
 import { HttpError } from './errors.js'
@@ -106,6 +106,7 @@ h5StoreDraftsRouter.post('/catalog/store-products', requireAuth, async (req, res
       mainImages: z.array(singleImageString).max(5, '商品主图最多 5 张').optional(),
       detailImages: z.array(singleImageString).max(10, '商品详情图最多 10 张').optional(),
       pendingMedia: z.boolean().optional(),
+      requestKey: catalogRequestKey,
     })
     .strict()
     .parse(req.body)
@@ -151,10 +152,19 @@ h5StoreDraftsRouter.post('/catalog/store-products', requireAuth, async (req, res
   )
 
   const created = await transaction(async conn => {
+    const previous = await previousSubmission(conn, req.user.id, body, 'shop')
+    if (previous) {
+      const [variants] = await conn.execute<RowDataPacket[]>(
+        'SELECT id FROM h5_product_skus WHERE item_id=? ORDER BY position',
+        [previous.id],
+      )
+      return { ...previous, skuIds: variants.map(row => row.id) }
+    }
     const store = await requireOwnedStore(conn, body.storeId, req.user.id, true)
     const itemId = await createCatalogItem(
       {
         module: 'shop',
+        requestKey: body.requestKey,
         category: body.category ?? 'culture',
         storeCategory: normalizedStoreCategory,
         kind: 'product',
@@ -311,7 +321,7 @@ h5StoreDraftsRouter.post('/catalog/store-products/:id/publish', requireAuth, asy
     if (mainCount < 1 || mainCount > 5) throw new HttpError(400, '请上传 1～5 张商品主图')
     if (detailCount < 1 || detailCount > 10) throw new HttpError(400, '请上传 1～10 张商品详情图')
     const grant = await storeGrant(conn, item.storeId, req.user.id, 'petStore')
-    await conn.execute('UPDATE h5_catalog_items SET institution_application_id=IF(published,institution_application_id,?), published=TRUE, updated_at=UTC_TIMESTAMP(3) WHERE id=?', [grant,itemId])
+    await conn.execute('UPDATE h5_catalog_items SET original_qualification_id=COALESCE(original_qualification_id,?), institution_application_id=?, published=TRUE, updated_at=UTC_TIMESTAMP(3) WHERE id=?', [grant,grant,itemId])
   })
   res.json({ id: itemId, published: true })
 })

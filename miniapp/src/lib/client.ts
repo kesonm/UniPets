@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import type { User } from '../../../src/lib/types'
 import { readPhoto } from './photo'
+import { pagePath } from './routes'
 
 const sessionKey = 'petcloud.wx.session.v1'
 type Session = { token: string; user: User }
@@ -120,7 +121,7 @@ export function go(page: string, args: Record<string, string> = {}) {
   const query = Object.entries(args)
     .map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v))
     .join('&')
-  uni.navigateTo({ url: '/pages/' + page + '/index' + (query ? '?' + query : '') })
+  uni.navigateTo({ url: pagePath(page) + (query ? '?' + query : '') })
 }
 export function petsTab() {
   go('pets')

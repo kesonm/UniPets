@@ -3,7 +3,7 @@ import type { BoundStore } from '../../../src/h5/types'
 import { go } from '../lib/client'
 import UiIcon from './UiIcon.vue'
 
-defineProps<{ store: BoundStore; canRecruit?: boolean; draftCount?: number; jobSummary?: string; editLabel?: string }>()
+defineProps<{ store: BoundStore; canRecruit?: boolean; canPublish?: boolean; draftCount?: number; jobSummary?: string; editLabel?: string }>()
 defineEmits<{ edit: []; display: []; published: [] }>()
 
 </script>
@@ -19,7 +19,7 @@ defineEmits<{ edit: []; display: []; published: [] }>()
     <button id="manage-qualifications" class="settings-row" @tap="go('institution-hub',{mode:'qualifications'})">
       <view class="row-icon mint"><UiIcon name="entry-education" :size="17" /></view><text class="row-copy">资质管理</text><UiIcon name="right" :size="12" />
     </button>
-    <button v-if="store.enabled" id="manage-publish" class="settings-row" @tap="go('institution-hub',{mode:'publish'})">
+    <button v-if="canPublish" id="manage-publish" class="settings-row" @tap="go('institution-hub',{mode:'publish'})">
       <view class="row-icon gold"><UiIcon name="entry-stories" :size="17" /></view><text class="row-copy">发布内容</text><UiIcon name="right" :size="12" />
     </button>
     <button v-if="store.enabled" id="manage-published" class="settings-row" @tap="$emit('published')">

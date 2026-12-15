@@ -10,6 +10,7 @@ import type { Pet, Asset } from '../../../../src/lib/types'
 import { api, user, go, publicImage, confirm, toast, downloadAsset } from '../../lib/client'
 import { deleteStoreDraft, getStoreDraft, saveStoreDraft } from '../../lib/drafts'
 import { publishingStoreOptions } from '../../lib/stores'
+import { checkPublishingIdentity } from '../../lib/qualification-home'
 import { listPets } from '../../lib/pets'
 import { pageLoad, submitAction } from '../../lib/page'
 import { homeImage } from '../../lib/home'
@@ -25,7 +26,9 @@ import UiIcon from '../../components/UiIcon.vue'
 const layout = useMenuLayout()
 const mode = ref('all'),
   id = ref(''),
+  searchText = ref(''),
   query = ref(''),
+  feedSearchOpen = ref(false),
   sort = ref('recommended'),
   page = ref(1),
   more = ref(false)
@@ -63,7 +66,6 @@ const draftHydrated = ref(false)
 const restoringDraft = ref(false)
 const stores = ref<{id:string;label:string}[]>([])
 const editingStore = ref(false)
-const draftTargetStoreId = computed(() => storeId.value || initialStoreId.value)
 const hasFeedDraft = computed(() => Boolean(title.value.trim() || body.value.trim() || assetId.value))
 const selectedPet = computed(() => pets.value.find(pet => pet.id === petId.value))
 const visiblePosts = computed(() =>
@@ -117,7 +119,12 @@ onLoad((q) => {
   if (q?.tab === 'favorites') mineTab.value = 'favorites'
 })
 async function fetchPage(n: number) {
+  if (n > 1 && (!more.value || n !== page.value + 1)) return
   const request = ++feedRequest
+  if (n === 1) {
+    more.value = false
+    actionError.value = ''
+  }
   const district = sort.value === 'city' ? browseDistrict.value?.id : undefined
   if ((sort.value === 'following' && !user.value) || (sort.value === 'city' && !district)) {
     posts.value = []
@@ -132,8 +139,10 @@ async function fetchPage(n: number) {
       '&q=' +
       encodeURIComponent(query.value) +
       (district ? '&district=' + encodeURIComponent(district) : ''),
-  )
-  if (request !== feedRequest) return
+  ).catch(cause => {
+    if (request === feedRequest) throw cause
+  })
+  if (request !== feedRequest || !result) return
   posts.value = n === 1 ? result.posts : posts.value.concat(result.posts)
   more.value = result.hasMore
   page.value = n
@@ -141,32 +150,32 @@ async function fetchPage(n: number) {
 async function load() {
   if (mode.value === 'all') return fetchPage(1)
   if (mode.value === 'write' && user.value) {
-    if (draftHydrated.value) return
-    const [p, a, options] = await Promise.all([listPets(), api<{ assets: Asset[] }>('/assets?kind=photo'), publishingStoreOptions()])
+    if (draftHydrated.value) {
+      stores.value = await publishingStoreOptions('post', storeId.value)
+      return
+    }
+    const [p, a, options] = await Promise.all([listPets(), api<{ assets: Asset[] }>('/assets?kind=photo'), publishingStoreOptions('post')])
     stores.value = options
     pets.value = p
     assets.value = a.assets
     if (draftId.value && !draftHydrated.value) {
       const draft = await getStoreDraft(draftId.value)
-      if (draft.kind === 'post') {
-        const d = draft.payload
-        restoringDraft.value = true
-        if (typeof d.petId === 'string' && p.some(x => x.id === d.petId)) petId.value = d.petId
-        if (typeof d.assetId === 'string') assetId.value = d.assetId
-        if (typeof d.title === 'string') title.value = d.title
-        if (typeof d.body === 'string') body.value = d.body
-        if (typeof d.topic === 'string' && topics.some(t => t.id === d.topic)) topic.value = d.topic
-        if (typeof d.petType === 'string' && otherPetTypes.some(t => t.id === d.petType)) petType.value = d.petType
-        if (typeof d.storeId === 'string') storeId.value = d.storeId
-        if (d.attachment && typeof d.attachment === 'object') attachment.value = d.attachment as NonNullable<H5Post['attachment']>
-        if (d.location && typeof d.location === 'object') postLocation.value = d.location as MapLocation
-        setTimeout(() => { restoringDraft.value = false }, 0)
-      }
+      if (draft.kind !== 'post' || (initialStoreId.value && initialStoreId.value !== draft.storeId)) throw new Error('动态草稿与当前门店不匹配')
+      const d = draft.payload
+      restoringDraft.value = true
+      if (typeof d.petId === 'string' && p.some(x => x.id === d.petId)) petId.value = d.petId
+      if (typeof d.assetId === 'string') assetId.value = d.assetId
+      if (typeof d.title === 'string') title.value = d.title
+      if (typeof d.body === 'string') body.value = d.body
+      if (typeof d.topic === 'string' && topics.some(t => t.id === d.topic)) topic.value = d.topic
+      if (typeof d.petType === 'string' && otherPetTypes.some(t => t.id === d.petType)) petType.value = d.petType
+      storeId.value = draft.storeId
+      if (d.attachment && typeof d.attachment === 'object') attachment.value = d.attachment as NonNullable<H5Post['attachment']>
+      if (d.location && typeof d.location === 'object') postLocation.value = d.location as MapLocation
+      setTimeout(() => { restoringDraft.value = false }, 0)
     }
-    if (!storeId.value && initialStoreId.value && options.some(option => option.id === initialStoreId.value)) {
-      storeId.value = initialStoreId.value
-    }
-    if (!options.some(option => option.id === storeId.value)) storeId.value = ''
+    if (!draftId.value) storeId.value = initialStoreId.value
+    checkPublishingIdentity(options, storeId.value)
     if (!p.some((x) => x.id === petId.value)) petId.value = ''
     draftHydrated.value = true
   }
@@ -202,6 +211,8 @@ const { error, loading, refresh } = pageLoad(load, () => {
   stores.value = []
   storeId.value = ''
   draftHydrated.value = false
+  title.value = body.value = petId.value = assetId.value = ''
+  postLocation.value = null
   editingStore.value = false
   attachment.value = null
 })
@@ -214,7 +225,7 @@ function choosePostLocation() {
   openMapPicker(location => { postLocation.value = location }, postLocation.value ?? selectedLocation.value, !!postLocation.value)
 }
 function saveFeedDraft() {
-  if (!draftTargetStoreId.value) return
+  if (loading.value || error.value || !storeId.value) return
   if (!hasFeedDraft.value) {
     toast('请先填写标题或正文再存草稿')
     return
@@ -222,7 +233,7 @@ function saveFeedDraft() {
   return run(async () => {
     const saved = await saveStoreDraft({
       draftId: draftId.value || undefined,
-      storeId: draftTargetStoreId.value,
+      storeId: storeId.value,
       kind: 'post',
       title: title.value || '未命名动态',
       excerpt: body.value.trim(),
@@ -233,7 +244,7 @@ function saveFeedDraft() {
         body: body.value,
         topic: topic.value,
         petType: petType.value,
-        storeId: storeId.value || draftTargetStoreId.value,
+        storeId: storeId.value,
         location: postLocation.value,
         attachment: attachment.value,
       },
@@ -243,6 +254,7 @@ function saveFeedDraft() {
   })
 }
 function publish() {
+  if (!draftHydrated.value || loading.value || error.value) return
   return run(async () => {
     const r = await api<{ post: H5Post }>('/h5/posts', 'POST', {
       petId: petId.value || null,
@@ -267,10 +279,29 @@ function followAuthor() {
     current.value.following = following
   })
 }
+function openAttachment() {
+  const att = current.value?.attachment
+  if (!att) return
+  if (att.module === 'services' && att.kind !== 'product') {
+    go('services', { id: att.id })
+    return
+  }
+  go('directory', { id: att.id, module: att.module })
+}
+function submitFeedSearch() {
+  query.value = searchText.value.trim()
+  posts.value = []
+  void refresh()
+}
+function closeFeedSearch() {
+  feedSearchOpen.value = false
+  searchText.value = ''
+  if (query.value) submitFeedSearch()
+}
 watch(() => browseDistrict.value?.id, () => { if (sort.value === 'city') void refresh() })
 function editStore() {
   return run(async () => {
-    const options = await publishingStoreOptions()
+    const options = await publishingStoreOptions('post')
     if (options.length < 2) throw new Error('暂无可关联的营业门店')
     stores.value = options
     storeId.value = current.value?.storeId || ''
@@ -423,9 +454,21 @@ onShareTimeline(share.timeline)
         <text class="post-article-title">{{ current.title }}</text>
         <text v-if="current.body" class="post-article-body">{{ current.body }}</text>
 
-        <button v-if="user && !owned && !example && mode === 'detail'" class="small" :disabled="busy" @tap="followAuthor">{{ current.following ? '已关注作者' : '关注作者' }}</button>
-        <button v-if="current.attachment" class="attachment-card" @tap="go('directory', {id: current.attachment.id, module: current.attachment.module})">
-          {{ current.attachment.kind === 'product' ? '相关商品' : '相关服务' }} · {{ current.attachment.title }} ›
+        <button
+          v-if="!owned && !example && mode === 'detail'"
+          :class="['follow-pill', { followed: !!current.following }]"
+          :disabled="busy"
+          @tap="followAuthor"
+        >
+          {{ current.following ? '✓ 已关注作者' : '＋ 关注作者' }}
+        </button>
+        <button v-if="current.attachment" class="attachment-card" @tap="openAttachment">
+          <view class="att-icon">🛒</view>
+          <view class="att-copy">
+            <text class="att-kicker">{{ current.attachment.kind === 'product' ? '同款好物' : '推荐养护服务' }}</text>
+            <text class="att-title">{{ current.attachment.title }}</text>
+          </view>
+          <text class="att-cta">去看看 ›</text>
         </button>
         <view class="post-meta-bar">
           <text v-if="current.petName" class="post-meta-chip"># {{ current.petName }}</text>
@@ -443,7 +486,7 @@ onShareTimeline(share.timeline)
         </view>
 
         <view v-if="owned && editingStore" class="post-edit-store-box">
-          <text class="label">发布门店</text>
+          <text class="label">发布身份</text>
           <ChoiceField v-model="storeId" :options="stores" :disabled="busy" />
           <view class="actions">
             <button class="small" :disabled="busy" @tap="editingStore = false">取消</button>
@@ -528,10 +571,10 @@ onShareTimeline(share.timeline)
         </button>
         <view class="compose-top-spacer" />
         <button
-          v-if="user && draftTargetStoreId"
+          v-if="user && storeId && !error"
           id="save-feed-draft"
           class="compose-top-draft-btn"
-          :disabled="busy || !hasFeedDraft"
+          :disabled="busy || loading || !hasFeedDraft"
           @tap="saveFeedDraft"
         >
           <view class="compose-draft-icon" />
@@ -546,7 +589,7 @@ onShareTimeline(share.timeline)
       <LoginCard v-if="!user" />
     </view>
 
-    <template v-if="user">
+    <template v-if="user && !error && draftHydrated">
       <view class="compose-main">
         <!-- 顶部方形图 + 灰底加号 -->
         <view class="compose-media-row">
@@ -661,7 +704,7 @@ onShareTimeline(share.timeline)
           <ListingAttachment v-model="attachment" />
           <view v-if="stores.length > 1" class="compose-row">
             <view class="compose-row-icon"><UiIcon name="entry-shop" :size="17" /></view>
-            <text class="compose-row-label">发布门店</text>
+            <text class="compose-row-label">发布身份</text>
             <view class="compose-row-right">
               <ChoiceField
                 v-model="storeId"
@@ -680,7 +723,7 @@ onShareTimeline(share.timeline)
           id="publish-feed-post"
           class="compose-publish-btn"
           :loading="busy"
-          :disabled="busy || !title.trim()"
+          :disabled="busy || loading || !title.trim()"
           @tap="publish"
         >
           发布动态
@@ -721,58 +764,316 @@ onShareTimeline(share.timeline)
   </view>
 
   <!-- 列表 / 我的 模式 -->
-  <view v-else class="screen menu-screen" :style="layout">
-    <BrowseToolbar :title="nonDetailTitle" />
+  <view v-else class="xhs-page" :style="layout">
+    <!-- 小红书式顶部三栏导航：返回 | 关注 · 推荐 · 同城 | 搜索 -->
+    <view v-if="mode === 'all'" class="xhs-topbar">
+      <view class="xhs-top-inner">
+        <button class="xhs-icon-btn" aria-label="返回" @tap="back">
+          <view class="post-back-chevron" />
+        </button>
 
-    <LoadState :error="error" :loading="loading" @retry="refresh" />
-    <text v-if="actionError" class="error">{{ actionError }}</text>
-    <LoginCard v-if="!user && mode === 'mine'" />
-    <view v-if="mode === 'all'" class="card">
-      <view class="row">
-        <input
-          :always-embed="true"
-          v-model="query"
-          class="grow"
-          maxlength="60"
-          placeholder="搜索宠物、作者或动态"
-          confirm-type="search"
-          @confirm="refresh"
-        />
-        <button class="small" @tap="refresh">搜索</button>
-      </view>
-      <view class="spread">
-        <view class="chips">
-          <button
-            v-for="s in feedSorting"
-            :key="s.id"
-            :class="['chip', { active: sort === s.id }]"
-            @tap="setSort(s.id)"
-          >
-            {{ s.name }}
-          </button>
+        <view v-if="feedSearchOpen" class="xhs-search-inline">
+          <input
+            :always-embed="true"
+            v-model="searchText"
+            class="xhs-search-input"
+            maxlength="60"
+            focus
+            placeholder="搜种草笔记、科普或宠物"
+            placeholder-style="color: #9ba099;"
+            confirm-type="search"
+            @confirm="submitFeedSearch"
+          />
+          <button class="xhs-search-cancel" @tap="closeFeedSearch">取消</button>
         </view>
-        <button class="small primary" @tap="go('feed', { mode: 'write' })">发动态</button>
+        <template v-else>
+          <view class="xhs-tabs" role="tablist">
+            <button
+              v-for="s in feedSorting"
+              :key="s.id"
+              :class="['xhs-tab', { active: sort === s.id }]"
+              role="tab"
+              :aria-selected="sort === s.id"
+              @tap="setSort(s.id)"
+            >
+              <text>{{ s.name }}</text>
+              <view v-if="sort === s.id" class="xhs-tab-bar" />
+            </button>
+          </view>
+          <button class="xhs-icon-btn" aria-label="搜索" @tap="feedSearchOpen = true">
+            <UiIcon name="search" :size="17" />
+          </button>
+        </template>
       </view>
-      <button v-if="sort === 'city'" class="text-button" @tap="changeBrowseLocation">{{ browseDistrict?.name || selectedLocationLabel }}</button>
+
+      <view v-if="sort === 'city'" class="xhs-city-strip">
+        <button class="xhs-city-pill" @tap="changeBrowseLocation">
+          <UiIcon name="location" :size="12" />
+          <text>{{ browseDistrict?.name || selectedLocationLabel || '选择同城位置' }}</text>
+          <text class="xhs-city-caret">▾</text>
+        </button>
+        <text class="xhs-city-tip">发现身边的养宠种草与探店</text>
+      </view>
     </view>
-    <view v-if="mode === 'mine' && user" class="chips">
-      <button :class="['chip', { active: mineTab === 'published' }]" @tap="mineTab = 'published'">我的发布</button>
-      <button :class="['chip', { active: mineTab === 'favorites' }]" @tap="mineTab = 'favorites'">收藏</button>
-      <button v-if="mineTab === 'favorites'" class="chip" @tap="go('stories', { mode: 'mine', tab: 'favorites' })">短剧收藏</button>
+    <BrowseToolbar v-else :title="nonDetailTitle" />
+
+    <view class="xhs-body">
+      <LoadState :error="error" :loading="loading" @retry="refresh" />
+      <text v-if="actionError" class="error">{{ actionError }}</text>
+      <LoginCard v-if="!user && mode === 'mine'" />
+      <view v-if="mode === 'mine' && user" class="chips">
+        <button :class="['chip', { active: mineTab === 'published' }]" @tap="mineTab = 'published'">我的发布</button>
+        <button :class="['chip', { active: mineTab === 'favorites' }]" @tap="mineTab = 'favorites'">收藏</button>
+        <button v-if="mineTab === 'favorites'" class="chip" @tap="go('stories', { mode: 'mine', tab: 'favorites' })">短剧收藏</button>
+      </view>
+      <LoginCard v-if="mode === 'all' && sort === 'following' && !user" />
+      <template v-if="mode === 'all' || (mode === 'mine' && user)">
+        <PostGrid :posts="visiblePosts" @view="go('feed', { id: $event.id, mode: $event.hidden ? 'private' : 'detail' })" />
+        <text v-if="!loading && !error && !visiblePosts.length" class="empty">{{ sort === 'city' && !browseDistrict ? '请选择城市查看同城内容' : sort === 'following' ? '关注作者后，可在这里看到新动态' : '暂无种草动态' }}</text>
+        <button v-if="more && mode === 'all'" class="xhs-more-btn" :disabled="busy || loading" @tap="run(() => fetchPage(page + 1))">
+          加载更多笔记
+        </button>
+      </template>
     </view>
-    <LoginCard v-if="mode === 'all' && sort === 'following' && !user" />
-    <template v-if="mode === 'all' || (mode === 'mine' && user)">
-      <PostGrid :posts="visiblePosts" @view="go('feed', { id: $event.id, mode: $event.hidden ? 'private' : 'detail' })" />
-      <text v-if="!loading && !error && !visiblePosts.length" class="empty">{{ sort === 'city' && !browseDistrict ? '请选择城市查看同城内容' : sort === 'following' ? '关注作者后，可在这里看到新动态' : '暂无动态' }}</text>
-      <button v-if="more && mode === 'all'" :disabled="busy" @tap="run(() => fetchPage(page + 1))">
-        加载更多
-      </button>
-    </template>
+
+    <!-- 底部悬浮发种草按钮 -->
+    <button v-if="mode === 'all'" class="xhs-fab" @tap="go('feed', { mode: 'write' })">
+      <text class="xhs-fab-plus">＋</text>
+      <text>发种草</text>
+    </button>
   </view>
 </template>
 
 <style scoped>
-.attachment-card { margin: 12px 0; padding: 10px 14px; border-radius: 12px; background: #eef4e8; color: #315536; text-align: left; font-size: 14px; }
+.follow-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  margin: 10px 0 2px;
+  padding: 4px 14px;
+  border: 1px solid #d94c3d;
+  border-radius: 999px;
+  background: #fff5f4;
+  color: #cf3d2e;
+  font-size: 12px;
+  font-weight: 700;
+}
+.follow-pill.followed {
+  border-color: #d6dcd3;
+  background: #f4f6f2;
+  color: #656e64;
+}
+.attachment-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid #f0dfc4;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fffaf0 0%, #fff4e0 100%);
+  text-align: left;
+}
+.att-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #fff;
+  font-size: 16px;
+}
+.att-copy {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+.att-kicker {
+  color: #b4651c;
+  font-size: 10px;
+  font-weight: 750;
+}
+.att-title {
+  overflow: hidden;
+  color: #2b2419;
+  font-size: 13.5px;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.att-cta {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #d95b2b;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.xhs-page {
+  min-height: 100vh;
+  padding-bottom: calc(82px + env(safe-area-inset-bottom));
+  background: #f6f7f4;
+}
+.xhs-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding-top: var(--tab-start, 44px);
+  padding-right: var(--tab-clearance, 96px);
+  padding-left: 10px;
+  background: rgba(255, 255, 255, 0.96);
+  border-bottom: 1px solid #eceee8;
+}
+.xhs-top-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--tab-row-height, 42px);
+  padding-bottom: 6px;
+}
+.xhs-icon-btn {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+}
+.xhs-icon-btn::after { border: 0; }
+.xhs-tabs {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+}
+.xhs-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  padding: 4px 2px 7px;
+  border: 0;
+  background: transparent;
+  color: #7c827b;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.xhs-tab::after { border: 0; }
+.xhs-tab.active {
+  color: #1f241f;
+  font-size: 16px;
+  font-weight: 850;
+}
+.xhs-tab-bar {
+  position: absolute;
+  bottom: 0;
+  width: 20px;
+  height: 3px;
+  border-radius: 999px;
+  background: #e24336;
+}
+.xhs-search-inline {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: #f2f3ef;
+}
+.xhs-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  font-size: 13px;
+  color: #202620;
+}
+.xhs-search-cancel {
+  flex: none;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: #2f5b3f;
+  font-size: 12px;
+  font-weight: 650;
+}
+.xhs-city-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px 8px;
+}
+.xhs-city-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  margin: 0;
+  padding: 2px 10px;
+  border: 1px solid #dfe5da;
+  border-radius: 999px;
+  background: #f6f8f3;
+  color: #2c4a35;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.xhs-city-caret { font-size: 10px; opacity: 0.7; }
+.xhs-city-tip { color: #8c928a; font-size: 11px; }
+.xhs-body {
+  padding: 10px 10px 0;
+}
+.xhs-more-btn {
+  width: 100%;
+  min-height: 38px;
+  margin-top: 12px;
+  border: 1px solid #dfe4da;
+  border-radius: 999px;
+  background: #fff;
+  color: #35503b;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.xhs-fab {
+  position: fixed;
+  right: 16px;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #e74c3c 0%, #cf382b 100%);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 750;
+  box-shadow: 0 10px 22px -8px rgba(207, 56, 43, 0.55);
+}
+.xhs-fab::after { border: 0; }
+.xhs-fab-plus { font-size: 16px; font-weight: 800; line-height: 1; }
+
 .post-detail-page {
   min-height: 100vh;
   background: #ffffff;

@@ -9,7 +9,7 @@ import type { H5Comment, ServicePost } from '../../../../src/h5/types'
 import { api, go, message, servicePostImage, toast, user } from '../../lib/client'
 import { openMapPicker, saveBrowseLocation, selectedLocation } from '../../lib/location'
 import { pageLoad, submitAction } from '../../lib/page'
-import { useApprovedPublisher } from '../../lib/qualifications'
+import { useStorePublisher, openPublicationForm } from '../../lib/stores'
 import { useMenuLayout } from '../../lib/tab-page'
 import BrowseLocation from '../../components/BrowseLocation.vue'
 import BrowseToolbar from '../../components/BrowseToolbar.vue'
@@ -90,11 +90,10 @@ onShow(() => {
   if (!id.value) void loadCategories()
 })
 
-const publisher = useApprovedPublisher(grant => grant.type === 'serviceAgency' && !!grant.storeId, () => !id.value)
+const publisher = useStorePublisher(() => 'nearby', () => !id.value)
 
 function openPublisher() {
-  const storeId = publisher.value?.storeId
-  if (storeId) go('stores', { storeId, ...(category.value ? { category: category.value } : {}) })
+  openPublicationForm(publisher.value, 'nearby', undefined, category.value)
 }
 
 async function loadCategories() {

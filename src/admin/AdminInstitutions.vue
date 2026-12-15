@@ -1,26 +1,38 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { ArrowLeft, ArrowRight } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import {
-  activityPublisherTypes,
   institutionTypes,
   qualificationIds,
   qualifications,
   type QualificationType,
   applicationStatuses,
-  institutionPermissions,
-  institutionContent,
   type InstitutionApplication,
   type ApplicationStatus,
 } from '../../shared/institutions.mjs'
 import { api, apiUrl } from '../lib/api'
+import { enabledLabels, permissionsEndpoint, type StorePermissions } from './store-permissions'
 
-type ReviewItem = InstitutionApplication & { applicant: string; applicantPublicId: string; storePublicId: string; currentAddress: string | null }
+type ReviewItem = InstitutionApplication & {
+  applicant: string; applicantPublicId: string; storePublicId: string
+  currentAddress: string | null; expiresAt: string | null
+}
 const endpoint = '/admin/stores/institutions'
+const beijingDate = new Intl.DateTimeFormat('sv-SE', {
+  year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Shanghai',
+})
+const expiryDay = ref('')
+const expiryInput = ref<HTMLInputElement>()
+function expiryLabel(item: ReviewItem) {
+  return item.expiresAt ? beijingDate.format(new Date(item.expiresAt)) + ' 到期' : '长期有效'
+}
 const status = ref<ApplicationStatus | ''>('pending'),
   page = ref(1),
   more = ref(false)
 const typeFilter = ref<QualificationType | ''>('')
+const permissionSummary = ref('')
+const scroll = ref<HTMLElement>()
 const items = ref<ReviewItem[]>([]),
   selected = ref<ReviewItem>(),
   reason = ref('')
@@ -28,7 +40,8 @@ const loading = ref(false),
   working = ref(false),
   error = ref(''),
   reviewError = ref('')
-let revision = 0,
+let permissionRequest = 0,
+  revision = 0,
   active = true
 async function load() {
   const request = ++revision
@@ -50,6 +63,7 @@ async function load() {
     }
     items.value = result.items
     more.value = result.hasMore
+    if (scroll.value) scroll.value.scrollTop = 0
   } catch (cause) {
     if (request === revision) {
       items.value = []
@@ -64,10 +78,19 @@ function goToPage(number: number) {
   page.value = number
   return load()
 }
-function open(item: ReviewItem) {
+async function open(item: ReviewItem) {
+  const current = ++permissionRequest
   selected.value = item
+  expiryDay.value = ''
   reason.value = ''
   reviewError.value = ''
+  permissionSummary.value = '正在读取…'
+  try {
+    const config = await api<StorePermissions>(permissionsEndpoint)
+    if (current === permissionRequest) permissionSummary.value = enabledLabels(config, item.type).join('、') || '暂无发布权限'
+  } catch {
+    if (current === permissionRequest) permissionSummary.value = '读取失败，请重新打开详情或查看发布权限配置'
+  }
 }
 async function review(decision: 'approved' | 'rejected' | 'revoked') {
   const item = selected.value
@@ -76,12 +99,24 @@ async function review(decision: 'approved' | 'rejected' | 'revoked') {
     reviewError.value = '请填写原因，申请人可以查看'
     return
   }
+  let expiresAt: string | null = null
+  if (decision === 'approved') {
+    if (expiryInput.value && !expiryInput.value.reportValidity()) return
+    if (expiryDay.value) {
+      const end = Date.parse(expiryDay.value + 'T23:59:59+08:00')
+      if (!Number.isFinite(end) || end <= Date.now()) {
+        reviewError.value = '请选择尚未过期的有效期'
+        return
+      }
+      expiresAt = new Date(end).toISOString()
+    }
+  }
   working.value = true
   reviewError.value = ''
   try {
     await api(endpoint + '/' + item.id, {
       method: 'PATCH',
-      body: { status: decision, reason: reason.value.trim() },
+      body: { status: decision, reason: reason.value.trim(), expiresAt: decision === 'approved' ? expiresAt : undefined },
     })
     if (!active) return
     selected.value = undefined
@@ -103,7 +138,7 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <section class="admin-panel" aria-label="门店资质审核" :aria-busy="loading">
+  <section class="admin-panel admin-store-panel" aria-label="门店资质审核" :aria-busy="loading">
     <div class="admin-toolbar">
       <h2>门店资质审核</h2>
       <select v-model="typeFilter" aria-label="资质类型" @change="goToPage(1)">
@@ -117,7 +152,7 @@ onBeforeUnmount(() => {
       <button class="admin-button" :disabled="loading" @click="load">刷新</button>
     </div>
     <p v-if="error" class="admin-error" role="alert">{{ error }}</p>
-    <div v-else class="admin-table-scroll">
+    <div v-else ref="scroll" class="admin-table-scroll" tabindex="0" aria-label="资质申请列表">
       <table class="admin-table">
         <thead>
           <tr>
@@ -126,7 +161,7 @@ onBeforeUnmount(() => {
             <th>申报类型</th>
             <th>经营地点</th>
             <th>申请时间</th>
-            <th>状态</th>
+            <th>状态 / 有效期</th>
             <th>操作</th>
           </tr>
         </thead>
@@ -146,6 +181,7 @@ onBeforeUnmount(() => {
             </td>
             <td>
               {{ applicationStatuses[item.status] }}
+              <small v-if="item.status === 'approved'" class="expiry-label">{{ expiryLabel(item) }}</small>
             </td>
             <td>
               <button class="admin-text-button" @click="open(item)">
@@ -159,13 +195,16 @@ onBeforeUnmount(() => {
         {{ loading ? '正在加载…' : '暂无符合条件的入驻申请' }}
       </div>
     </div>
-    <div class="admin-toolbar">
-      <button class="admin-button" :disabled="loading || page === 1" @click="goToPage(page - 1)">
-        上一页
-      </button>
-      <span>第 {{ page }} 页</span>
-      <button class="admin-button" :disabled="loading || !more" @click="goToPage(page + 1)">下一页</button>
-    </div>
+    <footer v-if="items.length" class="admin-pagination">
+      <span>本页 {{ items.length }} 条</span>
+      <div v-if="page > 1 || more">
+        <button class="admin-button admin-icon-button" type="button" aria-label="上一页" :disabled="loading || page === 1"
+          @click="goToPage(page - 1)"><el-icon><ArrowLeft /></el-icon></button>
+        <span>第 {{ page }} 页</span>
+        <button class="admin-button admin-icon-button" type="button" aria-label="下一页" :disabled="loading || !more"
+          @click="goToPage(page + 1)"><el-icon><ArrowRight /></el-icon></button>
+      </div>
+    </footer>
     <el-dialog
       :model-value="!!selected"
       title="入驻资料"
@@ -185,6 +224,10 @@ onBeforeUnmount(() => {
           <dd>{{ selected.name }}</dd>
           <dt>申请资质</dt>
           <dd>{{ institutionTypes[selected.type] }} · {{ applicationStatuses[selected.status] }}</dd>
+          <template v-if="selected.status === 'approved'">
+            <dt>资质有效期</dt>
+            <dd>{{ expiryLabel(selected) }}</dd>
+          </template>
           <dt>申报地址</dt>
           <dd>{{ selected.siteAddress || '未填写' }}</dd>
           <template v-if="selected.subjectName !== selected.name">
@@ -200,17 +243,7 @@ onBeforeUnmount(() => {
           <dt>申请说明</dt>
           <dd>{{ selected.notes || '未填' }}</dd>
           <dt>审核后可发布</dt>
-          <dd>
-            {{
-              [
-                '招聘',
-                ...(activityPublisherTypes.has(selected.type) ? ['同城线下活动'] : []),
-                ...(['petSchool','training'].includes(selected.type) ? ['学习任务'] : []),
-                ...(selected.type === 'serviceAgency' ? ['门店服务'] : []),
-                ...institutionPermissions[selected.type].map((id) => institutionContent[id].label),
-              ].join('、')
-            }}
-          </dd>
+          <dd>{{ permissionSummary }}</dd>
           <template v-if="selected.reason">
             <dt>审核意见</dt>
             <dd>{{ selected.reason }}</dd>
@@ -228,6 +261,12 @@ onBeforeUnmount(() => {
           </a>
         </div>
         <p v-if="!selected.available" class="admin-error">该地点已停用或地址已变更，请重新核对。</p>
+        <div v-if="selected.status === 'pending'" class="review-expiry">
+          <label for="institution-expiry">有效期至（选填）</label>
+          <input id="institution-expiry" ref="expiryInput" v-model="expiryDay" type="date" :disabled="working"
+            :min="beijingDate.format(new Date())" max="9999-12-31" aria-describedby="expiry-note">
+          <small id="expiry-note">留空表示长期有效。指定日期后，资质于当天北京时间 23:59:59 到期。</small>
+        </div>
         <template
           v-if="
             selected.status === 'pending' ||
@@ -266,7 +305,19 @@ onBeforeUnmount(() => {
 <style scoped>
 .admin-toolbar h2 {
   margin: 0 auto 0 0;
-  font-size: 16px;
+}
+.admin-store-panel > .admin-error { padding: 16px 18px; }
+.expiry-label { white-space: nowrap; }
+.review-expiry {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 16px 0;
+}
+.review-expiry input {
+  padding: 5px 8px; border-radius: 6px; border: 1px solid #dce1d7; color: var(--admin-ink); font: inherit;
+}
+.review-expiry small { flex-basis: 100%; color: var(--admin-muted); }
+@media (max-width: 560px) {
+  .admin-toolbar h2 { flex-basis: 100%; }
+  .admin-toolbar select { flex: 1; min-width: 0; }
 }
 .review-fields {
   display: grid;

@@ -5,7 +5,7 @@ import {
   servicePostScope,
   servicePostVisible,
 } from './catalog.js'
-import { applicationFrom, approvedApplication } from './institution-access.js'
+import { applicationFrom, activityAuthorized, taskAuthorized } from './institution-access.js'
 import { publicStoreJobScope, storeJobsFrom } from './h5-jobs.js'
 import { serviceCategoryColumn, serviceCategoryJoin, serviceCategoryLabel } from './service-categories.js'
 import { storeSections, storeSubtypeLabels, type StoreChannel } from '../../shared/storefront.mjs'
@@ -87,7 +87,7 @@ const sources: Record<ContentKind, Source> = {
     subtype: 'COALESCE(i.institution_content,i.category)',
     category: 'i.category',
     qualificationType:
-      '(SELECT qa.type FROM h5_institution_applications qa WHERE qa.id=i.institution_application_id)',
+      '(SELECT qa.type FROM h5_store_qualifications qa WHERE qa.id=i.institution_application_id)',
     startsAt: 'i.starts_at',
     hasCover: 'EXISTS(SELECT 1 FROM h5_institution_content_images img WHERE img.item_id=i.id)',
     from: storeCatalog + ` AND i.kind<>'product' AND NOT (${servicePostScope})`,
@@ -144,7 +144,7 @@ const sources: Record<ContentKind, Source> = {
       "(SELECT COUNT(*) FROM h5_offline_activity_signups s WHERE s.activity_id=act.id AND s.status='confirmed')",
     hasCover: 'EXISTS(SELECT 1 FROM h5_offline_activity_images img WHERE img.activity_id=act.id)',
     priceCents: 'act.price_cents',
-    from: `${applicationFrom} JOIN h5_offline_activities act ON act.qualification_id=a.id WHERE a.store_id=? AND act.published=1 AND ${approvedApplication}`,
+    from: `${applicationFrom} JOIN h5_offline_activities act ON act.qualification_id=a.id WHERE a.store_id=? AND act.published=1 AND ${activityAuthorized}`,
   },
   education: {
     id: 't.id',
@@ -156,7 +156,7 @@ const sources: Record<ContentKind, Source> = {
     qualificationType: 'a.type',
     hasCover: 't.cover_image IS NOT NULL',
     priceCents: 't.price_cents',
-    from: `${applicationFrom} JOIN h5_education_tasks t ON t.qualification_id=a.id WHERE a.store_id=? AND t.published=1 AND ${approvedApplication}`,
+    from: `${applicationFrom} JOIN h5_education_tasks t ON t.qualification_id=a.id WHERE a.store_id=? AND t.published=1 AND ${taskAuthorized}`,
   },
 }
 const fields = [

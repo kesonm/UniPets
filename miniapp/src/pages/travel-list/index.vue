@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
 import { computed, ref, watch } from 'vue'
-import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
+import { onLoad, onShow, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { areaLabel, type Listing } from '../../../../src/h5/business'
 import { matchingTransportRoutes, type RouteEndpoints } from '../../../../src/h5/transport-routes'
 import { api, go, message, productCover, servicePostImage, user } from '../../lib/client'
@@ -9,9 +9,10 @@ import { institutionImage } from '../../lib/institutions'
 import { openMapPicker, type MapLocation } from '../../lib/location'
 import { pageLoad } from '../../lib/page'
 import { useMenuLayout } from '../../lib/tab-page'
-import { useApprovedPublishers } from '../../lib/qualifications'
+import { useStorePublisher } from '../../lib/stores'
 import ChannelPublisher from '../../components/ChannelPublisher.vue'
-import { travelListings, type TravelCategory } from '../../lib/travel'
+import { travelListings, type TravelCategory, type TravelReservation } from '../../lib/travel'
+import TravelBookingHistory from '../../components/TravelBookingHistory.vue'
 import RouteCityFilter from '../../components/RouteCityFilter.vue'
 
 const metaMap: Record<TravelCategory, { title: string; note: string; badge: string }> = {
@@ -22,31 +23,53 @@ const metaMap: Record<TravelCategory, { title: string; note: string; badge: stri
 }
 
 const layout = useMenuLayout()
-const publishers = useApprovedPublishers()
+const publisher = useStorePublisher()
 const category = ref<TravelCategory>('places')
 const keyword = ref('')
-const historyOpen=ref(false), historyError=ref(''), historyLoading=ref(false)
-const history=ref<{id:string;itemId:string;title:string;petName:string;status:string;travelDay:string;checkoutDay:string|null}[]>([])
-const statusLabels=computed<Record<string,string>>(()=>({requested:'待受理',accepted:'已受理',started:category.value==='hotels'?'已入住':'运输中',completed:category.value==='hotels'?'已退房':'已签收',cancelled:'已取消'}))
-async function toggleHistory(){
-  historyOpen.value=!historyOpen.value
-  history.value=[]
-  historyError.value=''
-  if(!historyOpen.value || !user.value)return
-  historyLoading.value=true
-  const account=user.value.id
-  try{
-    const result=await api<{bookings:typeof history.value}>('/h5/catalog/travel-bookings/mine?category='+category.value)
-    if(user.value?.id===account) history.value=result.bookings
-  }catch(error){historyError.value=message(error)}
-  finally{historyLoading.value=false}
+const historyOpen = ref(false)
+const historyError = ref('')
+const historyLoading = ref(false)
+const history = ref<TravelReservation[]>([])
+let historyRequest = 0
+
+async function refreshHistory() {
+  const current = ++historyRequest
+  const owner = user.value?.id
+  historyError.value = ''
+  if (!historyOpen.value || !owner) return
+  historyLoading.value = true
+  try {
+    const result = await api<{ bookings: TravelReservation[] }>('/h5/catalog/travel-bookings/mine?category=' + category.value)
+    if (current === historyRequest && owner === user.value?.id) history.value = result.bookings
+  } catch (error) {
+    if (current === historyRequest) historyError.value = message(error)
+  } finally {
+    if (current === historyRequest) historyLoading.value = false
+  }
 }
+
+function toggleHistory() {
+  historyOpen.value = !historyOpen.value
+  if (historyOpen.value) void refreshHistory()
+}
+
+function cancelled(id: string) {
+  const record = history.value.find(item => item.id === id)
+  if (record) record.status = 'cancelled'
+}
+
+onShow(() => { if (historyOpen.value) void refreshHistory() })
+watch(() => user.value?.id, () => {
+  historyRequest++
+  historyOpen.value = false
+  historyLoading.value = false
+  history.value = []
+})
 const location = ref<MapLocation | null>(null)
 const routeFilter = ref<RouteEndpoints>({ from: '', to: '' })
 const items = ref<Listing[]>([])
 let request = 0
 
-watch(()=>user.value?.id,()=>{historyOpen.value=false;history.value=[]})
 function queryText(value = '') {
   try { return decodeURIComponent(value) } catch { return value }
 }
@@ -162,22 +185,7 @@ onShareTimeline(share.timeline)
         <text v-if="historyLoading" class="history-empty">读取中…</text>
         <text v-else-if="historyError" class="history-error">{{ historyError }}</text>
         <text v-else-if="!history.length" class="history-empty">暂无相关预约记录</text>
-        <view v-else class="history-list">
-          <button
-            v-for="record in history"
-            :key="record.id"
-            class="history-row"
-            @tap="go('directory', { module: 'travel', id: record.itemId })"
-          >
-            <view class="history-row-main">
-              <text class="history-row-title">{{ record.title }}</text>
-              <text class="history-row-sub">
-                {{ record.petName }} · {{ record.travelDay }}{{ record.checkoutDay ? ' 至 ' + record.checkoutDay : '' }}
-              </text>
-            </view>
-            <text class="history-status">{{ statusLabels[record.status] || record.status }}</text>
-          </button>
-        </view>
+        <TravelBookingHistory v-else :records="history" @cancelled="cancelled" @refresh="refreshHistory" />
       </view>
     </view>
 
@@ -208,7 +216,7 @@ onShareTimeline(share.timeline)
           <text class="tgrid-org">{{ isRouteList ? entry.item.provider : (entry.item.venue || [entry.item.provider, areaLabel(entry.item.area, entry.item.district)].filter(Boolean).join(' · ')) }}</text>
           <view v-if="category !== 'guides'" class="tgrid-foot">
             <text v-if="entry.item.priceCents !== null" class="tgrid-price">{{ priceText(entry.item.priceCents) }}<text v-if="isRouteList" class="tgrid-unit"> 起</text></text>
-            <text v-else class="tgrid-free">{{ isRouteList ? '运费面议' : '免费参加' }}</text>
+            <text v-else class="tgrid-free">{{ isRouteList ? '运费面议' : category === 'hotels' ? '房价面议' : '免费参加' }}</text>
             <text v-if="!isRouteList && entry.item.stock !== null" class="tgrid-seats">余 {{ entry.item.stock }} 位</text>
           </view>
         </view>
@@ -222,7 +230,7 @@ onShareTimeline(share.timeline)
       <button v-if="isRouteList && (routeFilter.from || routeFilter.to || keyword)" class="tlist-retry" @tap="clearRouteFilter">查看全部专线</button>
       <button v-else-if="!isRouteList && location" class="tlist-retry" @tap="location = null; refresh()">查看全国</button>
     </view>
-    <ChannelPublisher id="travel-publisher" channel="travel" :publishers="publishers" />
+    <ChannelPublisher id="travel-publisher" channel="travel" :publisher="publisher" />
   </view>
 </template>
 
@@ -393,53 +401,6 @@ onShareTimeline(share.timeline)
   display: block;
   color: #b54236;
   font-size: 12px;
-}
-.history-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.history-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  margin: 0;
-  padding: 9px 11px;
-  border: 1px solid #edf2ee;
-  border-radius: 12px;
-  background: #f9fbf9;
-  text-align: left;
-}
-.history-row::after { border: 0; }
-.history-row-main {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-}
-.history-row-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: #1c3127;
-  font-size: 12.5px;
-  font-weight: 700;
-}
-.history-row-sub {
-  color: #6b7d74;
-  font-size: 11px;
-}
-.history-status {
-  flex: none;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: #e3f2ea;
-  color: #1f684b;
-  font-size: 10.5px;
-  font-weight: 700;
 }
 .tlist-loc {
   display: inline-flex;

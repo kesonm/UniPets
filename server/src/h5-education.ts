@@ -1,14 +1,16 @@
+import { requirePayment, type PaymentPhase } from './checkout.js'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { Router } from 'express'
-import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
+import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
 import { z } from 'zod'
 import { ownedPet } from './assets.js'
 import { optionalAuth, requireAuth } from './auth.js'
 import { db, rows, transaction } from './db.js'
 import { HttpError } from './errors.js'
-import { applicationFrom, approvedApplication } from './institution-access.js'
+import { taskAuthorized } from './institution-access.js'
 import { readPostImage } from './post-images.js'
 import { publicName } from './qualification-profile.js'
+import { lockPublicationStore, resolvePublication } from './store-permissions.js'
 
 export const h5EducationRouter = Router()
 
@@ -23,6 +25,7 @@ export interface EducationTaskStep {
 
 interface TaskRow {
   id: string
+  storeId: string
   qualificationId: string
   userId: string
   provider: string
@@ -69,12 +72,12 @@ function makeCertificateNo() {
 }
 
 export const taskFrom = `FROM h5_education_tasks t
-  JOIN h5_institution_applications a ON a.id = t.qualification_id
-  JOIN h5_institutions org ON org.id = a.institution_id
+  JOIN h5_store_qualifications a ON a.id = t.qualification_id
+  JOIN h5_store_subject_links org ON org.id = a.institution_id
   LEFT JOIN h5_stores site ON site.id = a.store_id`
 
-const taskFields = `t.id, t.qualification_id AS qualificationId, t.user_id AS userId,
-  ${publicName} AS provider, a.phone AS institutionPhone,
+const taskFields = `t.id, site.id AS storeId, t.qualification_id AS qualificationId, t.user_id AS userId,
+  ${publicName} AS provider, site.phone AS institutionPhone,
   t.track, t.stage, t.title, t.summary, t.badge_name AS badgeName,
   t.price_cents AS priceCents, t.duration_label AS durationLabel, t.certificate_title AS certificateTitle,
   t.steps, (t.cover_image IS NOT NULL) AS hasCover,
@@ -86,6 +89,7 @@ h5EducationRouter.get('/education/tasks', optionalAuth, async (req, res) => {
     .object({
       track: trackInput.optional(),
       stage: stageInput.optional(),
+      storeId: uuid.optional(),
       qualificationId: uuid.optional(),
       page: z.coerce.number().int().min(1).max(100000).optional(),
       petId: uuid.optional(),
@@ -93,7 +97,7 @@ h5EducationRouter.get('/education/tasks', optionalAuth, async (req, res) => {
     })
     .parse(req.query)
 
-  const conditions = ['t.published = 1', approvedApplication]
+  const conditions = ['t.published = 1', taskAuthorized]
   const params: Array<string | number> = []
 
   if (query.track) {
@@ -103,6 +107,10 @@ h5EducationRouter.get('/education/tasks', optionalAuth, async (req, res) => {
   if (query.stage) {
     conditions.push('t.stage = ?')
     params.push(query.stage)
+  }
+  if (query.storeId) {
+    conditions.push('site.id = ?')
+    params.push(query.storeId)
   }
   if (query.qualificationId) {
     conditions.push('t.qualification_id = ?')
@@ -174,6 +182,7 @@ h5EducationRouter.get('/education/tasks', optionalAuth, async (req, res) => {
     const certificateTitle = row.certificateTitle || (row.badgeName ? `《${row.badgeName}》结业证书` : '课程结业证书')
     return {
       id: row.id,
+      storeId: row.storeId,
       qualificationId: row.qualificationId,
       provider: row.provider,
       track: row.track,
@@ -208,11 +217,11 @@ h5EducationRouter.get('/education/tasks', optionalAuth, async (req, res) => {
 h5EducationRouter.get('/education/tasks/:id/cover', async (req, res) => {
   const id = uuid.parse(req.params.id)
   const [row] = await rows<{ image: Buffer | null }>(
-    `SELECT t.cover_image AS image ${taskFrom} WHERE t.id = ? AND t.published = 1 AND ${approvedApplication}`,
+    `SELECT t.cover_image AS image ${taskFrom} WHERE t.id = ? AND t.published = 1 AND ${taskAuthorized}`,
     [id],
   )
   if (!row?.image) throw new HttpError(404, '任务封面不存在')
-  res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800')
+  res.setHeader('Cache-Control', 'no-cache')
   res.type('webp').send(row.image)
 })
 
@@ -220,7 +229,7 @@ h5EducationRouter.get('/education/tasks/:id', optionalAuth, async (req, res) => 
   const id = uuid.parse(req.params.id)
   const { petId } = z.object({ petId: uuid.optional() }).parse(req.query)
   const [row] = await rows<TaskRow>(
-    `SELECT ${taskFields} ${taskFrom} WHERE t.id = ? AND t.published = 1 AND ${approvedApplication}`,
+    `SELECT ${taskFields} ${taskFrom} WHERE t.id = ? AND t.published = 1 AND ${taskAuthorized}`,
     [id],
   )
   if (!row) throw new HttpError(404, '学习课程不存在或已下架')
@@ -266,6 +275,7 @@ h5EducationRouter.get('/education/tasks/:id', optionalAuth, async (req, res) => 
   res.json({
     task: {
       id: row.id,
+      storeId: row.storeId,
       qualificationId: row.qualificationId,
       isOwner: Boolean(viewerId && viewerId === row.userId),
       provider: row.provider,
@@ -297,7 +307,9 @@ h5EducationRouter.get('/education/tasks/:id', optionalAuth, async (req, res) => 
 
 const createTaskInput = z
   .object({
-    qualificationId: uuid,
+    storeId: uuid.optional(),
+    qualificationId: uuid.optional(),
+    requestKey: z.string().regex(/^[a-zA-Z0-9-]{16,64}$/).optional(),
     track: trackInput,
     stage: stageInput,
     title: z.string().trim().min(2, '请填写课程标题').max(120),
@@ -320,34 +332,42 @@ const createTaskInput = z
     coverImage: z.string().max(3 * 1024 * 1024).nullable().optional(),
   })
   .strict()
+  .refine(input => (input.track === 'pet') === ['kindergarten', 'primary', 'advanced'].includes(input.stage), {
+    path: ['stage'], message: '课程阶段与学习对象不匹配',
+  })
 
 h5EducationRouter.post('/education/tasks', requireAuth, async (req, res) => {
   const input = createTaskInput.parse(req.body)
-  const expectedQualificationType = input.track === 'pet' ? 'petSchool' : 'training'
   const coverBuf = input.coverImage ? await readPostImage(input.coverImage) : null
-  const id = randomUUID()
   const durationLabel = input.durationLabel || `${Math.max(7, input.steps.length * 3)}天 · ${input.steps.length}项任务`
   const certificateTitle = input.certificateTitle || `《${input.badgeName}》结业证书`
 
-  await transaction(async conn => {
-    const [[grant]] = await conn.execute<RowDataPacket[]>(
-      `SELECT a.id, a.type ${applicationFrom}
-       WHERE a.id = ? AND org.owner_user_id = ? AND ${approvedApplication} FOR SHARE`,
-      [input.qualificationId, req.user.id],
-    )
-    if (!grant || grant.type !== expectedQualificationType) {
-      throw new HttpError(
-        403,
-        input.track === 'pet' ? '仅已认证的宠物学校可发布宠物升学课程' : '仅已认证的培训机构可发布主人培训课程',
+  const id = await transaction(async conn => {
+    if (input.requestKey) {
+      const storeId = await lockPublicationStore(conn, req.user.id, input)
+      const [[previous]] = await conn.execute<RowDataPacket[]>(
+        'SELECT id, track FROM h5_education_tasks WHERE store_id=? AND request_key=? FOR SHARE',
+        [storeId, input.requestKey],
       )
+      if (previous) {
+        if (previous.track !== input.track) throw new HttpError(409, '此次提交已用于另一类课程')
+        return previous.id as string
+      }
     }
+    const action = input.track === 'pet' ? 'petTask' : 'ownerTask'
+    const { storeId, qualificationId } = await resolvePublication(conn, req.user.id, action, input)
+    const id = randomUUID()
     await conn.execute(
       `INSERT INTO h5_education_tasks
-         (id, qualification_id, user_id, track, stage, title, summary, badge_name, price_cents, duration_label, certificate_title, steps, cover_image, published)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+         (id, store_id, qualification_id, original_qualification_id, request_key, user_id,
+          track, stage, title, summary, badge_name, price_cents, duration_label, certificate_title, steps, cover_image, published)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
       [
         id,
-        input.qualificationId,
+        storeId,
+        qualificationId,
+        qualificationId,
+        input.requestKey ?? null,
         req.user.id,
         input.track,
         input.stage,
@@ -361,6 +381,7 @@ h5EducationRouter.post('/education/tasks', requireAuth, async (req, res) => {
         coverBuf,
       ],
     )
+    return id
   })
 
   res.status(201).json({ id })
@@ -368,27 +389,35 @@ h5EducationRouter.post('/education/tasks', requireAuth, async (req, res) => {
 
 h5EducationRouter.delete('/education/tasks/:id', requireAuth, async (req, res) => {
   const id = uuid.parse(req.params.id)
-  const [result] = await db.execute<ResultSetHeader>('DELETE FROM h5_education_tasks WHERE id = ? AND user_id = ?', [
-    id,
-    req.user.id,
-  ])
-  if (!result.affectedRows) throw new HttpError(404, '课程不存在或无权删除')
+  await transaction(async conn => {
+    const [[item]] = await conn.execute<RowDataPacket[]>('SELECT id FROM h5_education_tasks WHERE id=? AND user_id=? FOR UPDATE',[id,req.user.id])
+    if (!item) throw new HttpError(404, '课程不存在或无权删除')
+    const [[paid]] = await conn.execute<RowDataPacket[]>(
+      "SELECT id FROM h5_education_enrollments WHERE task_id=? AND paid_cents>0 LIMIT 1 FOR UPDATE",[id])
+    if (paid) throw new HttpError(409,'课程存在已付费报名，无法直接删除')
+    await conn.execute('DELETE FROM h5_education_tasks WHERE id=?',[id])
+  })
   res.json({ ok: true })
 })
 
 h5EducationRouter.post('/education/tasks/:id/enroll', requireAuth, async (req, res) => {
-  const taskId = uuid.parse(req.params.id)
+  const record = await transaction(conn => checkoutCourse(conn, req.user.id, uuid.parse(req.params.id), req.body))
+  if ('priceCents' in record) throw new HttpError(402, '请使用微信支付')
+  res.status(record.alreadyEnrolled ? 200 : 201).json(record)
+})
+
+export async function checkoutCourse(conn: PoolConnection, userId: string, taskId: string, input: unknown, phase?: PaymentPhase) {
   const body = z
     .object({
       petId: uuid.nullable().optional(),
       note: z.string().trim().max(300).default(''),
     })
     .strict()
-    .parse(req.body ?? {})
+    .parse(input ?? {})
 
-  const [task] = await rows<{ id: string; track: 'pet' | 'owner'; priceCents: number }>(
-    `SELECT t.id, t.track, t.price_cents AS priceCents ${taskFrom}
-     WHERE t.id = ? AND t.published = 1 AND ${approvedApplication}`,
+  const [[task]] = await conn.execute<RowDataPacket[]>(
+    `SELECT t.id, t.title, t.track, t.price_cents AS priceCents ${taskFrom}
+     WHERE t.id = ? AND t.published = 1 AND ${taskAuthorized} FOR UPDATE OF t`,
     [taskId],
   )
   if (!task) throw new HttpError(404, '学习课程不存在或已下架')
@@ -397,7 +426,8 @@ h5EducationRouter.post('/education/tasks/:id/enroll', requireAuth, async (req, r
   let subjectKey = 'owner'
   if (task.track === 'pet') {
     if (!body.petId) throw new HttpError(400, '请先选择参训的宠物档案')
-    await ownedPet(req.user.id, body.petId)
+    const [[pet]] = await conn.execute<RowDataPacket[]>('SELECT id FROM pets WHERE id=? AND user_id=? FOR SHARE',[body.petId,userId])
+    if (!pet) throw new HttpError(404, '所选宠物档案不存在')
     petId = body.petId
     subjectKey = body.petId
   }
@@ -405,46 +435,42 @@ h5EducationRouter.post('/education/tasks/:id/enroll', requireAuth, async (req, r
   const paidCents = Number(task.priceCents || 0)
   const paymentStatus = paidCents > 0 ? 'paid' : 'free'
 
-  const record = await transaction(async conn => {
-    const [[existing]] = await conn.execute<RowDataPacket[]>(
-      `SELECT paid_cents AS paidCents, payment_status AS paymentStatus, certificate_no AS certificateNo, enrolled_at AS enrolledAt
-       FROM h5_education_enrollments
-       WHERE task_id = ? AND user_id = ? AND subject_key = ? FOR UPDATE`,
-      [taskId, req.user.id, subjectKey],
-    )
-    if (existing) {
-      return {
-        paidCents: Number(existing.paidCents || 0),
-        paymentStatus: existing.paymentStatus as 'paid' | 'free',
-        certificateNo: String(existing.certificateNo || ''),
-        enrolledAt: existing.enrolledAt as Date,
-        alreadyEnrolled: true,
-      }
-    }
-    const certificateNo = makeCertificateNo()
-    await conn.execute(
-      `INSERT INTO h5_education_enrollments
-         (id, task_id, user_id, pet_id, subject_key, paid_cents, payment_status, certificate_no, note, enrolled_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))`,
-      [randomUUID(), taskId, req.user.id, petId, subjectKey, paidCents, paymentStatus, certificateNo, body.note],
-    )
+  const [[existing]] = await conn.execute<RowDataPacket[]>(
+    `SELECT id, paid_cents AS paidCents, payment_status AS paymentStatus, certificate_no AS certificateNo, enrolled_at AS enrolledAt
+     FROM h5_education_enrollments
+     WHERE task_id = ? AND user_id = ? AND subject_key = ? FOR UPDATE`,
+    [taskId, userId, subjectKey],
+  )
+  if (existing) {
+    if (phase && phase !== 'quote') throw new HttpError(409,'课程已经报名')
     return {
-      paidCents,
-      paymentStatus,
-      certificateNo,
-      enrolledAt: new Date(),
-      alreadyEnrolled: false,
+      id:String(existing.id),
+      enrolled:true,
+      paidCents: Number(existing.paidCents || 0),
+      paymentStatus: existing.paymentStatus as 'paid' | 'free',
+      certificateNo: String(existing.certificateNo || ''),
+      enrolledAt: existing.enrolledAt as Date,
+      alreadyEnrolled: true,
     }
-  })
-
-  res.status(record.alreadyEnrolled ? 200 : 201).json({
-    enrolled: true,
-    paidCents: record.paidCents,
-    paymentStatus: record.paymentStatus,
-    certificateNo: record.certificateNo,
-    enrolledAt: record.enrolledAt,
-  })
-})
+  }
+  if (phase === 'quote') return { priceCents:paidCents, description:String(task.title), subjectKey }
+  requirePayment(paidCents,phase)
+  const id = randomUUID()
+  const certificateNo = makeCertificateNo()
+  await conn.execute(
+    `INSERT INTO h5_education_enrollments
+       (id, task_id, user_id, pet_id, subject_key, paid_cents, payment_status, certificate_no, note, enrolled_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3))`,
+    [id, taskId, userId, petId, subjectKey, paidCents, paymentStatus, certificateNo, body.note],
+  )
+  return {
+    id, enrolled:true, paidCents,
+    paymentStatus,
+    certificateNo,
+    enrolledAt: new Date(),
+    alreadyEnrolled: false,
+  }
+}
 
 h5EducationRouter.put('/education/tasks/:id/checkins/:stepIndex', requireAuth, async (req, res) => {
   const taskId = uuid.parse(req.params.id)
@@ -466,7 +492,7 @@ h5EducationRouter.put('/education/tasks/:id/checkins/:stepIndex', requireAuth, a
     steps: string | EducationTaskStep[]
   }>(
     `SELECT t.id, t.track, t.badge_name AS badgeName, t.price_cents AS priceCents, t.steps ${taskFrom}
-     WHERE t.id = ? AND t.published = 1 AND ${approvedApplication}`,
+     WHERE t.id = ? AND t.published = 1 AND ${taskAuthorized}`,
     [taskId],
   )
   if (!task) throw new HttpError(404, '学习课程不存在或已下架')

@@ -127,10 +127,12 @@ test(
       assert.ok(
         (await request(review + '?status=pending', admin.cookie)).data.items.some((a: any) => a.id === id)
       )
-      const decisions = await Promise.all(
-        [1, 2].map(() => request(review + '/' + id, admin.cookie, { status: 'approved' }, 'PATCH'))
-      )
+      const approve = (expiresAt: string) => request(review + '/' + id, admin.cookie, { status: 'approved', expiresAt }, 'PATCH')
+      assert.equal((await approve('2020-01-01T00:00:00Z')).status, 400)
+      const expiresAt = new Date(Date.now() + 86400000).toISOString()
+      const decisions = await Promise.all([approve(expiresAt), approve(expiresAt)])
       assert.deepEqual(decisions.map((r) => r.status).sort(), [200, 409])
+      assert.equal((await request(root + '/workspace', owner.cookie)).data.items[0].expiresAt, expiresAt)
       assert.equal((await request(orgPage)).status, 200)
       assert.ok(!JSON.stringify((await request(orgPage)).data).includes(form.reference))
       assert.equal((await request(publish, other.cookie, draft)).status, 403)
@@ -152,11 +154,12 @@ test(
       assert.equal((await request(detail)).data.listing.institutionId, org)
       assert.equal((await request(image)).status, 200)
       assert.equal((await request(detail + '/participation', other.cookie, {})).status, 200)
-      assert.equal((await request(publish, owner.cookie, { ...draft, type: 'petClass' })).status, 403)
+      assert.equal((await request(publish, owner.cookie, { ...draft, type: 'petClass' })).status, 409)
+      assert.equal((await request(publish, owner.cookie, { ...draft, type: 'petClass', requestKey:randomUUID() })).status, 403)
       const school = await request(root + '/applications', owner.cookie, { ...form, type: 'petSchool' })
       assert.equal(school.status, 201)
       assert.equal(
-        (await request(review + '/' + school.data.id, admin.cookie, { status: 'approved' }, 'PATCH')).status,
+        (await request(review + '/' + school.data.id, admin.cookie, { status: 'approved', expiresAt:null }, 'PATCH')).status,
         200
       )
       const petClass = await request(
@@ -301,15 +304,9 @@ test(
       const service = await request('/h5/catalog/service-posts', owner.cookie, servicePayload)
       assert.equal(service.status, 201, JSON.stringify(service.data))
       listings.push(service.data.id)
-      assert.equal(
-        (
-          await request(root + '/applications/' + serviceId + '/publications', owner.cookie, {
-            ...draft,
-            type: 'ownerClass',
-          })
-        ).status,
-        403
-      )
+      const serviceRoute = root + '/applications/' + serviceId + '/publications'
+      assert.equal((await request(serviceRoute, owner.cookie, draft)).data.id, itemId)
+      assert.equal((await request(serviceRoute, owner.cookie, {...draft, storeId:foreign})).status, 403)
       const profilePath = root + '/subjects/store/' + site
       assert.equal(
         (
@@ -336,6 +333,20 @@ test(
       assert.equal(another.status,403)
       const foreignApplication = await request(root + '/applications', other.cookie, {...form,storeId:foreign,type:'petStore'})
       assert.equal(foreignApplication.status,201)
+      // Even a replay must verify the legacy qualification belongs to the signed-in store.
+      const foreignId = foreignApplication.data.id
+      const foreignLink = root + '/applications/' + foreignId + '/publications'
+      assert.equal((await request(foreignLink, owner.cookie, {...draft,storeId:site})).status,403)
+      assert.equal((await request('/h5/jobs/employers/' + foreignId, owner.cookie)).status,404)
+      assert.equal((await request('/h5/education/tasks', owner.cookie, {
+        storeId:site, qualificationId:foreignId, track:'owner', stage:'novice', title:'新手课程',
+        badgeName:'新手入门', steps:[{title:'第一步'},{title:'第二步'}],
+      })).status,403)
+      assert.equal((await request('/h5/activities', owner.cookie, {
+        storeId:site, qualificationId:foreignId, title:'同城交流', description:'同城宠友一起交流训练方法',
+        startsAt:draft.startsAt, endsAt:new Date(Date.now()+90000000).toISOString(), venue:'测试活动场地',
+        capacity:10, images:[photo], requestKey:randomUUID(),
+      })).status,403)
       const anotherOrg = (await request(root + '/workspace', other.cookie)).data.items.find(
         (a: any) => a.id === foreignApplication.data.id
       ).institutionId
@@ -398,6 +409,10 @@ test(
         requestKey: randomUUID(),
       }
       const clinicPublish = root + '/applications/' + hospital.data.id + '/publications'
+      for (const type of ['clinic','hospice']) {
+        const override = await request(clinicPublish, owner.cookie, {...clinical,type,venue:'另一个地址',requestKey:randomUUID()})
+        assert.equal(override.status, 400)
+      }
       const care = await request(clinicPublish, owner.cookie, clinical)
       assert.equal(care.status, 201)
       listings.push(care.data.id)
@@ -420,12 +435,17 @@ test(
             .status,
           200
         )
-        const wrong = await request(
+        const routed = await request(
           root + '/applications/' + branch.data.id + '/publications',
           owner.cookie,
-          { ...clinical, type: t === 'petClinic' ? 'specialty' : 'adoption' }
+          { ...clinical, requestKey:randomUUID(), type: t === 'petClinic' ? 'specialty' : 'adoption' }
         )
-        assert.equal(wrong.status, 403)
+        if (t === 'petClinic') assert.equal(routed.status, 403)
+        else {
+          assert.equal(routed.status, 201)
+          listings.push(routed.data.id)
+          assert.equal((await request('/h5/catalog/' + routed.data.id)).data.listing.qualificationId, again.data.id)
+        }
       }
       const product = randomUUID()
       listings.push(product)
@@ -448,7 +468,8 @@ test(
           .status,
         200
       )
-      assert.equal((await request(publish, owner.cookie, draft)).status, 403)
+      assert.equal((await request(publish, owner.cookie, draft)).data.id, itemId)
+      assert.equal((await request(publish, owner.cookie, { ...draft, requestKey:randomUUID() })).status, 403)
       assert.equal((await request(detail)).status, 404)
       assert.deepEqual(await businessListings(id), [])
       assert(!(await eligible()).includes(itemId))
@@ -470,7 +491,10 @@ test(
         await db.execute('DELETE FROM h5_catalog_items WHERE id=?', [id])
       }
       for (const user of users) await db.execute('DELETE FROM h5_institutions WHERE owner_user_id=?', [user])
-      for (const id of stores) await db.execute('DELETE FROM h5_stores WHERE id=?', [id])
+      for (const id of stores) {
+        await db.execute('DELETE FROM h5_store_permission_history WHERE store_id=?', [id])
+        await db.execute('DELETE FROM h5_stores WHERE id=?', [id])
+      }
       for (const id of users) await db.execute('DELETE FROM users WHERE id=?', [id])
       await db.end()
     }

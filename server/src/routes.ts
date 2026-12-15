@@ -126,6 +126,11 @@ apiRouter.delete('/pets/:id', async (req, res) => {
   const files = await transaction(async conn => {
     await conn.execute('SELECT id FROM users WHERE id=? FOR UPDATE', [req.user.id])
     await ownedPet(req.user.id, id)
+    const [[paid]] = await conn.execute<RowDataPacket[]>(
+      'SELECT id FROM h5_education_enrollments WHERE user_id=? AND pet_id=? AND paid_cents>0 LIMIT 1 FOR UPDATE',
+      [req.user.id,id],
+    )
+    if (paid) throw new HttpError(409, '宠物关联了付费课程，请先联系客服处理课程权益')
     if (res.locals.generationEnabled) {
       const [active]: any = await conn.execute("SELECT id FROM generation_jobs WHERE pet_id=? AND status IN ('queued','running')", [id])
       if (active.length) throw new HttpError(409, '请等待该宠物的生成任务结束后再删除')
