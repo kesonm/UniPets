@@ -43,7 +43,7 @@ const reviewChannel = ref(initialRoute.reviewChannel)
 
 const currentModule = computed(() => menus.value.find((m) => m.links.some((l) => l.id === current.value.id)))
 const active = computed(() => sections.find((s) => s.id === current.value.id) ?? sections[0])
-const currentSubtitle = computed(() => current.value.description || currentModule.value?.description || '')
+const showSubbar = computed(() => (currentModule.value && currentModule.value.links.length > 1) || Boolean(createLabel.value))
 
 const member = ref<{ kind: 'users' | 'stores' | 'pets'; id: string }>()
 function inspect(id: string) {
@@ -499,19 +499,7 @@ onBeforeUnmount(() => {
       </header>
 
       <main class="admin-main">
-        <div class="admin-page-head">
-          <header class="admin-page-title">
-            <div class="admin-title-group">
-              <h1>{{ currentModule && currentModule.links.length > 1 ? currentModule.title : current.title }}</h1>
-              <p v-if="currentSubtitle" class="admin-page-subtitle">{{ currentSubtitle }}</p>
-            </div>
-            <div v-if="createLabel" class="admin-title-actions">
-              <button class="admin-button admin-primary" type="button" @click="drawer = {}">
-                <el-icon><Plus /></el-icon>{{ createLabel }}
-              </button>
-            </div>
-          </header>
-
+        <div v-if="showSubbar" class="admin-subbar">
           <nav v-if="currentModule && currentModule.links.length > 1" class="admin-module-tabs" aria-label="子功能切换">
             <a
               v-for="tabLink in currentModule.links"
@@ -527,6 +515,11 @@ onBeforeUnmount(() => {
               </span>
             </a>
           </nav>
+          <div v-if="createLabel" class="admin-title-actions">
+            <button class="admin-button admin-primary" type="button" @click="drawer = {}">
+              <el-icon><Plus /></el-icon>{{ createLabel }}
+            </button>
+          </div>
         </div>
 
         <AdminSystem

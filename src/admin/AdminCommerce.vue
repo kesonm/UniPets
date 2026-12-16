@@ -340,9 +340,10 @@ async function act(action:string){
 .commerce .admin-table-scroll td small.review-note {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12px;color:var(--admin-ink)}
 .date-range {font-size:12px;color:var(--admin-muted)}
 .date-range input {border-radius:8px;border:1px solid var(--admin-line);min-height:37px;padding:0 8px;font-size:13px;color:var(--admin-ink);background:white}
-.commerce .money {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0 18px 15px;background:var(--admin-bg);padding:16px;border-radius:10px;font-size:12px;color:var(--admin-muted);gap:10px}
-.money strong {display:block;font-size:clamp(16px,2vw,22px);margin-top:6px;color:var(--admin-ink);overflow-wrap:anywhere}
-.hint {font-size:13px;color:var(--admin-muted);margin:0;padding:0 18px 16px;line-height:1.6}
+.commerce .money {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:14px 18px;gap:12px}
+.commerce .money > div {background:#f8fbf9;border:1px solid #e6ede8;padding:14px 16px;border-radius:11px;font-size:12px;color:var(--admin-muted)}
+.money strong {display:block;font-size:clamp(18px,2vw,24px);margin-top:6px;color:#14281f;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.hint {font-size:13px;color:#4e6357;margin:12px 18px;padding:10px 14px;border-radius:9px;background:#f4f8f5;border:1px solid #e4ece7;line-height:1.55}
 .commerce-detail {font-size:14px;line-height:1.55;color:var(--admin-ink);overflow-wrap:anywhere}
 .commerce-detail h2 {margin:12px 0 4px;font-size:18px}
 .commerce-detail h3 {margin:24px 0 10px;font-size:15px}

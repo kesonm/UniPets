@@ -184,16 +184,18 @@ onMounted(()=>load())
 </el-drawer>
 </template>
 <style scoped>
-.channel-strip{display:flex;align-items:flex-start;gap:12px;padding:14px 20px;border-bottom:1px solid var(--admin-line);background:#f9fbf9;border-radius:14px 14px 0 0}
-.channel-strip-label{flex:none;font-size:12px;font-weight:700;color:#5a6d62;padding-top:6px;white-space:nowrap}
-.channel-chips{display:flex;flex-wrap:wrap;gap:7px}
-.channel-chip{border:1px solid #d9e3dc;background:#fff;color:#41544a;font:inherit;font-size:12px;font-weight:550;padding:5px 11px;border-radius:999px;cursor:pointer;transition:all .15s}
-.channel-chip:hover{border-color:#93b6a4;background:#eff6f1;color:#1b4d3a}
-.channel-chip.active{border-color:#24654c;background:#24654c;color:#fff;font-weight:650}
-.queue-tabs,.rules-top{display:flex;gap:20px;align-items:center;padding:0 20px;border-bottom:1px solid var(--admin-line);overflow:auto}
-.queue-tabs button{font:inherit;border:0;white-space:nowrap;background:none;color:#617169;font-size:14px;padding:17px 2px;border-bottom:3px solid transparent;cursor:pointer}
-.queue-tabs .chosen{border-color:#286653;color:#154839;font-weight:700}
-.queue-tabs span{font-size:12px;font-variant-numeric:tabular-nums;margin-left:3px}
+.channel-strip{display:flex;align-items:flex-start;gap:12px;padding:12px 18px;border-bottom:1px solid #ebf0ec;background:#fafcfb;border-radius:14px 14px 0 0}
+.channel-strip-label{flex:none;font-size:12px;font-weight:650;color:#66786d;padding-top:5px;white-space:nowrap}
+.channel-chips{display:flex;flex-wrap:wrap;gap:6px}
+.channel-chip{border:1px solid #dce5df;background:#fff;color:#45584e;font:inherit;font-size:12px;font-weight:540;padding:4px 11px;border-radius:999px;cursor:pointer;transition:all .14s}
+.channel-chip:hover{border-color:#a2c3b1;background:#eef6f1;color:#174f39}
+.channel-chip.active{border-color:#1d6449;background:#1d6449;color:#fff;font-weight:620;box-shadow:0 1px 3px rgba(20,74,52,.18)}
+.queue-tabs,.rules-top{display:flex;gap:18px;align-items:center;padding:0 18px;border-bottom:1px solid #ebf0ec;overflow:auto}
+.queue-tabs button{font:inherit;border:0;white-space:nowrap;background:none;color:#627469;font-size:13px;font-weight:560;padding:13px 2px;border-bottom:2.5px solid transparent;cursor:pointer;transition:color .14s}
+.queue-tabs button:hover{color:#174f39}
+.queue-tabs .chosen{border-color:#1d6449;color:#144d37;font-weight:700}
+.queue-tabs span{display:inline-block;padding:1px 6px;border-radius:999px;background:#eef3f0;color:#5a6d62;font-size:11px;font-variant-numeric:tabular-nums;margin-left:5px}
+.queue-tabs .chosen span{background:#e4f2e9;color:#16543c}
 .admin-toolbar{flex-wrap:wrap}.admin-toolbar input{width:min(310px,100%)}
 .review-state{background:#eef0f2;color:#657080;padding:5px 9px;font-size:12px;border-radius:7px;white-space:nowrap}
 .approved{background:#e6f5ed;color:#21634d}.pending{background:#fff2ce;color:#925413}.blocked,.rejected,.report-note{background:#ffede9;color:#a53c2f}

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { CircleCheck, Clock, Shop, User } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { allowed, allowedModules, roleNames, type Role } from './navigation'
 import { api } from '../lib/api'
@@ -29,10 +30,10 @@ const date = (v: string) => new Date(v).toLocaleString('zh-CN', { timeZone: 'Asi
 const show = (id: string) => allowed(props.role).some((i) => i.id === id)
 
 const kpis = [
-  { key: 'users', label: '注册用户', hash: 'users' },
-  { key: 'stores', label: '登记门店', hash: 'stores' },
-  { key: 'approved', label: '审核通过', hash: 'history' },
-  { key: 'pending', label: '等待审核', hash: 'reviews', accent: true },
+  { key: 'users', label: '注册用户', hash: 'users', icon: User, tone: 'emerald' },
+  { key: 'stores', label: '登记门店', hash: 'stores', icon: Shop, tone: 'teal' },
+  { key: 'approved', label: '审核通过', hash: 'history', icon: CircleCheck, tone: 'sage' },
+  { key: 'pending', label: '等待审核', hash: 'reviews', icon: Clock, tone: 'amber' },
 ]
 
 const todoCards = [
@@ -114,12 +115,15 @@ onMounted(() => load())
         v-for="item in kpis"
         :key="item.key"
         class="kpi-card"
-        :class="{ 'kpi-accent': item.accent, 'kpi-clickable': show(item.hash) }"
+        :class="['kpi-' + item.tone, { 'kpi-clickable': show(item.hash) }]"
         :href="show(item.hash) ? '#' + item.hash : undefined"
       >
-        <small>{{ item.label }}</small>
+        <div class="kpi-top">
+          <small>{{ item.label }}</small>
+          <span class="kpi-icon"><el-icon><component :is="item.icon" /></el-icon></span>
+        </div>
         <strong>{{ dashboard.summary[item.key] ?? 0 }}</strong>
-        <span v-if="show(item.hash)" class="kpi-go">查看详情 ›</span>
+        <span v-if="show(item.hash)" class="kpi-go">进入查看 ›</span>
       </component>
     </div>
 
@@ -277,21 +281,34 @@ onMounted(() => load())
 .workbench .admin-panel { padding: 20px 22px; }
 
 .data-strip {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;
-  background: linear-gradient(135deg, #163f33 0%, #205443 100%);
-  color: #fff; padding: 20px; border-radius: 16px;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px;
 }
 .kpi-card {
-  display: flex; flex-direction: column; gap: 6px; padding: 12px 16px;
-  border-radius: 12px; color: inherit; text-decoration: none;
-  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.08);
-  transition: background .15s, transform .15s;
+  display: flex; flex-direction: column; gap: 6px; padding: 18px 20px;
+  border-radius: 14px; color: #162820; text-decoration: none;
+  background: #ffffff; border: 1px solid #e4ece7;
+  box-shadow: 0 1px 2px rgba(16, 40, 29, 0.03), 0 4px 12px rgba(16, 40, 29, 0.02);
+  transition: border-color 0.16s, box-shadow 0.16s, transform 0.16s;
 }
-.kpi-clickable:hover { background: rgba(255, 255, 255, 0.14); transform: translateY(-1px); }
-.kpi-card small { color: #d3e7da; font-size: 13px; }
-.kpi-card strong { font-size: 32px; line-height: 1.15; font-variant-numeric: tabular-nums; }
-.kpi-accent strong { color: #dcf7a8; }
-.kpi-go { margin-top: 2px; font-size: 12px; color: #b7d6c3; }
+.kpi-clickable:hover {
+  border-color: #c2d9cb;
+  box-shadow: 0 6px 18px rgba(20, 62, 44, 0.07);
+  transform: translateY(-1px);
+}
+.kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.kpi-card small { color: #64776c; font-size: 13px; font-weight: 560; }
+.kpi-icon {
+  display: grid; place-items: center; width: 32px; height: 32px;
+  border-radius: 9px; font-size: 16px;
+}
+.kpi-emerald .kpi-icon { background: #e8f5ed; color: #1b6346; }
+.kpi-teal .kpi-icon { background: #e7f4f3; color: #1c6a66; }
+.kpi-sage .kpi-icon { background: #edf5ea; color: #316938; }
+.kpi-amber .kpi-icon { background: #fff3df; color: #b56513; }
+.kpi-card strong { font-size: 30px; font-weight: 760; line-height: 1.15; font-variant-numeric: tabular-nums; color: #13281f; }
+.kpi-amber strong { color: #b45616; }
+.kpi-go { margin-top: 2px; font-size: 12px; color: #7a8d82; transition: color 0.15s; }
+.kpi-clickable:hover .kpi-go { color: #1d6449; }
 
 .workbench h2 {
   display: flex; justify-content: space-between; align-items: center; gap: 12px;

@@ -94,8 +94,8 @@ onBeforeUnmount(() => {
   <section class="admin-panel support-inbox" aria-label="客服消息">
     <aside class="threads">
       <header class="inbox-head">
-        <h2>客服消息</h2>
-        <button type="button" class="admin-button admin-icon-button" aria-label="刷新客服消息" :disabled="busy" @click="refresh"><el-icon><Refresh /></el-icon></button>
+        <h2>会话列表 <span v-if="threads.length" class="thread-count">{{ threads.length }}</span></h2>
+        <button type="button" class="admin-button admin-icon-button" title="刷新会话" aria-label="刷新客服消息" :disabled="busy" @click="refresh"><el-icon><Refresh /></el-icon></button>
       </header>
       <p v-if="listError" class="admin-error" role="alert">{{ listError }}</p>
       <div class="thread-list">
@@ -104,7 +104,11 @@ onBeforeUnmount(() => {
           <span class="preview">{{ thread.preview }}</span>
           <small>ID {{ thread.publicId }} · {{ messageTime(thread.updatedAt) }}</small>
         </button>
-        <p v-if="!threads.length && !listError" class="empty-state">{{ busy ? '正在读取会话…' : '暂无客服留言' }}</p>
+        <div v-if="!threads.length && !listError" class="empty-state">
+          <span class="empty-dot"><el-icon><ChatDotRound /></el-icon></span>
+          <p>{{ busy ? '正在读取会话…' : '暂无客服留言' }}</p>
+          <small v-if="!busy">用户发送新消息后会自动出现在这里</small>
+        </div>
       </div>
       <footer v-if="cursors.length || hasMore" class="page-controls">
         <button class="admin-button" :disabled="!cursors.length || busy" @click="move(false)">上一页</button>
@@ -128,42 +132,56 @@ onBeforeUnmount(() => {
         <button class="admin-button admin-primary" :disabled="chat.sending || !chat.draft.trim()">{{ chat.sending ? '发送中…' : '发送回复' }}</button>
       </form>
     </div>
-    <div v-else class="unselected"><el-icon><ChatDotRound /></el-icon><p>选择会话查看消息</p></div>
+    <div v-else class="unselected">
+      <span class="unselected-icon"><el-icon><ChatDotRound /></el-icon></span>
+      <strong>选择左侧会话查看消息</strong>
+      <p>用户在小程序内发起的客服咨询将在此实时同步，支持直接回复</p>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.support-inbox { display: grid; grid-template-columns: minmax(220px,32%) minmax(0,1fr); height: clamp(440px,68vh,780px); overflow: hidden; }
+.support-inbox { display: grid; grid-template-columns: minmax(260px,31%) minmax(0,1fr); height: calc(100dvh - 166px); min-height: 460px; max-height: 820px; overflow: hidden; }
 .threads, .conversation { display: flex; min-width: 0; min-height: 0; flex-direction: column; }
-.threads { border-right: 1px solid var(--admin-border,#dfe4db); }
-.inbox-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 60px; padding: 12px 18px; border-bottom: 1px solid #e4e8df; }
-.inbox-head h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
-.support-inbox small, .empty-state, .unselected { color: #65705f; }
+.threads { border-right: 1px solid #e6ede8; background: #ffffff; }
+.inbox-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 56px; padding: 10px 16px; border-bottom: 1px solid #e8efea; background: #fafcfb; }
+.inbox-head h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 680; color: #192d24; overflow-wrap: anywhere; }
+.thread-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: #e8f3ec; color: #1a5c42; font-size: 11px; font-weight: 700; }
+.support-inbox small { color: #75877c; }
 .thread-list, .history { flex: 1; min-height: 0; overflow: auto; }
-.thread { display: grid; gap: 5px; width: 100%; padding: 12px 16px; border: 0; border-bottom: 1px solid #e9ece6; background: white; color: inherit; text-align: left; cursor: pointer; }
-.thread[aria-pressed=true] { background: #edf3e7; box-shadow: inset 3px 0 #587a46; }
+.thread { display: grid; gap: 5px; width: 100%; padding: 13px 16px; border: 0; border-bottom: 1px solid #eff3f0; background: #ffffff; color: inherit; text-align: left; cursor: pointer; transition: background 0.14s; }
+.thread:hover { background: #f6faf8; }
+.thread[aria-pressed=true] { background: #ebf5ee; box-shadow: inset 3px 0 #1d6449; }
 .thread-line, .page-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.thread-line strong, .preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.reply-state { flex: none; color: #687064; font-size: 11px; }
-.reply-state.pending { color: #865b16; font-weight: 650; }
-.preview { color: #43503e; font-size: 13px; }
-.page-controls { padding: 8px; }
-.history { padding: 14px 20px; background: #f7f8f5; }
-.history-action { display: block; margin: 0 auto 10px; border: 0; background: transparent; color: #476339; cursor: pointer; }
+.thread-line strong { font-size: 14px; color: #182b22; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #54665b; font-size: 13px; }
+.reply-state { flex: none; padding: 2px 8px; border-radius: 999px; background: #edf2ef; color: #5c6e63; font-size: 11px; font-weight: 600; }
+.reply-state.pending { background: #fff3dd; color: #9a5814; }
+.page-controls { padding: 10px 14px; border-top: 1px solid #eef2ef; }
+.history { padding: 18px 22px; background: #f6f9f7; }
+.history-action { display: block; margin: 0 auto 12px; padding: 5px 12px; border: 1px solid #dce6e0; border-radius: 999px; background: #ffffff; color: #1d6449; font-size: 12px; cursor: pointer; }
+.history-action:hover { background: #edf6f0; }
 .message { display: flex; flex-direction: column; align-items: flex-start; margin-bottom: 14px; }
 .message.mine { align-items: flex-end; }
-.message p { max-width: 85%; margin: 4px 0 0; padding: 9px 13px; border-radius: 3px 13px 13px; background: #fff; white-space: pre-wrap; overflow-wrap: anywhere; }
-.message.mine p { border-radius: 13px 3px 13px 13px; background: #e2ecd9; }
-.reply-form { display: grid; gap: 8px; padding: 14px 18px; border-top: 1px solid #e0e5dc; }
-.reply-form label { font-weight: 600; }
-.reply-form textarea { width: 100%; min-height: 56px; max-height: 140px; padding: 8px 10px; border: 1px solid #cdd7c8; border-radius: 8px; font: inherit; resize: vertical; }
+.message p { max-width: 82%; margin: 5px 0 0; padding: 10px 14px; border-radius: 4px 14px 14px 14px; border: 1px solid #e6ede8; background: #ffffff; color: #1d3128; font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; box-shadow: 0 1px 2px rgba(16, 40, 29, 0.03); }
+.message.mine p { border-radius: 14px 4px 14px 14px; border-color: #cde3d5; background: #e6f4eb; color: #123e2c; }
+.reply-form { display: grid; gap: 8px; padding: 14px 18px; border-top: 1px solid #e6ede8; background: #ffffff; }
+.reply-form label { font-size: 12px; font-weight: 640; color: #5c6e63; }
+.reply-form textarea { width: 100%; min-height: 62px; max-height: 140px; padding: 10px 12px; border: 1px solid #d8e2dc; border-radius: 10px; font: inherit; font-size: 13px; resize: vertical; }
+.reply-form textarea:focus { border-color: #1d6449; box-shadow: 0 0 0 3px rgba(29, 100, 73, 0.11); outline: none; }
 .reply-form button { justify-self: end; }
-.empty-state, .unselected { padding: 20px; text-align: center; }
-.unselected { align-self: center; }
-@media (max-width:700px) {
-  .support-inbox { grid-template-columns: 1fr; grid-template-rows: minmax(120px,30%) minmax(0,1fr); height: 76vh; }
-  .threads { border-right: 0; border-bottom: 1px solid #dfe4db; }
-  .inbox-head { min-height: 40px; padding: 7px 12px; }
-  .thread { padding: 8px 12px; }
+.empty-state { display: grid; place-items: center; align-content: center; gap: 6px; height: 100%; min-height: 220px; padding: 24px; text-align: center; }
+.empty-dot { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: #eef4f0; color: #567362; font-size: 19px; margin-bottom: 4px; }
+.empty-state p { margin: 0; font-size: 14px; font-weight: 560; color: #475a4f; }
+.empty-state small { font-size: 12px; color: #7c8e83; }
+.unselected { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 32px; background: #f8fbf9; text-align: center; }
+.unselected-icon { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 16px; background: #e8f3ec; color: #1d6449; font-size: 24px; margin-bottom: 4px; }
+.unselected strong { font-size: 15px; font-weight: 660; color: #20362c; }
+.unselected p { margin: 0; max-width: 300px; font-size: 13px; line-height: 1.55; color: #6e8176; }
+@media (max-width:740px) {
+  .support-inbox { grid-template-columns: 1fr; grid-template-rows: minmax(140px,34%) minmax(0,1fr); height: 74vh; }
+  .threads { border-right: 0; border-bottom: 1px solid #e6ede8; }
+  .inbox-head { min-height: 44px; padding: 8px 12px; }
+  .thread { padding: 10px 12px; }
 }
 </style>
