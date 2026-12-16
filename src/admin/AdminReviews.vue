@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { ArrowLeft, ArrowRight, Check, Document, Refresh, Search, Warning } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
+import { ArrowLeft, ArrowRight, Check, Document, Plus, Refresh, Search, Warning } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, apiUrl } from '../lib/api'
 import { institutionTypes, type QualificationType } from '../../shared/institutions.mjs'
 import { reviewChannels, type ReviewChannel } from './navigation'
@@ -69,11 +69,23 @@ const state = ref(props.tab === 'reviews' ? 'pending' : '')
 const resolved = ref(false)
 const search = ref('')
 const action = ref('')
+const fromDate = ref('')
+const toDate = ref('')
+const historyState = ref('')
 const error = ref('')
 const reason = ref('')
 const detailError = ref('')
 const total = ref<Record<string, number>>({})
 const types = ref<{ id: string; label: string }[]>([])
+
+// P1-2: 批量审核 + 连续审核 + 自定义敏感词库
+const checkedIds = ref<number[]>([])
+const autoNext = ref(true)
+const riskWords = ref<string[]>([])
+const newRiskWord = ref('')
+const savingWords = ref(false)
+const pendingRows = computed(() => list.value.filter((r) => r.state === 'pending'))
+const allPendingChecked = computed(() => pendingRows.value.length > 0 && pendingRows.value.every((r) => checkedIds.value.includes(r.id)))
 
 const quickReasons = ['含违规或广告引流内容', '图片/信息不完整，请补充后重提', '不符合平台宠物社区发布规范']
 
@@ -124,13 +136,22 @@ async function load(n = 1) {
   error.value = ''
   try {
     if (props.tab === 'rules') {
-      rules.value = (await api<{ items: Rule[] }>(url + '/rules')).items
+      const [rulesRes, wordsRes] = await Promise.all([
+        api<{ items: Rule[] }>(url + '/rules'),
+        api<{ words: string[] }>(url + '/risk-words').catch(() => ({ words: [] })),
+      ])
+      if (version !== seq) return
+      rules.value = rulesRes.items
+      riskWords.value = wordsRes.words
       return
     }
     const params = new URLSearchParams({ page: String(n), q: search.value.trim(), resolved: resolved.value ? '1' : '0' })
     if (activeChannel.value) params.set('channel', activeChannel.value)
     if (action.value) params.set('action', action.value)
-    if (state.value) params.set('state', state.value)
+    if (isQueue && state.value) params.set('state', state.value)
+    if (history && historyState.value) params.set('state', historyState.value)
+    if (fromDate.value) params.set('from', fromDate.value)
+    if (toDate.value) params.set('to', toDate.value)
     const data = await api<{
       items: Row[]
       hasMore: boolean
@@ -140,6 +161,7 @@ async function load(n = 1) {
     if (version !== seq) return
     page.value = n
     list.value = data.items
+    checkedIds.value = []
     more.value = data.hasMore
     total.value = data.totals || {}
     types.value = data.types || []
@@ -189,13 +211,89 @@ async function save(operation: State | 'resolve' | 'rules') {
       }
     }
     ElMessage.success(operation === 'rules' ? '审核规则已更新' : '处理已保存')
+    const wasPendingQueue = isQueue && row?.state === 'pending' && operation !== 'rules'
+    const currentId = row?.id
     selected.value = undefined
     emit('reviewed')
     await load(page.value)
+    if (wasPendingQueue && autoNext.value) {
+      const next = list.value.find((r) => r.state === 'pending' && r.id !== currentId)
+      if (next) void open(next)
+    }
   } catch (e) {
     ElMessage.error((e as Error).message)
   } finally {
     busy.value = false
+  }
+}
+
+function toggleCheckAll(event: Event) {
+  const checked = (event.target as HTMLInputElement).checked
+  checkedIds.value = checked ? pendingRows.value.map((r) => r.id) : []
+}
+function toggleCheck(id: number) {
+  if (checkedIds.value.includes(id)) checkedIds.value = checkedIds.value.filter((i) => i !== id)
+  else checkedIds.value = [...checkedIds.value, id]
+}
+async function batchReview(decision: 'approved' | 'rejected') {
+  if (busy.value || !checkedIds.value.length) return
+  const targets = pendingRows.value.filter((r) => checkedIds.value.includes(r.id)).map((r) => ({ id: r.id, revision: r.revision }))
+  if (!targets.length) return
+  let batchReason = ''
+  try {
+    if (decision === 'rejected') {
+      const { value } = await ElMessageBox.prompt(`将批量驳回选中的 ${targets.length} 条待审内容，请填写统一驳回原因：`, '批量驳回', {
+        inputType: 'textarea',
+        inputPattern: /\S/,
+        inputErrorMessage: '请填写驳回原因',
+        confirmButtonText: '确认批量驳回',
+        cancelButtonText: '取消',
+      })
+      batchReason = value.trim()
+    } else {
+      await ElMessageBox.confirm(`确认批量通过并发布选中的 ${targets.length} 条待审内容？`, '批量通过', {
+        confirmButtonText: '确认通过',
+        cancelButtonText: '取消',
+      })
+    }
+    busy.value = true
+    const res = await api<{ succeeded: number; failed: { id: number; message: string }[] }>(url + '/batch', {
+      method: 'POST',
+      body: { items: targets, state: decision, reason: batchReason },
+    })
+    ElMessage.success(res.failed.length ? `已处理 ${res.succeeded} 条，${res.failed.length} 条状态已变更跳过` : `已批量处理 ${res.succeeded} 条内容`)
+    emit('reviewed')
+    await load(page.value)
+  } catch (e) {
+    if (e !== 'cancel' && e !== 'close') ElMessage.error(e instanceof Error ? e.message : '批量处理失败')
+  } finally {
+    busy.value = false
+  }
+}
+
+function addRiskWord() {
+  const parts = newRiskWord.value
+    .split(/[,，、\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+  if (!parts.length) return
+  riskWords.value = [...new Set([...parts, ...riskWords.value])].slice(0, 200)
+  newRiskWord.value = ''
+}
+function removeRiskWord(word: string) {
+  riskWords.value = riskWords.value.filter((w) => w !== word)
+}
+async function saveRiskWords() {
+  if (savingWords.value) return
+  savingWords.value = true
+  try {
+    const res = await api<{ words: string[] }>(url + '/risk-words', { method: 'PUT', body: { words: riskWords.value } })
+    riskWords.value = res.words
+    ElMessage.success(`敏感词库已保存（共 ${res.words.length} 个词）`)
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '保存敏感词库失败')
+  } finally {
+    savingWords.value = false
   }
 }
 
@@ -212,6 +310,9 @@ function resetFilters() {
   activeChannel.value = ''
   action.value = ''
   search.value = ''
+  fromDate.value = ''
+  toDate.value = ''
+  historyState.value = ''
   if (hadChannel) emit('update:channel', '')
   void load(1)
 }
@@ -258,6 +359,30 @@ onMounted(() => load())
           </div>
         </div>
       </div>
+
+      <!-- 自定义敏感词库 -->
+      <div class="risk-words-section">
+        <div class="risk-words-head">
+          <div>
+            <h3>自定义敏感词库（{{ riskWords.length }}/200）</h3>
+            <p>命中自定义敏感词的内容将自动转入人工审核队列，并在审核信息中标明命中的关键词（支持空格或逗号一次添加多个）。</p>
+          </div>
+          <button class="admin-button admin-primary" type="button" :disabled="savingWords" @click="saveRiskWords">
+            {{ savingWords ? '保存中…' : '保存词库' }}
+          </button>
+        </div>
+        <form class="risk-word-form" @submit.prevent="addRiskWord">
+          <input v-model="newRiskWord" maxlength="120" placeholder="输入敏感词（如：私下转账 微信二维码），按回车添加">
+          <button class="admin-button" type="submit"><el-icon><Plus /></el-icon>添加</button>
+        </form>
+        <div v-if="riskWords.length" class="risk-word-tags">
+          <span v-for="w in riskWords" :key="w" class="risk-tag">
+            {{ w }}
+            <button type="button" aria-label="移除敏感词" @click="removeRiskWord(w)">×</button>
+          </span>
+        </div>
+        <p v-else class="risk-empty">暂未添加自定义敏感词（系统已内置基础赌博、外链、引流等默认风险词规则）。</p>
+      </div>
     </template>
   </section>
 
@@ -301,21 +426,36 @@ onMounted(() => load())
     <section class="admin-panel review-main" :aria-busy="loading">
       <p v-if="error" class="admin-error">{{ error }} <button class="admin-text-button" @click="load()">重试</button></p>
       <template v-else>
-        <!-- 举报处理切换栏 -->
-        <div v-if="reports" class="queue-header">
-          <div class="segmented-bar">
-            <button
-              v-for="(label, i) in ['待处理举报', '已处理举报']"
-              :key="label"
-              type="button"
-              :class="{ active: resolved === !!i }"
-              @click="resolved = !!i; load()"
-            >{{ label }}</button>
+        <!-- 举报处理切换栏 + 筛选 -->
+        <template v-if="reports">
+          <div class="queue-header">
+            <div class="segmented-bar">
+              <button
+                v-for="(label, i) in ['待处理举报', '已处理举报']"
+                :key="label"
+                type="button"
+                :class="{ active: resolved === !!i }"
+                @click="resolved = !!i; load(1)"
+              >{{ label }}</button>
+            </div>
+            <button type="button" class="admin-button admin-icon-button" title="刷新" aria-label="刷新" :disabled="loading" @click="load(page)">
+              <el-icon><Refresh /></el-icon>
+            </button>
           </div>
-          <button type="button" class="admin-button admin-icon-button" title="刷新" aria-label="刷新" :disabled="loading" @click="load(page)">
-            <el-icon><Refresh /></el-icon>
-          </button>
-        </div>
+          <form class="review-toolbar" @submit.prevent="load(1)">
+            <div class="admin-search review-search">
+              <el-icon aria-hidden="true"><Search /></el-icon>
+              <input v-model="search" type="search" maxlength="120" placeholder="搜索被举报标题、举报人或原因…" @search="!search && load(1)">
+            </div>
+            <div class="date-pair">
+              <input v-model="fromDate" type="date" aria-label="开始日期">
+              <span>至</span>
+              <input v-model="toDate" type="date" aria-label="结束日期">
+            </div>
+            <button class="admin-button admin-primary" type="submit" :disabled="loading">查询</button>
+            <button v-if="search || fromDate || toDate" type="button" class="admin-button" @click="resetFilters">重置</button>
+          </form>
+        </template>
 
         <!-- 内容审核：状态胶囊 + 单行筛选工具栏 -->
         <template v-else-if="isQueue">
@@ -379,12 +519,38 @@ onMounted(() => load())
           </form>
         </template>
 
-        <!-- 审核记录顶部条 -->
-        <div v-else class="queue-header">
-          <span class="history-caption">按操作时间倒序展示全部审核与处置流水</span>
-          <button type="button" class="admin-button admin-icon-button" title="刷新" aria-label="刷新" :disabled="loading" @click="load(page)">
-            <el-icon><Refresh /></el-icon>
-          </button>
+        <!-- 审核记录顶部筛选条 -->
+        <template v-else>
+          <form class="review-toolbar" @submit.prevent="load(1)">
+            <div class="admin-search review-search">
+              <el-icon aria-hidden="true"><Search /></el-icon>
+              <input v-model="search" type="search" maxlength="120" placeholder="搜索内容标题、经办人或审核说明…" @search="!search && load(1)">
+            </div>
+            <select v-model="historyState" class="type-select" aria-label="审核结果" @change="load(1)">
+              <option value="">全部结果</option>
+              <option v-for="(label, key) in status" :key="key" :value="key">{{ label }}</option>
+            </select>
+            <div class="date-pair">
+              <input v-model="fromDate" type="date" aria-label="开始日期">
+              <span>至</span>
+              <input v-model="toDate" type="date" aria-label="结束日期">
+            </div>
+            <button class="admin-button admin-primary" type="submit" :disabled="loading">查询</button>
+            <button v-if="search || historyState || fromDate || toDate" type="button" class="admin-button" @click="resetFilters">重置</button>
+            <button type="button" class="admin-button admin-icon-button admin-reload" title="刷新" aria-label="刷新" :disabled="loading" @click="load(page)">
+              <el-icon><Refresh /></el-icon>
+            </button>
+          </form>
+        </template>
+
+        <!-- 批量审核操作条 -->
+        <div v-if="isQueue && checkedIds.length" class="batch-bar">
+          <span>已勾选 <strong>{{ checkedIds.length }}</strong> 条待审内容</span>
+          <div class="batch-actions">
+            <button type="button" class="admin-button" @click="checkedIds = []">取消选择</button>
+            <button type="button" class="admin-button danger-outline" :disabled="busy" @click="batchReview('rejected')">批量驳回</button>
+            <button type="button" class="admin-button admin-primary" :disabled="busy" @click="batchReview('approved')">批量通过</button>
+          </div>
         </div>
 
         <!-- 数据表格 -->
@@ -392,6 +558,9 @@ onMounted(() => load())
           <table class="review-table">
             <thead>
               <tr>
+                <th v-if="isQueue && pendingRows.length" class="check-col">
+                  <input type="checkbox" :checked="allPendingChecked" aria-label="全选本页待审" @change="toggleCheckAll">
+                </th>
                 <th>内容与类型</th>
                 <th>{{ history ? '经办人' : '发布主体' }}</th>
                 <th>状态</th>
@@ -402,6 +571,15 @@ onMounted(() => load())
             </thead>
             <tbody>
               <tr v-for="r in list" :key="r.reportId || r.id" @dblclick="!history && open(r)">
+                <td v-if="isQueue && pendingRows.length" class="check-col">
+                  <input
+                    v-if="r.state === 'pending'"
+                    type="checkbox"
+                    :checked="checkedIds.includes(r.id)"
+                    :aria-label="'勾选 ' + r.title"
+                    @change="toggleCheck(r.id)"
+                  >
+                </td>
                 <td>
                   <div class="title-cell">
                     <strong class="admin-record-title">{{ r.title || '无标题内容' }}</strong>
@@ -571,6 +749,9 @@ onMounted(() => load())
           placeholder="填写审核/处理说明（驳回、下架或复核时必填，发布者可见）"
         />
         <div class="review-control-actions">
+          <label v-if="isQueue && selected.state === 'pending'" class="auto-next-check">
+            <input v-model="autoNext" type="checkbox"> 审批后自动打开下一条待审
+          </label>
           <button v-if="reports && !selected.result" class="admin-button" :disabled="busy" @click="save('resolve')">记录处理结果</button>
           <template v-if="detail">
             <template v-if="selected.state === 'pending'">
@@ -1298,8 +1479,127 @@ onMounted(() => load())
 }
 .review-control-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+.auto-next-check {
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #54685d;
+  cursor: pointer;
+}
+.batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 18px;
+  background: #edf6f0;
+  border-bottom: 1px solid #d2e6d9;
+  font-size: 13px;
+  color: #164f39;
+}
+.batch-actions {
+  display: flex;
+  gap: 8px;
+}
+.check-col {
+  width: 38px !important;
+  padding-right: 4px !important;
+}
+.date-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #6b7d72;
+}
+.date-pair input {
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid #dae3dd;
+  border-radius: 9px;
+  background: #fff;
+  font: inherit;
+  font-size: 12px;
+}
+.risk-words-section {
+  padding: 18px 22px 22px;
+  border-top: 1px solid #ebf0ec;
+  background: #fafcfb;
+}
+.risk-words-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+.risk-words-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #162a21;
+}
+.risk-words-head p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #67796e;
+}
+.risk-word-form {
+  display: flex;
+  gap: 8px;
+  max-width: 520px;
+  margin-bottom: 12px;
+}
+.risk-word-form input {
+  flex: 1;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid #dae3dd;
+  border-radius: 9px;
+  background: #fff;
+  font: inherit;
+  font-size: 13px;
+}
+.risk-word-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.risk-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #dce6e0;
+  color: #213a2f;
+  font-size: 12px;
+  font-weight: 560;
+}
+.risk-tag button {
+  border: 0;
+  background: none;
+  color: #82948a;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+.risk-tag button:hover {
+  color: #b83b2c;
+}
+.risk-empty {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #77897e;
 }
 .danger-outline {
   color: #b83b2c !important;

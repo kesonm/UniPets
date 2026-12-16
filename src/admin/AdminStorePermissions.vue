@@ -179,7 +179,7 @@ onBeforeUnmount(() => {
 .permission-matrix tbody tr td.changed { background: #fff5cf; box-shadow: inset 0 0 0 1px #edcf66; }
 .permission-inputs { display: flex; align-items: center; justify-content: center; gap: 7px; }
 .permission-inputs input[type=checkbox] {
-  flex: none; margin: 0; width: 17px; height: 17px; accent-color: #84631c; cursor: pointer;
+  flex: none; margin: 0; width: 17px; height: 17px; accent-color: #1d6449; cursor: pointer;
 }
 .permission-inputs input[type=number] {
   width: 48px; height: 30px; padding: 2px 3px; border: 1px solid #d0d8cc; border-radius: 6px;

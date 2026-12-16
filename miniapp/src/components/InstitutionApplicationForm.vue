@@ -8,7 +8,7 @@ import {
   type InstitutionApplication,
   type QualificationType,
 } from '../../../shared/institutions.mjs'
-import type { BoundStore } from '../../../src/h5/types'
+import type { BoundStore, MerchantStoreProfile } from '../../../src/h5/types'
 import type { QualificationPlace } from '../lib/qualifications'
 import QualificationPlaceField from './QualificationPlaceField.vue'
 import { api, user } from '../lib/client'
@@ -21,8 +21,9 @@ const props = defineProps<{
   initial?: InstitutionApplication
   selectedType: QualificationType
   store?: Pick<BoundStore,'name'|'phone'|'address'>
+  storeProfile?: MerchantStoreProfile
 }>()
-const emit = defineEmits<{ cancel: []; submitted: [id: string] }>()
+const emit = defineEmits<{ cancel: []; submitted: [id: string, storeId?: string] }>()
 
 const steps = [
   { label: '资料', title: '填写机构资料' },
@@ -31,14 +32,18 @@ const steps = [
 ]
 const step = ref(0)
 const attempted = ref(false)
-const name = ref(props.initial?.name || props.store?.name || '')
-const phone = ref(props.initial?.phone || props.store?.phone || '')
+const name = ref(props.initial?.name || props.store?.name || props.storeProfile?.name || '')
+const phone = ref(props.initial?.phone || props.store?.phone || props.storeProfile?.phone || '')
 const reference = ref(props.initial?.reference || '')
 const notes = ref(props.initial?.notes || '')
-const place = ref<QualificationPlace>({address:props.store?.address || props.initial?.siteAddress || '',location:null,cityCode:''})
+const place = ref<QualificationPlace>({
+  address: props.store?.address || props.storeProfile?.address || props.initial?.siteAddress || '',
+  location: props.storeProfile?.location ?? null,
+  cityCode: props.storeProfile?.cityCode || '',
+})
 const locating = ref(false)
 const commercial = computed(() => props.selectedType === 'petStore' || props.selectedType === 'serviceAgency')
-const locationRequired = computed(() => qualifications[props.selectedType].site && !props.store)
+const locationRequired = computed(() => qualifications[props.selectedType].site && !props.store && !props.storeProfile)
 const locationError = computed(() => locationRequired.value && (!place.value.location || !place.value.address.trim()) ? '请选择地图位置并填写详细地址'
   : commercial.value && !props.store && !place.value.cityCode ? '请选择经营城市' : '')
 const proofs = ref<string[]>([])
@@ -92,13 +97,14 @@ function next() {
     if (!owner) throw new Error('请先登录')
     const images = await Promise.all(proofs.value.map((path) => readPhoto(path, postPhotoLimitMb)))
     if (!mounted || user.value?.id !== owner) return
-    const result = await api<{ id: string }>(
+    const result = await api<{ id: string; storeId?: string }>(
       institutionsPath + '/qualifications/' + props.selectedType + '/applications',
       'POST',
       {
         address: place.value.address.trim(),
         ...(place.value.location ? {location:place.value.location} : {}),
         ...(place.value.cityCode ? {cityCode:place.value.cityCode} : {}),
+        ...(props.storeProfile ? {storeProfile:props.storeProfile} : {}),
         name: name.value.trim(),
         phone: phone.value.trim(),
         reference: reference.value.trim(),
@@ -107,7 +113,7 @@ function next() {
       },
       45000
     )
-    if (mounted && user.value?.id === owner) emit('submitted', result.id)
+    if (mounted && user.value?.id === owner) emit('submitted', result.id, result.storeId)
   })
 }
 function preview(path: string) {

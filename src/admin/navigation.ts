@@ -116,6 +116,10 @@ export const navigation: NavModule[] = [
         description: '查看并处置用户提交的违规内容举报',
         keywords: ['投诉', '违规', '举报列表'],
       }),
+      nav('ratings-board', '5维评分看板', 'normal', review, {
+        description: '按门店和商品汇总 5 维均分、差评预警与评价明细',
+        keywords: ['评价看板', '5维评价', '差评预警', '门店评分', '商品评分', '口碑'],
+      }),
       nav('history', '审核记录', 'review', review, {
         description: '回溯已通过、驳回及平台下架的历史审核动作',
         keywords: ['审核历史', '操作记录', '已通过', '驳回'],
@@ -241,8 +245,9 @@ export const navigation: NavModule[] = [
         keywords: ['支付记录', '交易流水', '收款', '账单'],
       }),
       commerce('refunds', '退款与对账', finance, {
-        description: '审批退款申请并核对微信原路退款状态',
-        keywords: ['退款审核', '对账', '原路退回'],
+        badgeKey: 'refundAlerts',
+        description: '审批退款申请并核对微信原路退款与异常状态',
+        keywords: ['退款审核', '退款异常', '对账', '原路退回'],
       }),
     ],
   },

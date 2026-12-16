@@ -7,7 +7,7 @@ import type { ServicePost } from '../../../../src/h5/types'
 import { homeSearchKinds } from '../../../../src/h5/home'
 import HomeOfferCarousel from '../../components/HomeOfferCarousel.vue'
 import HomePartnerCarousel from '../../components/HomePartnerCarousel.vue'
-import { api, go, message } from '../../lib/client'
+import { api, go, message, publicImage } from '../../lib/client'
 import { locateIfAuthorized, locatingDistrict } from '../../lib/district'
 import { browseDistrict, openMapPicker, refreshBrowseDistrict, saveBrowseLocation, selectedLocation } from '../../lib/location'
 import { useTabPage } from '../../lib/tab-page'
@@ -15,20 +15,26 @@ import FeedSection from '../../components/FeedSection.vue'
 import ShopShelf from '../../components/ShopShelf.vue'
 import UiIcon from '../../components/UiIcon.vue'
 
-import { defaultHomeLayout,homeEntries,type HomeLayout } from '../../../../shared/home-layout.mjs'
+import { defaultHomeLayout, homeEntries, homeRoutePresets, normalizeHomeLayout, type HomeLayout } from '../../../../shared/home-layout.mjs'
 
-const layout = ref(defaultHomeLayout())
+const layout = ref<HomeLayout>(defaultHomeLayout())
 const sections = computed(() => layout.value.blocks.filter(item=>item.enabled))
 const entries = computed(() => layout.value.entries.flatMap(item=>{
   const route=homeEntries.find(entry=>entry.id===item.id)
   return item.enabled && route ? [{...route,label:item.label}] : []
 }))
+const activeBanners = computed(() => (layout.value.banners || []).filter(b => b.enabled && b.imageId))
+function jumpPreset(routeId?: string) {
+  if (!routeId) return
+  const preset = homeRoutePresets.find(p => p.id === routeId)
+  if (preset?.page) go(preset.page, preset.params)
+}
 let latest=0
 async function readLayout(){
   const seq=++latest
   try {
     const {layout:next}=await api<{layout:HomeLayout}>('/h5/home-settings')
-    if(seq===latest && Array.isArray(next?.entries) && Array.isArray(next.blocks)) layout.value=next
+    if(seq===latest && Array.isArray(next?.entries) && Array.isArray(next.blocks)) layout.value=normalizeHomeLayout(next)
   } catch {
     // Retain the most recent valid layout if the settings service is temporarily unavailable.
   }
@@ -133,8 +139,31 @@ onShareTimeline(share.timeline)
     </view>
 
     <template v-if="!query">
+      <button
+        v-if="layout.announcement?.enabled && layout.announcement.text"
+        class="home-announce"
+        @tap="jumpPreset(layout.announcement.routeId)"
+      >
+        <text class="home-announce-tag">公告</text>
+        <text class="home-announce-text">{{ layout.announcement.text }}</text>
+        <text v-if="layout.announcement.routeId" class="home-announce-arrow">›</text>
+      </button>
+
       <view v-for="section in sections" :key="section.id" class="market-section">
-      <view v-if="section.id==='directory'" class="directory">
+      <view v-if="section.id==='banners' && activeBanners.length" class="home-banners">
+        <swiper class="home-banner-swiper" circular :autoplay="active && activeBanners.length > 1" :interval="4200" :indicator-dots="activeBanners.length > 1" indicator-color="rgba(255,255,255,0.45)" indicator-active-color="#ffffff">
+          <swiper-item v-for="bn in activeBanners" :key="bn.id" @tap="jumpPreset(bn.routeId)">
+            <view class="home-banner-card">
+              <image class="home-banner-img" :src="publicImage('/h5/home-settings/banners/' + bn.imageId)" mode="aspectFill" />
+              <view v-if="bn.title || bn.subtitle" class="home-banner-caption">
+                <text v-if="bn.title" class="home-banner-title">{{ bn.title }}</text>
+                <text v-if="bn.subtitle" class="home-banner-sub">{{ bn.subtitle }}</text>
+              </view>
+            </view>
+          </swiper-item>
+        </swiper>
+      </view>
+      <view v-else-if="section.id==='directory'" class="directory">
         <view class="section-heading"><text class="section-title">全部服务</text></view>
         <view class="market-entrances" aria-label="宠物服务入口">
           <button v-for="entry in entries" :key="entry.id" :id="'entry-' + entry.id" class="market-entry"
@@ -242,4 +271,15 @@ onShareTimeline(share.timeline)
 .market-search-tabs { display: flex; align-items: center; justify-content: space-between; padding: 2px 16px 0; }
 .market-result { display: block; width: 100%; text-align: left; }
 @media(max-width:350px){ .home-offers,.home-partner{margin-left:12px;margin-right:12px}.market-entry-label{font-size:11px}.directory{padding-left:8px;padding-right:8px} }
+.home-announce { display: flex; align-items: center; gap: 8px; margin: 8px 14px 4px; padding: 8px 12px; border-radius: 12px; background: #fff5e2; border: 1px solid #f4dfb6; text-align: left; }
+.home-announce-tag { flex: none; padding: 1px 6px; border-radius: 6px; background: #d97706; color: #fff; font-size: 10px; font-weight: 700; }
+.home-announce-text { flex: 1; font-size: 12px; color: #7c4a0d; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-announce-arrow { color: #b47324; font-size: 14px; }
+.home-banners { padding: 4px 14px 8px; }
+.home-banner-swiper { height: 142px; border-radius: 16px; overflow: hidden; }
+.home-banner-card { position: relative; width: 100%; height: 100%; border-radius: 16px; overflow: hidden; }
+.home-banner-img { width: 100%; height: 100%; display: block; }
+.home-banner-caption { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 14px 10px; background: linear-gradient(transparent, rgba(16, 36, 28, 0.72)); display: flex; flex-direction: column; gap: 2px; }
+.home-banner-title { color: #fff; font-size: 15px; font-weight: 700; }
+.home-banner-sub { color: rgba(255, 255, 255, 0.88); font-size: 12px; }
 </style>

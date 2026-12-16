@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Search } from '@element-plus/icons-vue'
+import { Download, Search } from '@element-plus/icons-vue'
 import { api } from '../lib/api'
+import { downloadCsv } from './csv'
 import { hostPlans, type HostTier } from '../../shared/partners.mjs'
 
 const props = defineProps<{ tab?: string }>()
@@ -266,6 +267,61 @@ function savePlan(p: Plan) {
     '保存' + level(p.tier) + '的价格、折扣和礼包？仅对新申请生效。',
   )
 }
+const exporting = ref(false)
+async function exportPartnersCsv() {
+  if (exporting.value) return
+  exporting.value = true
+  try {
+    const today = new Date().toISOString().slice(0, 10)
+    if (mode.value === 'members') {
+      const all: Application[] = []
+      for (let p = 1; p <= 20; p++) {
+        const params = new URLSearchParams({ q: q.value, page: String(p), kind: hosts.value ? 'host' : kind.value, status: status.value })
+        if (hosts.value && tier.value) params.set('tier', tier.value)
+        const data = await api<List<Application>>(base + 'applications?' + params)
+        all.push(...data.items)
+        if (!data.hasMore) break
+      }
+      if (!all.length) return ElMessage.info('暂无可导出记录')
+      downloadCsv(
+        (hosts.value ? '主理人名单与礼包_' : '达人与招商申请_') + today,
+        ['昵称', '用户ID', '联系人', '电话', '类型/等级', '折扣', '费用', '状态', '收款流水', '礼包交付备注', '提交时间'],
+        all.map((a) => [
+          a.nickname,
+          a.publicId,
+          a.name,
+          a.phone,
+          level(a.tier) || kinds[a.kind],
+          hosts.value ? a.percent / 10 + '折' : '',
+          hosts.value ? money(a.feeCents) : '',
+          statuses[a.status],
+          a.payment_reference || '',
+          a.deliveryNote || '',
+          date(a.createdAt),
+        ]),
+      )
+      ElMessage.success(`已导出 ${all.length} 条记录`)
+    } else if (mode.value === 'ledger') {
+      const all: Entry[] = []
+      for (let p = 1; p <= 20; p++) {
+        const data = await api<List<Entry>>(base + 'points?' + new URLSearchParams({ q: q.value, page: String(p) }))
+        all.push(...data.items)
+        if (!data.hasMore) break
+      }
+      if (!all.length) return ElMessage.info('暂无可导出记录')
+      downloadCsv(
+        '积分流水_' + today,
+        ['昵称', '用户ID', '变动原因', '积分变动', '时间'],
+        all.map((e) => [e.nickname, e.publicId, e.label, e.quantity, date(e.createdAt)]),
+      )
+      ElMessage.success(`已导出 ${all.length} 条流水`)
+    }
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '导出失败')
+  } finally {
+    exporting.value = false
+  }
+}
 </script>
 <template>
   <nav class="admin-section-tabs">
@@ -329,7 +385,16 @@ function savePlan(p: Plan) {
           <option v-for="(label, s) in statuses" :key="s" :value="s">{{ label }}</option>
         </select>
       </template>
-      <button class="admin-button" :disabled="busy">搜索</button>
+      <button class="admin-button admin-primary" :disabled="busy">搜索</button>
+      <button
+        v-if="mode === 'members' || mode === 'ledger'"
+        type="button"
+        class="admin-button"
+        :disabled="busy || exporting"
+        @click="exportPartnersCsv"
+      >
+        <el-icon><Download /></el-icon>{{ exporting ? '导出中…' : '导出 CSV' }}
+      </button>
     </form>
     <div v-if="busy" class="admin-empty">正在读取…</div>
     <div v-else-if="error" class="admin-empty" role="alert">
@@ -591,11 +656,11 @@ function savePlan(p: Plan) {
   align-items: center;
 }
 .partner-detail header {
-  background: #eff6e8;
+  background: #eaf4ee;
   border-radius: 10px;
   padding: 14px;
   font-size: 15px;
-  color: #33572a;
+  color: #164f39;
 }
 .partner-detail .admin-editor,
 .offer {

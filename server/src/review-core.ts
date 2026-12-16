@@ -34,8 +34,11 @@ export async function submitReview(conn:PoolConnection,data:Submission):Promise<
   const [[rule]]=await conn.execute<RowDataPacket[]>('SELECT mode FROM publication_rules WHERE action=?',[action])
   const mode=rule?.mode??defaultMode(action)
   const text=(data.title+data.body).normalize('NFKC').replace(/[\s\u200b-\u200f]/g,'')
-  const risk=/赌博|博彩|刷单|代开发票|裸聊|代收款|加微[信Xx]|高额返利|无抵押贷款|套现|https?:\/\/|www\./i.test(text)
-  const note=old&&['rejected','withdrawn'].includes(old.state)?'退回后重新提交':risk?'文字或外链待复核':data.media?'含图片或视频':mode==='manual'?'人工审核':'本地文字筛查通过'
+  const [customWords]=await conn.execute<RowDataPacket[]>('SELECT word FROM admin_risk_words')
+  const lowerText=text.toLowerCase()
+  const matchedCustom=customWords.find(w=>typeof w.word==='string'&&w.word.trim()&&lowerText.includes(w.word.trim().toLowerCase()))?.word
+  const risk=/赌博|博彩|刷单|代开发票|裸聊|代收款|加微[信Xx]|高额返利|无抵押贷款|套现|https?:\/\/|www\./i.test(text) || Boolean(matchedCustom)
+  const note=old&&['rejected','withdrawn'].includes(old.state)?'退回后重新提交':matchedCustom?`命中敏感词「${matchedCustom}」`:risk?'文字或外链待复核':data.media?'含图片或视频':mode==='manual'?'人工审核':'本地文字筛查通过'
   const state=note==='本地文字筛查通过'?'approved':'pending'
   const title=Array.from(data.title).slice(0,500).join('')
   await conn.execute(`INSERT INTO publication_reviews(kind,source_id,action,user_id,store_id,title,state,rule_note,reviewed_at)

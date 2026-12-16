@@ -72,18 +72,76 @@ reviewAdmin.put('/rules',async(req,res)=>{
   })
   res.json({ok:true})
 })
+reviewAdmin.get('/risk-words',async(_req,res)=>{
+  const items=await rows<{word:string}>('SELECT word FROM admin_risk_words ORDER BY created_at DESC,word')
+  res.json({words:items.map(i=>i.word)})
+})
+reviewAdmin.put('/risk-words',async(req,res)=>{
+  const {words}=z.object({words:z.array(z.string().trim().min(1).max(60)).max(200)}).strict().parse(req.body)
+  const unique=[...new Set(words.map(w=>w.trim()).filter(Boolean))]
+  await transaction(async conn=>{
+    await conn.execute('DELETE FROM admin_risk_words')
+    for(const word of unique){
+      await conn.execute('INSERT INTO admin_risk_words(word,created_by) VALUES(?,?)',[word,req.user.id])
+    }
+  })
+  res.json({words:unique})
+})
+reviewAdmin.post('/batch',async(req,res)=>{
+  const {items,state,reason:why}=z.object({
+    items:z.array(z.object({id:num,revision:num}).strict()).min(1,'请至少选择一条记录').max(50,'单次最多批量处理 50 条'),
+    state:z.enum(['approved','rejected']),
+    reason:z.string().trim().max(500).default(''),
+  }).strict().parse(req.body)
+  if(state==='rejected'&&!why) throw new HttpError(400,'批量驳回时请填写处理原因')
+  let succeeded=0
+  const failed:{id:number;message:string}[]=[]
+  for(const item of items){
+    try{
+      await transaction(async conn=>{
+        const [[r]]=await conn.execute<ReviewRow[]>('SELECT * FROM publication_reviews WHERE id=? FOR UPDATE',[item.id])
+        if(!r||item.revision!==r.revision) throw new HttpError(409,'状态已变更')
+        await transition(conn,r,state,req.user.id,why)
+      })
+      succeeded++
+    }catch(e){
+      failed.push({id:item.id,message:e instanceof Error?e.message:'处理失败'})
+    }
+  }
+  res.json({succeeded,failed})
+})
 reviewAdmin.get('/history',async(req,res)=>{
-  const page=paging.parse(req.query.page)
+  const {page,q,state,from,to}=z.object({
+    page:paging,
+    q:z.string().trim().max(120).default(''),
+    state:z.enum(['pending','approved','blocked','withdrawn','rejected']).optional(),
+    from:z.string().date().optional(),
+    to:z.string().date().optional(),
+  }).parse(req.query)
+  const where:string[]=['TRUE'],args:(string|number)[]=[]
+  if(q){ where.push("LOCATE(?,CONCAT_WS(' ',r.title,e.reason,u.display_name,r.source_id))>0"); args.push(q) }
+  if(state){ where.push('e.state=?'); args.push(state) }
+  if(from){ where.push('e.created_at>=DATE_SUB(?,INTERVAL 8 HOUR)'); args.push(from) }
+  if(to){ where.push('e.created_at<DATE_ADD(?,INTERVAL 16 HOUR)'); args.push(to) }
   const items=await rows(`SELECT e.id,e.state,e.created_at AS createdAt,e.reason,e.revision,u.display_name AS actor,r.action,r.title
     FROM publication_review_events e JOIN publication_reviews r ON r.id=e.review_id LEFT JOIN users u ON u.id=e.actor_id
-    ORDER BY e.id DESC LIMIT 21 OFFSET ?`,[(page-1)*20])
+    WHERE ${where.join(' AND ')} ORDER BY e.id DESC LIMIT 21 OFFSET ?`,[...args,(page-1)*20])
   res.json({items:items.slice(0,20).map(labelled),hasMore:items.length>20})
 })
 reviewAdmin.get('/reports',async(req,res)=>{
-  const page=paging.parse(req.query.page)
+  const {page,q,from,to}=z.object({
+    page:paging,
+    q:z.string().trim().max(120).default(''),
+    from:z.string().date().optional(),
+    to:z.string().date().optional(),
+  }).parse(req.query)
+  const where:string[]=[`p.resolved_at IS ${req.query.resolved==='1'?'NOT':''} NULL`],args:(string|number)[]=[]
+  if(q){ where.push("LOCATE(?,CONCAT_WS(' ',r.title,p.reason,p.result,reporter.display_name,s.name,u.display_name))>0"); args.push(q) }
+  if(from){ where.push('p.created_at>=DATE_SUB(?,INTERVAL 8 HOUR)'); args.push(from) }
+  if(to){ where.push('p.created_at<DATE_ADD(?,INTERVAL 16 HOUR)'); args.push(to) }
   const items=await rows(`SELECT ${columns},p.id AS reportId,p.reason AS report,p.result,p.created_at AS reportedAt,reporter.display_name AS reporter
     ${joins} JOIN publication_reports p ON p.review_id=r.id LEFT JOIN users reporter ON p.reporter_id=reporter.id
-    WHERE p.resolved_at IS ${req.query.resolved==='1'?'NOT':''} NULL ORDER BY p.id DESC LIMIT 21 OFFSET ?`,[(page-1)*20])
+    WHERE ${where.join(' AND ')} ORDER BY p.id DESC LIMIT 21 OFFSET ?`,[...args,(page-1)*20])
   res.json({items:items.slice(0,20).map(labelled),hasMore:items.length>20})
 })
 reviewAdmin.post('/reports/:id',async(req,res)=>{

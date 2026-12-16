@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { ArrowLeft, ArrowRight, Refresh, Search } from '@element-plus/icons-vue'
+import { ArrowLeft, ArrowRight, Download, Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../lib/api'
+import { downloadCsv } from './csv'
 import { canDecideRefund, orderActions, refundDecision, type OrderReview } from './order-refunds'
 
 const props = defineProps<{tab:string}>()
@@ -10,7 +11,7 @@ interface Item {
   title:string;provider:string;skuName:string|null;quantity:number;unitCents:number
 }
 interface RecordRow extends OrderReview {
-  title:string;customer:string;publicId:string;provider?:string;createdAt:string;
+  title:string;customer:string;publicId:string;applicantId?:string;provider?:string;createdAt:string;
   transactionId?:string;kind?:string;orderedAt?:string;items?:Item[]
   points?:number;discountPercent?:number
   phone?:string;seats?:number;petName?:string;participantRole?:string;city?:string;requirements?:string;chosen?:number
@@ -44,6 +45,8 @@ const labels:Record<string,string>={
   confirm:'确认',complete:'标记完成',cancel:'取消记录',redeem:'核销',accepted:'接单',started:'开始服务',
   completed:'完成服务',cancelled:'取消预订',resolve:'结束售后',approve:'同意整单退款',
   reject:'拒绝退款',verify:'核对微信流水',recheck:'查询微信退款结果',
+  select:'选定领养人',adopt:'确认完成领养',reopen:'重新开放领养',
+  'issue-cert':'补发结业证书','revoke-cert':'撤销结业证书',
 }
 const tone=(state:string)=>['requested','open','submitted','review','processing','exception','matching'].includes(state)?'warning'
   :['cancelled','refunded','resolved','rejected'].includes(state)?'muted':'positive'
@@ -104,7 +107,7 @@ onBeforeUnmount(()=>{request++;revision++})
 async function open(row:RecordRow){
   clearDetail()
   detail.value=row
-  if(['adoptions','courses','checkins'].includes(props.tab))return
+  if(['checkins'].includes(props.tab))return
   const seq=revision
   try{
     const data=await api<{events:EventRow[]}>(endpoint.value+'/'+row.id+'/history')
@@ -128,6 +131,10 @@ const actions=computed(()=>{
       return [...(row.kind==='enrollment'?['complete']:[]),...(row.checkedAt?[]:['cancel'])]
     case 'signups': return state==='confirmed'?['redeem']:[]
     case 'travel': return state==='requested'?['accepted','cancelled']:state==='accepted'?['started','cancelled']:state==='started'?['completed']:[]
+    case 'adoptions':
+      return state==='open'?['select','adopt']:state==='selected'?['adopt','reopen']:state==='adopted'?['reopen']:['select']
+    case 'courses':
+      return row.certificateNo ? ['revoke-cert'] : ['issue-cert']
     case 'payments': return ['verify']
     default:return []
   }
@@ -142,7 +149,7 @@ async function act(action:string){
   saving.value=true
   try{
     let body:Record<string,unknown>={action}
-    if(['cancel','cancelled','resolve','approve','reject'].includes(action)){
+    if(['cancel','cancelled','resolve','approve','reject','select','adopt','reopen','issue-cert','revoke-cert'].includes(action)){
       const deciding=action==='approve'||action==='reject'
       const prompt=deciding?'请填写审核理由，用户可在售后中查看，最多 400 字。':'请填写处理原因，最多 400 字。'
       const {value}=await ElMessageBox.prompt(prompt,labels[action],{
@@ -151,6 +158,7 @@ async function act(action:string){
       })
       if(seq!==revision)return
       body.reason=value.trim()
+      if(['select','adopt'].includes(action) && row.applicantId) body.applicantId = row.applicantId
       if(action==='resolve') {
         body.supportAt=row.supportAt
         body.message=row.note
@@ -190,6 +198,41 @@ async function act(action:string){
     if(seq===revision)saving.value=false
   }
 }
+const exporting = ref(false)
+async function exportCsv() {
+  if (exporting.value) return
+  exporting.value = true
+  try {
+    const all: RecordRow[] = []
+    for (let p = 1; p <= 20; p++) {
+      const search = new URLSearchParams({ page: String(p) })
+      for (const [key, value] of Object.entries(applied.value)) if (value) search.set(key, value)
+      const data = await api<Page>(endpoint.value + '?' + search)
+      all.push(...data.items)
+      if (all.length >= data.total || !data.items.length) break
+    }
+    if (!all.length) return ElMessage.info('当前筛选条件下没有可导出的数据')
+    const headers = ['编号', '项目/标题', '门店/提供方', '用户', '用户ID', '联系电话', '金额/摘要', '状态', '时间', '备注/证书']
+    const rows = all.map((r) => [
+      r.id,
+      r.title || '商品订单',
+      r.provider || '',
+      r.customer || '',
+      r.publicId || '',
+      r.phone || '',
+      amount(r) || hint(r) || '',
+      options.value[r.status] || r.status,
+      date(r.createdAt),
+      r.certificateNo || r.refundReason || r.note || '',
+    ])
+    downloadCsv('拼宠宠_' + props.tab + '_' + new Date().toISOString().slice(0, 10), headers, rows)
+    ElMessage.success(`已导出 ${all.length} 条记录`)
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '导出失败')
+  } finally {
+    exporting.value = false
+  }
+}
 </script>
 
 <template>
@@ -213,6 +256,9 @@ async function act(action:string){
       </div>
       <button type="submit" class="admin-button admin-primary" :disabled="busy">查询</button>
       <button type="button" class="admin-text-button" :disabled="busy" @click="resetFilters()">重置</button>
+      <button type="button" class="admin-button" :disabled="busy || exporting || !listing?.total" @click="exportCsv">
+        <el-icon><Download /></el-icon>{{ exporting ? '导出中…' : '导出 CSV' }}
+      </button>
       <button type="button" class="admin-button admin-icon-button admin-reload" aria-label="刷新" :disabled="busy" @click="load(page,false)"><el-icon><Refresh/></el-icon></button>
     </form>
     <div v-if="finance && listing" class="money">
@@ -328,7 +374,7 @@ async function act(action:string){
     <template v-if="actions.length" #footer>
       <div class="commerce-buttons">
         <button v-for="action in actions" :key="action" class="admin-button" :disabled="saving"
-          :class="['reject','cancel','cancelled'].includes(action)?'danger':'admin-primary'" @click="act(action)">{{ labels[action] }}</button>
+          :class="['reject','cancel','cancelled','revoke-cert','reopen'].includes(action)?'danger':'admin-primary'" @click="act(action)">{{ labels[action] }}</button>
       </div>
     </template>
   </el-drawer>

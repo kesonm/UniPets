@@ -16,7 +16,7 @@ export const h5StoreBindingRouter = Router()
 const route = '/catalog/stores'
 const maxLogoBytes = 8 * 1024 * 1024
 const logoImageInput = z.string().max(4 * Math.ceil(maxLogoBytes / 3) + 32, '请选择 8 MB 以内的门店 Logo')
-const profileInput = z.object({
+export const storeProfileInput = z.object({
   name:z.string().trim().min(1,'请填写门店名称').max(120),
   address:z.string().trim().min(1,'请填写门店地址').max(160),
   phone:z.string().trim().max(40).refine(servicePhone,'请填写有效的联系电话'),
@@ -24,6 +24,13 @@ const profileInput = z.object({
   cityCode:serviceCityInput.optional(),
   logoImage:logoImageInput.optional(),
 }).strict()
+const profileInput = storeProfileInput
+
+export async function prepareStoreRecord(raw: z.infer<typeof storeProfileInput>) {
+  const fields = storeProfile(raw)
+  const logo = raw.logoImage ? await resizeStoreLogo(raw.logoImage) : null
+  return { fields, logo }
+}
 
 async function resizeStoreLogo(dataUrl: string) {
   const match = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl)

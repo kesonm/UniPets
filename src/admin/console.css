@@ -587,6 +587,9 @@
   padding: 22px 24px;
   max-width: 580px;
 }
+.admin-body input[type='checkbox'] {
+  accent-color: #1d6449;
+}
 
 /* Store workspace grid fit */
 @media (min-width: 1280px) {

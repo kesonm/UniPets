@@ -8,11 +8,12 @@ import { resolvePublication } from './store-permissions.js'
 import { institutionContent } from '../../shared/institutions.mjs'
 import { adminPermissionRouter } from './permission-routes.js'
 import { logStoreEvent,refreshStoreGrants } from './store-permissions.js'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { Router, type RequestHandler } from 'express'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { z } from 'zod'
 import { photoThumbnail } from './assets.js'
+import { readPostImage } from './post-images.js'
 import { adminLogin, authLimiter, requireAuth } from './auth.js'
 import { adminSupportRouter } from './support.js'
 import { managePromotions } from './home-promotions.js'
@@ -269,6 +270,166 @@ for (const section of catalogSections) {
     res.json({ok:true})
   })
 }
+
+// P0-2: 后台商品主图(1-5)、详情图(1-10)与多规格 SKU 管理
+const adminImageLimit = 4 * Math.ceil((2 * 1024 * 1024) / 3) + 64
+const adminSkuSchema = z
+  .object({
+    id: uuid.optional(),
+    name: z.string().trim().min(1, '请填写规格名称').max(80),
+    priceCents: z.number().int().min(1, '规格价格须大于 0').max(10_000_000),
+    stock: z.number().int().min(0, '规格库存不能为负').max(100_000),
+    keepImage: z.boolean().optional(),
+    image: z.string().max(adminImageLimit).nullable().optional(),
+  })
+  .strict()
+
+adminRouter.get('/products/:id/media', async (req, res) => {
+  const id = uuid.parse(req.params.id)
+  const [item] = await rows("SELECT id FROM h5_catalog_items WHERE id=? AND kind='product'", [id])
+  if (!item) throw new HttpError(404, '商品不存在')
+  const [imgs, skus] = await Promise.all([
+    rows<{ slot: 'main' | 'detail'; position: number }>(
+      'SELECT slot,position FROM h5_product_images WHERE item_id=? ORDER BY slot,position',
+      [id],
+    ),
+    rows<{ id: string; name: string; priceCents: number; stock: number; position: number; hasImage: number }>(
+      'SELECT id,name,price_cents AS priceCents,stock,position,(image IS NOT NULL) AS hasImage FROM h5_product_skus WHERE item_id=? ORDER BY position,created_at',
+      [id],
+    ),
+  ])
+  res.json({
+    mainPositions: imgs.filter((i) => i.slot === 'main').map((i) => i.position),
+    detailPositions: imgs.filter((i) => i.slot === 'detail').map((i) => i.position),
+    skus: skus.map((s) => ({ ...s, hasImage: Boolean(s.hasImage) })),
+  })
+})
+
+adminRouter.get('/products/:id/images/:slot/:position', async (req, res) => {
+  const id = uuid.parse(req.params.id)
+  const slot = z.enum(['main', 'detail']).parse(req.params.slot)
+  const pos = z.coerce.number().int().min(1).max(10).parse(req.params.position)
+  const [row] = await rows<{ image: Buffer }>('SELECT image FROM h5_product_images WHERE item_id=? AND slot=? AND position=?', [id, slot, pos])
+  if (!row) throw new HttpError(404, '商品图片不存在')
+  res.set('Cache-Control', 'private, no-store').type('webp').send(row.image)
+})
+
+adminRouter.get('/products/:id/skus/:skuId/image', async (req, res) => {
+  const id = uuid.parse(req.params.id)
+  const skuId = uuid.parse(req.params.skuId)
+  const [row] = await rows<{ image: Buffer | null }>('SELECT image FROM h5_product_skus WHERE id=? AND item_id=?', [skuId, id])
+  if (!row?.image) throw new HttpError(404, '规格图片不存在')
+  res.set('Cache-Control', 'private, no-store').type('webp').send(row.image)
+})
+
+adminRouter.put('/products/:id/media', async (req, res) => {
+  const id = uuid.parse(req.params.id)
+  const body = z
+    .object({
+      mainImages: z
+        .array(z.union([z.object({ keepPosition: z.number().int().min(1).max(5) }).strict(), z.object({ dataUrl: z.string().max(adminImageLimit) }).strict()]))
+        .max(5, '商品主图最多 5 张')
+        .optional(),
+      detailImages: z
+        .array(z.union([z.object({ keepPosition: z.number().int().min(1).max(10) }).strict(), z.object({ dataUrl: z.string().max(adminImageLimit) }).strict()]))
+        .max(10, '商品详情图最多 10 张')
+        .optional(),
+      skus: z.array(adminSkuSchema).max(20, '最多配置 20 个规格').optional(),
+    })
+    .strict()
+    .parse(req.body)
+
+  const [item] = await rows("SELECT id FROM h5_catalog_items WHERE id=? AND kind='product'", [id])
+  if (!item) throw new HttpError(404, '商品不存在')
+
+  const decodedMain = body.mainImages
+    ? await Promise.all(body.mainImages.map(async (entry) => ('dataUrl' in entry ? { buf: await readPostImage(entry.dataUrl) } : { keep: entry.keepPosition })))
+    : null
+  const decodedDetail = body.detailImages
+    ? await Promise.all(body.detailImages.map(async (entry) => ('dataUrl' in entry ? { buf: await readPostImage(entry.dataUrl) } : { keep: entry.keepPosition })))
+    : null
+  const decodedSkus = body.skus
+    ? await Promise.all(
+        body.skus.map(async (s) => ({
+          ...s,
+          buf: s.image ? await readPostImage(s.image) : null,
+        })),
+      )
+    : null
+
+  if (decodedSkus && decodedSkus.length) {
+    const names = decodedSkus.map((s) => s.name.toLowerCase())
+    if (new Set(names).size !== names.length) throw new HttpError(400, '规格名称不能重复')
+  }
+
+  await transaction(async (conn) => {
+    const [[existing]] = await conn.execute<RowDataPacket[]>("SELECT id FROM h5_catalog_items WHERE id=? AND kind='product' FOR UPDATE", [id])
+    if (!existing) throw new HttpError(404, '商品不存在')
+
+    if (decodedMain) {
+      const [oldMain] = await conn.execute<(RowDataPacket & { position: number; image: Buffer })[]>(
+        "SELECT position,image FROM h5_product_images WHERE item_id=? AND slot='main'",
+        [id],
+      )
+      const oldMap = new Map(oldMain.map((r) => [r.position, r.image]))
+      const nextMain: Buffer[] = []
+      for (const entry of decodedMain) {
+        if ('buf' in entry && entry.buf) nextMain.push(entry.buf)
+        else if ('keep' in entry && entry.keep !== undefined && oldMap.has(entry.keep)) nextMain.push(oldMap.get(entry.keep)!)
+      }
+      await conn.execute("DELETE FROM h5_product_images WHERE item_id=? AND slot='main'", [id])
+      for (const [idx, buf] of nextMain.entries()) {
+        await conn.execute("INSERT INTO h5_product_images(item_id,slot,position,image) VALUES(?,'main',?,?)", [id, idx + 1, buf])
+      }
+      if (nextMain[0]) {
+        await conn.execute('INSERT INTO h5_product_covers(item_id,image) VALUES(?,?) ON DUPLICATE KEY UPDATE image=VALUES(image)', [id, nextMain[0]])
+      } else {
+        await conn.execute('DELETE FROM h5_product_covers WHERE item_id=?', [id])
+      }
+    }
+
+    if (decodedDetail) {
+      const [oldDetail] = await conn.execute<(RowDataPacket & { position: number; image: Buffer })[]>(
+        "SELECT position,image FROM h5_product_images WHERE item_id=? AND slot='detail'",
+        [id],
+      )
+      const oldMap = new Map(oldDetail.map((r) => [r.position, r.image]))
+      const nextDetail: Buffer[] = []
+      for (const entry of decodedDetail) {
+        if ('buf' in entry && entry.buf) nextDetail.push(entry.buf)
+        else if ('keep' in entry && entry.keep !== undefined && oldMap.has(entry.keep)) nextDetail.push(oldMap.get(entry.keep)!)
+      }
+      await conn.execute("DELETE FROM h5_product_images WHERE item_id=? AND slot='detail'", [id])
+      for (const [idx, buf] of nextDetail.entries()) {
+        await conn.execute("INSERT INTO h5_product_images(item_id,slot,position,image) VALUES(?,'detail',?,?)", [id, idx + 1, buf])
+      }
+    }
+
+    if (decodedSkus) {
+      const [oldSkus] = await conn.execute<(RowDataPacket & { id: string; image: Buffer | null })[]>(
+        'SELECT id,image FROM h5_product_skus WHERE item_id=?',
+        [id],
+      )
+      const oldSkuImages = new Map(oldSkus.map((s) => [s.id, s.image]))
+      await conn.execute('DELETE FROM h5_product_skus WHERE item_id=?', [id])
+      for (const [idx, sku] of decodedSkus.entries()) {
+        const skuId = sku.id && oldSkuImages.has(sku.id) ? sku.id : randomUUID()
+        const img = sku.buf ?? (sku.keepImage && sku.id ? oldSkuImages.get(sku.id) ?? null : null)
+        await conn.execute(
+          'INSERT INTO h5_product_skus(id,item_id,name,price_cents,stock,position,image) VALUES(?,?,?,?,?,?,?)',
+          [skuId, id, sku.name, sku.priceCents, sku.stock, idx + 1, img],
+        )
+      }
+      if (decodedSkus.length) {
+        const minPrice = Math.min(...decodedSkus.map((s) => s.priceCents))
+        const totalStock = Math.min(100_000, decodedSkus.reduce((sum, s) => sum + s.stock, 0))
+        await conn.execute('UPDATE h5_catalog_items SET price_cents=?,stock=?,updated_at=UTC_TIMESTAMP(3) WHERE id=?', [minPrice, totalStock, id])
+      }
+    }
+  })
+
+  res.json({ ok: true })
+})
 
 adminRouter.get('/pets',list({
   select:`p.id,p.name,p.species,p.breed,p.gender,DATE_FORMAT(p.birthday,'%Y-%m-%d') AS birthday,p.notes,

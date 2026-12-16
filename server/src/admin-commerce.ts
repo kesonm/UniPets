@@ -62,7 +62,7 @@ const lists = {
     COALESCE(i.venue,s.address) AS venue,r.note,p.name AS petName,r.checked_in_at AS checkedAt
     FROM h5_engagements r JOIN h5_catalog_items i ON i.id=r.item_id LEFT JOIN h5_stores s ON s.id=i.store_id
     LEFT JOIN pets p ON p.id=r.pet_id AND p.user_id=r.user_id`,
-  adoptions: `SELECT r.item_id AS id,r.user_id AS uid,r.created_at AS createdAt,r.phone,r.note,i.title,
+  adoptions: `SELECT r.item_id AS id,r.user_id AS uid,r.user_id AS applicantId,r.created_at AS createdAt,r.phone,r.note,i.title,
     COALESCE(s.name,i.provider) AS provider,c.pet_name AS petName,c.city,c.requirements,
     CASE WHEN c.selected_user_id=r.user_id THEN IF(c.status='adopted','adopted','selected')
       ELSE COALESCE(c.status,'open') END AS status,c.selected_user_id=r.user_id AS chosen
@@ -361,3 +361,161 @@ async function decideRefund(id:string, operatorId:string, data:z.infer<typeof de
   })
   return {message:data.action==='approve'?'已提交原路退款，到账状态以微信回执为准':'已拒绝退款，订单状态保持不变'}
 }
+
+// P0-4: 领养后台人工干预（选定申请人 / 确认已领养 / 重新开放领养）
+commerceRouter.patch('/adoptions/:id', async (req, res) => {
+  const itemId = uuid.parse(req.params.id)
+  const data = z
+    .object({
+      action: z.enum(['select', 'adopt', 'reopen']),
+      applicantId: uuid.optional(),
+      reason,
+    })
+    .strict()
+    .parse(req.body)
+  await transaction(async (conn) => {
+    const [[c]] = await conn.execute<RowDataPacket[]>('SELECT item_id,status,selected_user_id FROM h5_adoption_cases WHERE item_id=? FOR UPDATE', [itemId])
+    if (!c) throw new HttpError(404, '领养档案不存在')
+    if (data.action === 'reopen') {
+      await conn.execute("UPDATE h5_adoption_cases SET status='open',selected_user_id=NULL,revision=revision+1 WHERE item_id=?", [itemId])
+      await audit(conn, 'adoptions', itemId, req.user.id, '重新开放领养', data.reason)
+      return
+    }
+    const targetUser = data.applicantId || c.selected_user_id
+    if (!targetUser) throw new HttpError(400, '请指定目标申请人')
+    const [[reqRow]] = await conn.execute<RowDataPacket[]>(
+      'SELECT user_id FROM h5_adoption_requests WHERE item_id=? AND user_id=?',
+      [itemId, targetUser],
+    )
+    if (!reqRow) throw new HttpError(404, '该领养申请记录不存在')
+    const nextStatus = data.action === 'adopt' ? 'adopted' : 'matching'
+    await conn.execute('UPDATE h5_adoption_cases SET status=?,selected_user_id=?,revision=revision+1 WHERE item_id=?', [
+      nextStatus,
+      targetUser,
+      itemId,
+    ])
+    await audit(conn, 'adoptions', itemId, req.user.id, data.action === 'adopt' ? '后台确认完成领养' : '后台选定领养申请人', data.reason)
+  })
+  res.json({ message: data.action === 'reopen' ? '已重新开放领养' : data.action === 'adopt' ? '已确认完成领养' : '已选定领养申请人' })
+})
+
+// P0-4: 课程结业证书后台补发 / 撤销
+commerceRouter.patch('/courses/:id', async (req, res) => {
+  const enrollmentId = uuid.parse(req.params.id)
+  const data = z
+    .object({
+      action: z.enum(['issue-cert', 'revoke-cert']),
+      reason,
+    })
+    .strict()
+    .parse(req.body)
+  let certNo = ''
+  await transaction(async (conn) => {
+    const [[row]] = await conn.execute<RowDataPacket[]>(
+      'SELECT id,certificate_no AS certificateNo FROM h5_education_enrollments WHERE id=? FOR UPDATE',
+      [enrollmentId],
+    )
+    if (!row) throw new HttpError(404, '课程报名记录不存在')
+    if (data.action === 'issue-cert') {
+      certNo = row.certificateNo || 'PC-EDU-' + Date.now().toString(36).toUpperCase().slice(-6) + enrollmentId.slice(0, 4).toUpperCase()
+      await conn.execute('UPDATE h5_education_enrollments SET certificate_no=? WHERE id=?', [certNo, enrollmentId])
+      await audit(conn, 'courses', enrollmentId, req.user.id, '补发结业证书 ' + certNo, data.reason)
+    } else {
+      if (!row.certificateNo) throw new HttpError(409, '该报名尚未签发结业证书')
+      await conn.execute("UPDATE h5_education_enrollments SET certificate_no='' WHERE id=?", [enrollmentId])
+      await audit(conn, 'courses', enrollmentId, req.user.id, '撤销结业证书 ' + row.certificateNo, data.reason)
+    }
+  })
+  res.json({ message: data.action === 'issue-cert' ? '已签发证书：' + certNo : '已撤销结业证书', certificateNo: certNo })
+})
+
+// P0-4: 5维评价均分统计与差评预警看板
+commerceRouter.get('/ratings-board', async (req, res) => {
+  const { kind, q, alertOnly } = z
+    .object({
+      kind: z.enum(['stores', 'products']).default('stores'),
+      q: z.string().trim().max(120).default(''),
+      alertOnly: z.enum(['0', '1']).default('0'),
+    })
+    .parse(req.query)
+
+  if (kind === 'stores') {
+    const args: string[] = []
+    const where: string[] = ['TRUE']
+    if (q) {
+      where.push("LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',s.name,s.address)))>0")
+      args.push(q)
+    }
+    const items = await rows(
+      `SELECT s.id,s.name AS title,s.address AS subtitle,COUNT(r.user_id) AS reviewCount,
+        ROUND(AVG((r.quality+r.attitude+r.hygiene+r.value_score+r.accuracy)/5),2) AS avgScore,
+        ROUND(AVG(r.quality),2) AS dim1,ROUND(AVG(r.attitude),2) AS dim2,ROUND(AVG(r.hygiene),2) AS dim3,
+        ROUND(AVG(r.value_score),2) AS dim4,ROUND(AVG(r.accuracy),2) AS dim5,
+        SUM(((r.quality+r.attitude+r.hygiene+r.value_score+r.accuracy)/5)<3.5) AS lowCount,
+        MAX(r.updated_at) AS latestAt
+       FROM h5_store_reviews r JOIN h5_stores s ON s.id=r.store_id
+       WHERE ${where.join(' AND ')}
+       GROUP BY s.id,s.name,s.address
+       ${alertOnly === '1' ? 'HAVING avgScore < 4.0 OR lowCount > 0' : ''}
+       ORDER BY lowCount DESC,avgScore ASC,reviewCount DESC LIMIT 100`,
+      args,
+    )
+    const recent = await rows(
+      `SELECT r.store_id AS targetId,s.name AS targetTitle,u.display_name AS author,${publicId} AS publicId,
+        ROUND((r.quality+r.attitude+r.hygiene+r.value_score+r.accuracy)/5,2) AS score,
+        r.quality AS dim1,r.attitude AS dim2,r.hygiene AS dim3,r.value_score AS dim4,r.accuracy AS dim5,
+        r.content,r.updated_at AS createdAt
+       FROM h5_store_reviews r JOIN h5_stores s ON s.id=r.store_id LEFT JOIN users u ON u.id=r.user_id
+       ${alertOnly === '1' ? 'WHERE (r.quality+r.attitude+r.hygiene+r.value_score+r.accuracy)/5 < 3.5' : ''}
+       ORDER BY r.updated_at DESC LIMIT 30`,
+    )
+    return res.json({
+      kind,
+      dimensions: ['服务质量', '服务态度', '环境卫生', '性价比', '描述相符'],
+      items,
+      recent,
+    })
+  }
+
+  const args: string[] = []
+  const where: string[] = ['TRUE']
+  if (q) {
+    where.push("LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',i.title,COALESCE(s.name,i.provider))))>0")
+    args.push(q)
+  }
+  const items = await rows(
+    `SELECT i.id,i.title,COALESCE(s.name,i.provider) AS subtitle,COUNT(r.id) AS reviewCount,
+      ROUND(AVG((COALESCE(r.quality_score,IF(r.rating='good',5,2))+COALESCE(r.accuracy_score,IF(r.rating='good',5,2))+
+        COALESCE(r.packaging_score,IF(r.rating='good',5,2))+COALESCE(r.fulfillment_score,IF(r.rating='good',5,2))+
+        COALESCE(r.value_score,IF(r.rating='good',5,2)))/5),2) AS avgScore,
+      ROUND(AVG(COALESCE(r.quality_score,IF(r.rating='good',5,2))),2) AS dim1,
+      ROUND(AVG(COALESCE(r.accuracy_score,IF(r.rating='good',5,2))),2) AS dim2,
+      ROUND(AVG(COALESCE(r.packaging_score,IF(r.rating='good',5,2))),2) AS dim3,
+      ROUND(AVG(COALESCE(r.fulfillment_score,IF(r.rating='good',5,2))),2) AS dim4,
+      ROUND(AVG(COALESCE(r.value_score,IF(r.rating='good',5,2))),2) AS dim5,
+      SUM(r.rating='bad') AS lowCount,MAX(r.created_at) AS latestAt
+     FROM h5_product_reviews r JOIN h5_catalog_items i ON i.id=r.item_id LEFT JOIN h5_stores s ON s.id=i.store_id
+     WHERE ${where.join(' AND ')}
+     GROUP BY i.id,i.title,subtitle
+     ${alertOnly === '1' ? 'HAVING avgScore < 4.0 OR lowCount > 0' : ''}
+     ORDER BY lowCount DESC,avgScore ASC,reviewCount DESC LIMIT 100`,
+    args,
+  )
+  const recent = await rows(
+    `SELECT r.item_id AS targetId,i.title AS targetTitle,u.display_name AS author,${publicId} AS publicId,
+      r.rating,r.sku_name AS skuName,
+      ROUND((COALESCE(r.quality_score,IF(r.rating='good',5,2))+COALESCE(r.accuracy_score,IF(r.rating='good',5,2))+
+        COALESCE(r.packaging_score,IF(r.rating='good',5,2))+COALESCE(r.fulfillment_score,IF(r.rating='good',5,2))+
+        COALESCE(r.value_score,IF(r.rating='good',5,2)))/5,2) AS score,
+      r.content,r.created_at AS createdAt
+     FROM h5_product_reviews r JOIN h5_catalog_items i ON i.id=r.item_id LEFT JOIN users u ON u.id=r.user_id
+     ${alertOnly === '1' ? "WHERE r.rating='bad'" : ''}
+     ORDER BY r.created_at DESC LIMIT 30`,
+  )
+  res.json({
+    kind,
+    dimensions: ['商品品质', '图文相符', '包装完好', '履约速度', '性价比'],
+    items,
+    recent,
+  })
+})

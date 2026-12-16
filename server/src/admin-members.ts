@@ -1,6 +1,7 @@
 import { Router } from 'express'
+import type { RowDataPacket } from 'mysql2/promise'
 import { z } from 'zod'
-import { rows } from './db.js'
+import { rows, transaction } from './db.js'
 import { HttpError } from './errors.js'
 import { storePublicId } from './store-identity.js'
 
@@ -63,6 +64,34 @@ membersRouter.get('/users/:id', async (req, res) => {
     ),
   ])
   res.json({ record, summary, pets, partners, orders, ledger })
+})
+
+membersRouter.post('/users/:id/points', async (req, res) => {
+  const userId = uuid.parse(req.params.id)
+  const { delta, reason } = z
+    .object({
+      delta: z.number().int().min(-100000).max(100000).refine((n) => n !== 0, '积分变动不能为 0'),
+      reason: z.string().trim().min(2, '请填写至少 2 个字的调账原因').max(80, '原因最多 80 个字'),
+    })
+    .strict()
+    .parse(req.body)
+
+  const balance = await transaction(async (conn) => {
+    const [[u]] = await conn.execute<RowDataPacket[]>('SELECT id FROM users WHERE id=? FOR UPDATE', [userId])
+    if (!u) throw notFound()
+    const [[bal]] = await conn.execute<RowDataPacket[]>(
+      "SELECT COALESCE(SUM(quantity),0) AS points FROM h5_wallet_entries WHERE user_id=? AND currency='points'",
+      [userId],
+    )
+    const current = Number(bal?.points || 0)
+    if (current + delta < 0) throw new HttpError(400, `用户当前余额仅 ${current} 积分，无法扣减 ${Math.abs(delta)} 积分`)
+    await conn.execute(
+      "INSERT INTO h5_wallet_entries(user_id,currency,label,quantity) VALUES(?,'points',?,?)",
+      [userId, '后台调账：' + reason, delta],
+    )
+    return current + delta
+  })
+  res.json({ ok: true, points: balance })
 })
 
 membersRouter.get('/stores/:id', async (req, res) => {

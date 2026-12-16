@@ -41,7 +41,7 @@ http://:8080 {
 	}
 	@guest {
 		method GET HEAD
-		path /api/health /api/h5/home-settings /api/h5/demo-pets /api/h5/demo-pets/* /api/h5/posts /api/h5/posts/* /api/h5/events /api/h5/training /api/h5/catalog /api/h5/stories /api/h5/matches /api/h5/creators /api/h5/education/tasks /api/h5/activities
+		path /api/health /api/h5/home-settings /api/h5/home-settings/banners/* /api/h5/demo-pets /api/h5/demo-pets/* /api/h5/posts /api/h5/posts/* /api/h5/events /api/h5/training /api/h5/catalog /api/h5/stories /api/h5/matches /api/h5/creators /api/h5/education/tasks /api/h5/activities
 	}
 	@eventDetail {
 		method GET HEAD

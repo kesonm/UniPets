@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowLeft, ArrowRight, Document, Menu, Plus, Refresh, Search, Shop, SwitchButton } from '@element-plus/icons-vue'
+import { ArrowLeft, ArrowRight, Document, Lock, Menu, Plus, Refresh, Search, Shop, SwitchButton } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, ApiError } from '../lib/api'
 import type { User } from '../lib/types'
@@ -27,6 +27,7 @@ import {
   type SearchEntry,
 } from './navigation'
 import AdminMembers from './AdminMembers.vue'
+import AdminRatingsBoard from './AdminRatingsBoard.vue'
 import AdminReviews from './AdminReviews.vue'
 import AdminCommerce from './AdminCommerce.vue'
 import AdminSystem from './AdminSystem.vue'
@@ -90,7 +91,37 @@ async function refreshBadges(force = false) {
 }
 function linkBadge(badgeKey?: string): number {
   if (!badgeKey) return 0
+  if (badgeKey === 'refundAlerts') {
+    return Number(badgeCounts.value.refundReviews || 0) + Number(badgeCounts.value.refundExceptions || 0)
+  }
   return Number(badgeCounts.value[badgeKey] || 0)
+}
+
+// 修改当前登录管理员密码
+const pwdDialog = ref(false)
+const pwdForm = ref({ currentPassword: '', newPassword: '', confirmPassword: '' })
+const pwdBusy = ref(false)
+function openPwdDialog() {
+  pwdForm.value = { currentPassword: '', newPassword: '', confirmPassword: '' }
+  pwdDialog.value = true
+}
+async function submitChangePassword() {
+  if (pwdBusy.value) return
+  if (pwdForm.value.newPassword.length < 8) return ElMessage.warning('新密码至少需要 8 位')
+  if (pwdForm.value.newPassword !== pwdForm.value.confirmPassword) return ElMessage.warning('两次输入的新密码不一致')
+  pwdBusy.value = true
+  try {
+    await api('/admin/me/password', {
+      method: 'POST',
+      body: { currentPassword: pwdForm.value.currentPassword, newPassword: pwdForm.value.newPassword },
+    })
+    pwdDialog.value = false
+    ElMessage.success('密码已修改，其他设备会话已自动失效')
+  } catch (e) {
+    ElMessage.error(errorMessage(e, '修改密码失败'))
+  } finally {
+    pwdBusy.value = false
+  }
 }
 function moduleBadge(mod: NavModule): number {
   return mod.links.reduce((sum, link) => sum + linkBadge(link.badgeKey), 0)
@@ -492,6 +523,9 @@ onBeforeUnmount(() => {
           <small class="admin-role-pill">{{ roleNames[role] }}</small>
           <span class="admin-session-avatar" aria-hidden="true">{{ user.displayName.slice(0, 1).toUpperCase() }}</span>
           <span class="admin-session-name">{{ user.displayName }}</span>
+          <button class="admin-button admin-logout" type="button" title="修改密码" @click="openPwdDialog">
+            <el-icon><Lock /></el-icon>改密
+          </button>
           <button class="admin-button admin-logout" type="button" :disabled="sessionBusy" @click="logout">
             <el-icon><SwitchButton /></el-icon>退出
           </button>
@@ -547,6 +581,7 @@ onBeforeUnmount(() => {
         <AdminStorePermissions v-else-if="current.id === 'stores/permissions'" ref="permissionEditor" />
         <AdminQualificationHistory v-else-if="current.id === 'stores/history'" />
         <AdminRecommendationLabels v-else-if="current.id === 'labels'" />
+        <AdminRatingsBoard v-else-if="current.id === 'ratings-board'" />
         <section v-else-if="current.id === 'service-categories'" class="admin-panel admin-category-panel">
           <AdminServiceCategories @saved="ElMessage.success('服务分类已更新')" />
         </section>
@@ -695,5 +730,16 @@ onBeforeUnmount(() => {
     >
       <AdminEditor v-if="drawer" :section="active.id" :record="drawer.record" @saved="saved" @close="drawer = null" @stale="load" />
     </el-drawer>
+    <el-dialog v-model="pwdDialog" title="修改管理员密码" width="min(420px, 94vw)" destroy-on-close>
+      <form class="admin-editor" @submit.prevent="submitChangePassword">
+        <label>当前密码<input v-model="pwdForm.currentPassword" type="password" autocomplete="current-password" required></label>
+        <label>新密码（至少 8 位）<input v-model="pwdForm.newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+        <label>确认新密码<input v-model="pwdForm.confirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
+          <button class="admin-button" type="button" :disabled="pwdBusy" @click="pwdDialog = false">取消</button>
+          <button class="admin-button admin-primary" type="submit" :disabled="pwdBusy">{{ pwdBusy ? '提交中…' : '确认修改' }}</button>
+        </div>
+      </form>
+    </el-dialog>
   </div>
 </template>

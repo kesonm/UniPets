@@ -31,7 +31,7 @@ export async function hashPassword(password: string) {
   const key = await scrypt(password, salt, 64) as Buffer
   return `scrypt:${salt}:${key.toString('hex')}`
 }
-async function verifyPassword(password: string, encoded: string) {
+export async function verifyPassword(password: string, encoded: string) {
   const [scheme, salt, hash] = encoded.split(':')
   if (scheme !== 'scrypt' || !salt || hash?.length !== 128) return false
   const key = await scrypt(password, salt, 64) as Buffer

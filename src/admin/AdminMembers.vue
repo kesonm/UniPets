@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import { api } from '../lib/api'
 import {
   applicationStatuses,
@@ -42,7 +43,33 @@ interface Details {
 }
 const info = ref<Details>()
 const error = ref('')
+const adjustMode = ref<'add' | 'sub'>('add')
+const adjustAmount = ref<number | null>(null)
+const adjustReason = ref('')
+const adjusting = ref(false)
 let seq = 0
+async function adjustPoints() {
+  if (adjusting.value || props.kind !== 'users') return
+  const qty = Math.floor(Number(adjustAmount.value || 0))
+  if (!(qty > 0)) return ElMessage.warning('请输入大于 0 的积分数量')
+  if (adjustReason.value.trim().length < 2) return ElMessage.warning('请填写至少 2 个字的调账原因')
+  const delta = adjustMode.value === 'add' ? qty : -qty
+  adjusting.value = true
+  try {
+    await api('/admin/members/users/' + props.id + '/points', {
+      method: 'POST',
+      body: { delta, reason: adjustReason.value.trim() },
+    })
+    ElMessage.success(delta > 0 ? `已补发 +${qty} 积分` : `已扣减 -${qty} 积分`)
+    adjustAmount.value = null
+    adjustReason.value = ''
+    await load()
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '积分调账失败')
+  } finally {
+    adjusting.value = false
+  }
+}
 async function load() {
   const n = ++seq
   error.value = ''
@@ -98,6 +125,19 @@ watch(() => [props.kind, props.id], load, { immediate: true })
           >
         </p>
         <h3>积分余额 · {{ info.record.points }}</h3>
+        <form class="points-adjust-box" @submit.prevent="adjustPoints">
+          <div class="points-adjust-row">
+            <select v-model="adjustMode" aria-label="调账方向">
+              <option value="add">补发积分 (+)</option>
+              <option value="sub">扣减积分 (-)</option>
+            </select>
+            <input v-model.number="adjustAmount" type="number" min="1" max="100000" step="1" placeholder="积分数量" required>
+          </div>
+          <div class="points-adjust-row">
+            <input v-model.trim="adjustReason" maxlength="80" placeholder="填写调账原因（如客诉补偿、活动奖励，必填）" required>
+            <button class="admin-button admin-primary" type="submit" :disabled="adjusting">{{ adjusting ? '提交中…' : '确认调账' }}</button>
+          </div>
+        </form>
         <p v-for="(row, n) in info.ledger" :key="n">
           <span
             >{{ row.label }}<small>{{ date(row.createdAt) }}</small></span
@@ -207,4 +247,8 @@ watch(() => [props.kind, props.id], load, { immediate: true })
   color: #73806c;
   margin-top: 4px;
 }
+.points-adjust-box { display: grid; gap: 8px; padding: 12px; margin: 6px 0 12px; border-radius: 10px; background: #f6faf7; border: 1px solid #e2ece5; }
+.points-adjust-row { display: flex; gap: 8px; align-items: center; }
+.points-adjust-row select, .points-adjust-row input { min-height: 34px; padding: 0 10px; border: 1px solid #d8e3dc; border-radius: 8px; background: #fff; font: inherit; font-size: 13px; flex: 1; min-width: 0; }
+.points-adjust-row select { flex: 0 0 124px; }
 </style>
