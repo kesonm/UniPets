@@ -30,3 +30,6 @@ __pycache__/
 *.pem
 *.p12
 *.pfx
+apiv3.key
+wechat-pay.env
+apiclient_cert*.zip

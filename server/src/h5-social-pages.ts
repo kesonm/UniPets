@@ -1,3 +1,5 @@
+import { communityVisible, submitCommunityText } from './community-review.js'
+import { withdrawReview } from './review-core.js'
 import { randomUUID } from 'node:crypto'
 import { Router, type Request, type Response } from 'express'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
@@ -19,7 +21,7 @@ const commentFields = `SELECT c.id,c.body,c.created_at AS createdAt,u.display_na
 h5SocialPagesRouter.get('/posts/:id/comments', async (req,res) => {
   const postId = uuid.parse(req.params.id)
   const comments = await rows(`${commentFields} JOIN h5_posts post ON post.id=c.post_id AND post.hidden_at IS NULL
-    WHERE c.post_id=? ORDER BY c.created_at DESC,c.id LIMIT 60`,[postId])
+    WHERE c.post_id=? AND ${communityVisible('postComment','c.id')} ORDER BY c.created_at DESC,c.id LIMIT 60`,[postId])
   res.json({comments})
 })
 
@@ -33,18 +35,24 @@ h5SocialPagesRouter.post('/posts/:id/comments', requireAuth, async (req,res) => 
   const postId = uuid.parse(req.params.id)
   const {body} = message.parse(req.body)
   const id = randomUUID()
-  const [result] = await db.execute<ResultSetHeader>(`INSERT INTO h5_post_comments (id,post_id,user_id,body)
-    SELECT ?,id,?,? FROM h5_posts WHERE id=? AND hidden_at IS NULL`, [id,req.user.id,body,postId])
-  if (!result.affectedRows) throw new HttpError(404,'动态不存在')
+  const reviewStatus = await transaction(async conn => {
+    const [result] = await conn.execute<ResultSetHeader>(`INSERT INTO h5_post_comments (id,post_id,user_id,body)
+      SELECT ?,id,?,? FROM h5_posts WHERE id=? AND hidden_at IS NULL`, [id,req.user.id,body,postId])
+    if (!result.affectedRows) throw new HttpError(404,'动态不存在')
+    return submitCommunityText(conn,'postComment',id,req.user.id,body)
+  })
   const [comment] = await rows(`${commentFields} WHERE c.id=?`,[id])
-  res.status(201).json({comment})
+  res.status(201).json({comment,reviewStatus})
 })
 
 h5SocialPagesRouter.delete('/posts/:id/comments/:commentId', requireAuth, async (req,res) => {
   const ids = z.object({id:uuid,commentId:uuid}).parse(req.params)
-  const [result] = await db.execute<ResultSetHeader>(
-    'DELETE FROM h5_post_comments WHERE id=? AND post_id=? AND user_id=?', [ids.commentId,ids.id,req.user.id])
-  if (!result.affectedRows) throw new HttpError(404,'评论不存在')
+  await transaction(async conn => {
+    const [result] = await conn.execute<ResultSetHeader>(
+      'DELETE FROM h5_post_comments WHERE id=? AND post_id=? AND user_id=?', [ids.commentId,ids.id,req.user.id])
+    if (!result.affectedRows) throw new HttpError(404,'评论不存在')
+    await withdrawReview(conn,'postComment',ids.commentId)
+  })
   res.json({ok:true})
 })
 
@@ -56,7 +64,7 @@ h5SocialPagesRouter.get('/matches', async (req,res) => {
   const filters = z.object({area:h5Area.optional(),district:knownDistrictInput.optional(),intent:intent.optional(),species:z.enum(['cat','dog','other']).optional(),
     breed:z.string().trim().max(60).default(''), gender:z.enum(['female','male']).optional(),
     stage:z.enum(['juvenile','adult','senior']).optional()}).parse(req.query)
-  const condition: string[] = []
+  const condition: string[] = [communityVisible('matchProfile','m.pet_id')]
   const values: string[] = []
   if (filters.district) {
     const city = districtById(filters.district)?.serviceCityCode
@@ -83,17 +91,23 @@ h5SocialPagesRouter.get('/my-matches', requireAuth, async (req,res) => {
 h5SocialPagesRouter.put('/my-matches/:petId', requireAuth, async (req,res) => {
   const petId = uuid.parse(req.params.petId)
   const data = z.object({area:z.union([h5Area,knownDistrictInput]),intent,introduction:z.string().trim().max(300).default('')}).strict().parse(req.body)
-  await ownedPet(req.user.id,petId)
+  const pet = await ownedPet(req.user.id,petId)
   const fields = [data.area,data.intent,data.introduction]
-  await db.execute(`INSERT INTO h5_match_profiles (pet_id,area,intent,introduction) VALUES (?,?,?,?)
-    ON DUPLICATE KEY UPDATE area=?,intent=?,introduction=?`,[petId,...fields,...fields])
-  res.json({ok:true})
+  const reviewStatus = await transaction(async conn => {
+    await conn.execute(`INSERT INTO h5_match_profiles (pet_id,area,intent,introduction) VALUES (?,?,?,?)
+      ON DUPLICATE KEY UPDATE area=?,intent=?,introduction=?`,[petId,...fields,...fields])
+    return submitCommunityText(conn,'matchProfile',petId,req.user.id,data.introduction,pet.name)
+  })
+  res.json({ok:true,reviewStatus})
 })
 
 h5SocialPagesRouter.delete('/my-matches/:petId', requireAuth, async (req,res) => {
   const petId = uuid.parse(req.params.petId)
   await ownedPet(req.user.id,petId)
-  await db.execute('DELETE FROM h5_match_profiles WHERE pet_id=?',[petId])
+  await transaction(async conn => {
+    await conn.execute('DELETE FROM h5_match_profiles WHERE pet_id=?',[petId])
+    await withdrawReview(conn,'matchProfile',petId)
+  })
   res.json({ok:true})
 })
 
@@ -110,7 +124,7 @@ h5SocialPagesRouter.post('/friend-requests', requireAuth, async (req,res) => {
   const {sourcePetId,targetPetId} = z.object({sourcePetId:uuid,targetPetId:uuid}).strict().parse(req.body)
   await ownedPet(req.user.id,sourcePetId)
   const [target] = await rows<{userId:string}>(`SELECT p.user_id AS userId FROM h5_match_profiles m
-    JOIN pets p ON p.id=m.pet_id WHERE m.pet_id=?`,[targetPetId])
+    JOIN pets p ON p.id=m.pet_id WHERE m.pet_id=? AND ${communityVisible('matchProfile','m.pet_id')}`,[targetPetId])
   if (!target) throw new HttpError(404,'这个宠物已退出匹配')
   if (target.userId === req.user.id) throw new HttpError(400,'请选择其他账号的宠物')
   await db.execute(`INSERT INTO h5_friend_requests (id,source_pet_id,target_pet_id) VALUES (?,?,?)
@@ -138,7 +152,7 @@ h5SocialPagesRouter.get('/groups/:id/messages', requireAuth, async (req,res) => 
   const id = uuid.parse(req.params.id)
   const [member] = await rows(memberSql,[req.user.id,id])
   if (!member) throw new HttpError(403,'加入社群后即可查看聊天')
-  const messages = await rows(`${chatFields} WHERE m.group_id=? ORDER BY m.created_at DESC,m.id LIMIT 80`,[id])
+  const messages = await rows(`${chatFields} WHERE m.group_id=? AND ${communityVisible('groupMessage','m.id')} ORDER BY m.created_at DESC,m.id LIMIT 80`,[id])
   res.json({messages:messages.reverse()})
 })
 
@@ -147,14 +161,15 @@ h5SocialPagesRouter.post('/groups/:id/messages', requireAuth, async (req,res) =>
   const {body} = message.parse(req.body)
   const userId = req.user.id
   const id = randomUUID()
-  await transaction(async conn => {
+  const reviewStatus = await transaction(async conn => {
     const [[member]] = await conn.execute<RowDataPacket[]>(`${memberSql} FOR SHARE`,[userId,groupId])
     if (!member) throw new HttpError(403,'加入社群后即可发言')
     await conn.execute('INSERT INTO h5_group_messages (id,group_id,user_id,body) VALUES (?,?,?,?)',
       [id,groupId,userId,body])
+    return submitCommunityText(conn,'groupMessage',id,userId,body)
   })
   const [record] = await rows(`${chatFields} WHERE m.id=?`,[id])
-  res.status(201).json({message:record})
+  res.status(201).json({message:record,reviewStatus})
 })
 
 const creatorFields = `SELECT c.id,c.bio,c.featured,u.display_name AS name,

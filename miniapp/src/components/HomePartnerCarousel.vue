@@ -1,9 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
-import { hostPlans, type HostTier } from '../../../shared/partners.mjs'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { defaultOffers, getHostOffers } from '../lib/partner-offers'
+import type { HostTier } from '../../../shared/partners.mjs'
 import { go } from '../lib/client'
 
-defineProps<{ active: boolean }>()
+const props = defineProps<{ active: boolean }>()
+const offers = ref(defaultOffers)
+watch(() => props.active, active => {
+  if (active) void getHostOffers().then(value => { offers.value = value }).catch(() => {})
+}, { immediate: true })
 
 type TierMeta = {
   id: HostTier
@@ -17,12 +22,12 @@ const tierMeta: Record<HostTier, TierMeta> = {
   diamond: { id: 'diamond', badge: 'DIAMOND', glyph: '❖' },
 }
 
-const plans = hostPlans.map(plan => ({
+const plans = computed(() => offers.value.map(plan => ({
   ...plan,
-  priceYuan: Math.round(plan.priceCents / 100),
+  priceYuan: plan.priceCents / 100,
   discountLabel: (plan.percent / 10).toFixed(1).replace(/\.0$/, '') + '折',
   ...tierMeta[plan.id],
-}))
+})))
 
 const activeIndex = ref(0)
 const dragX = ref(0)
@@ -39,9 +44,9 @@ let moved = false
 let discardTimer: ReturnType<typeof setTimeout> | null = null
 let resetTimer: ReturnType<typeof setTimeout> | null = null
 
-const frontPlan = computed(() => plans[activeIndex.value % plans.length])
-const secondPlan = computed(() => plans[(activeIndex.value + 1) % plans.length])
-const thirdPlan = computed(() => plans[(activeIndex.value + 2) % plans.length])
+const frontPlan = computed(() => plans.value[activeIndex.value % plans.value.length])
+const secondPlan = computed(() => plans.value[(activeIndex.value + 1) % plans.value.length])
+const thirdPlan = computed(() => plans.value[(activeIndex.value + 2) % plans.value.length])
 
 const frontStyle = computed(() => {
   if (discarding.value) {
@@ -94,7 +99,7 @@ function finishDiscard(dx: number, dy: number) {
   if (resetTimer) clearTimeout(resetTimer)
   discardTimer = setTimeout(() => {
     suppressTransition.value = true
-    activeIndex.value = (activeIndex.value + 1) % plans.length
+    activeIndex.value = (activeIndex.value + 1) % plans.value.length
     dragX.value = 0
     dragY.value = 0
     discardX.value = 0

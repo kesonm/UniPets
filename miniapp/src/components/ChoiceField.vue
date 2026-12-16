@@ -5,7 +5,7 @@ const props = defineProps<{
   modelValue: string
   options: { id: string; label: string }[]
   placeholder?: string
-  appearance?: 'text' | 'filter'
+  appearance?: 'text' | 'filter' | 'publish'
   disabled?: boolean
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
@@ -18,8 +18,8 @@ function change(e: { detail: { value: string | number } }) {
 </script>
 <template>
   <picker :range="options" range-key="label" :value="Math.max(0, selected)" :disabled="disabled" @change="change">
-    <view v-if="appearance" :class="appearance === 'filter' ? 'browse-filter-label' : 'choice-text'" hover-class="choice-text-pressed">
-      <text>{{ label }}</text>
+    <view v-if="appearance" :class="appearance === 'filter' ? 'browse-filter-label' : appearance === 'publish' ? 'choice-text editor-choice' : 'choice-text'" hover-class="choice-text-pressed">
+      <text class="choice-value">{{ label }}</text>
       <UiIcon name="down" :size="12" />
     </view>
     <view v-else class="field">{{ label }} ﹀</view>
@@ -39,4 +39,12 @@ function change(e: { detail: { value: string | number } }) {
   white-space: nowrap;
 }
 .choice-text-pressed { opacity: .65; }
+.choice-text .choice-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.editor-choice {
+  justify-content: space-between;
+  padding: 0 12px;
+  background: #f5f7f3;
+  border-radius: 12px;
+  font-weight: 500;
+}
 </style>

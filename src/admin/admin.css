@@ -110,7 +110,7 @@
 .admin-body :is(input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible) {
   outline: 2px solid var(--admin-focus); outline-offset: 2px;
 }
-.admin-toolbar > select, .admin-search > input, .admin-login-card > input,
+.admin-toolbar > input, .admin-toolbar > select, .admin-search > input, .admin-login-card > input,
 .admin-editor label > input:not([type=checkbox]), .admin-editor label > select, .admin-editor label > textarea {
   min-width: 0; max-width: 100%; width: 100%; min-height: 37px; padding-inline: 10px;
   border: 1px solid #dce1d7; border-radius: 8px; background: #fff; color: var(--admin-ink); font: inherit; font-size: 13px;

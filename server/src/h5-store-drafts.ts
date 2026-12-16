@@ -1,3 +1,4 @@
+import { submitCatalog, reviewStatus, productUploadGuard } from './review-core.js'
 import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
@@ -215,10 +216,11 @@ h5StoreDraftsRouter.post('/catalog/store-products', requireAuth, async (req, res
       )
     }
 
+    if(!body.pendingMedia) await submitCatalog(conn,itemId,req.user.id,Boolean(mainBuffers.length||detailBuffers.length||skuImageBuffers.some(Boolean)))
     return { id: itemId, skuIds }
   })
 
-  res.status(201).json(created)
+  res.status(201).json({...created,reviewStatus:await reviewStatus("catalog",created.id)})
 })
 
 h5StoreDraftsRouter.put('/catalog/store-products/:id/category', requireAuth, async (req, res) => {
@@ -241,6 +243,8 @@ h5StoreDraftsRouter.put('/catalog/store-products/:id/category', requireAuth, asy
       [itemId, req.user.id],
     )
     if (!item) throw new HttpError(404, '商品不存在或无权限修改')
+    const [[old]]=await conn.execute<RowDataPacket[]>("SELECT state FROM publication_reviews WHERE kind='catalog' AND source_id=? FOR UPDATE",[itemId])
+    if(old && old.state!=='approved') throw new HttpError(409,'仅已上架商品允许调整分类')
     await conn.execute(
       'UPDATE h5_catalog_items SET category=?, store_category=?, updated_at=UTC_TIMESTAMP(3) WHERE id=?',
       [body.category, storeCategory, itemId],
@@ -265,6 +269,7 @@ h5StoreDraftsRouter.put('/catalog/store-products/:id/skus/:skuId/image', require
       [skuId, itemId, req.user.id],
     )
     if (!sku) throw new HttpError(404, '商品规格不存在或无权限修改')
+    await productUploadGuard(conn,itemId)
     await conn.execute('UPDATE h5_product_skus SET image=? WHERE id=?', [buffer, skuId])
   })
 
@@ -285,6 +290,7 @@ h5StoreDraftsRouter.put('/catalog/store-products/:id/images/:slot/:position', re
       [itemId, req.user.id],
     )
     if (!item) throw new HttpError(404, '商品不存在或无权限修改')
+    await productUploadGuard(conn,itemId)
     await conn.execute(
       `INSERT INTO h5_product_images (item_id, slot, position, image) VALUES (?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE image=VALUES(image)`,
@@ -320,10 +326,15 @@ h5StoreDraftsRouter.post('/catalog/store-products/:id/publish', requireAuth, asy
     const detailCount = Number(counts.find(c => c.slot === 'detail')?.total ?? 0)
     if (mainCount < 1 || mainCount > 5) throw new HttpError(400, '请上传 1～5 张商品主图')
     if (detailCount < 1 || detailCount > 10) throw new HttpError(400, '请上传 1～10 张商品详情图')
+    const [[prior]]=await conn.execute<RowDataPacket[]>("SELECT state FROM publication_reviews WHERE kind='catalog' AND source_id=? FOR UPDATE",[itemId])
+    if(prior?.state==='blocked') throw new HttpError(409,'商品已被平台下架，请申请复核')
+    if(prior && ['pending','approved'].includes(prior.state)) return
     const grant = await storeGrant(conn, item.storeId, req.user.id, 'petStore')
     await conn.execute('UPDATE h5_catalog_items SET original_qualification_id=COALESCE(original_qualification_id,?), institution_application_id=?, published=TRUE, updated_at=UTC_TIMESTAMP(3) WHERE id=?', [grant,grant,itemId])
+    await submitCatalog(conn,itemId,req.user.id)
   })
-  res.json({ id: itemId, published: true })
+  const status=await reviewStatus('catalog',itemId)
+  res.json({ id: itemId, published: status==='approved',reviewStatus:status })
 })
 
 // ---------------------------------------------------------------------------

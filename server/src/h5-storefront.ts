@@ -6,6 +6,7 @@ import { catalogProductHasCover, catalogStore, catalogVisible } from './catalog.
 import { rows, transaction } from './db.js'
 import { requireAuth } from './auth.js'
 import { storePublicId } from './store-identity.js'
+import { canPayOnline } from './wechat-pay-config.js'
 import { applicationFrom, approvedApplication } from './institution-access.js'
 import { HttpError } from './errors.js'
 import {
@@ -49,12 +50,13 @@ h5StorefrontRouter.get('/catalog/cart-stores', async (req, res) => {
     })
     .parse(req.query)
   const items = await rows(
-    `SELECT i.id AS itemId,store.id AS storeId,store.name AS storeName,${catalogProductHasCover} AS hasCover
+    `SELECT i.id AS itemId,store.id AS storeId,store.name AS storeName,${catalogProductHasCover} AS hasCover,
+      ${storePublicId('store.public_number')} AS storeNumber
     FROM h5_catalog_items i ${catalogStore} WHERE ${catalogVisible} AND i.kind='product'
       AND i.id IN (${ids.map(() => '?').join(',')})`,
     ids,
   )
-  res.json({ items })
+  res.json({ items: items.map(({ storeNumber, ...item }) => ({ ...item, canPayOnline: canPayOnline(storeNumber) })) })
 })
 
 const isSection = (value: string): value is StoreSection => Object.hasOwn(storeSections, value)

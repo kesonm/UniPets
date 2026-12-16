@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ContentReport from './ContentReport.vue'
+import { showReviewResult, type SubmissionResult } from '../lib/community-feedback'
 import { computed, ref, watch } from 'vue'
 import { api, confirm, message, toast, user } from '../lib/client'
 const props = defineProps<{ storeId: string; owner: boolean }>()
@@ -13,7 +15,7 @@ type Key = keyof typeof axes
 type Review = Record<Key, number> & { content: string }
 type ReviewData = {
   summary: Record<Key, number | string | null> & { total: number }
-  reviews: (Review & { author: string; updatedAt: string })[]
+  reviews: (Review & { author: string; updatedAt: string; sourceId: string; mine: boolean })[]
   mine: Review | null
 }
 const keys = Object.keys(axes) as Key[]
@@ -52,9 +54,9 @@ async function save() {
   busy.value = true
   error.value = ''
   try {
-    await api('/h5/catalog/stores/' + props.storeId + '/reviews/mine', 'PUT', { ...draft.value })
+    const result = await api<SubmissionResult>('/h5/catalog/stores/' + props.storeId + '/reviews/mine', 'PUT', { ...draft.value })
     editing.value = false
-    toast('门店评价已保存')
+    if (!showReviewResult(result)) toast('门店评价已保存')
     await load()
   } catch (e) {
     error.value = message(e)
@@ -121,6 +123,7 @@ function formatDate(iso: string) {
       <view class="review-head">
         <text class="review-author">{{ item.author }}</text>
         <text v-if="item.updatedAt" class="review-date">{{ formatDate(item.updatedAt) }}</text>
+        <ContentReport v-if="!item.mine" kind="storeReview" :source-id="item.sourceId" />
       </view>
       <view class="review-axes">
         <text v-for="key in keys" :key="key">{{ axes[key] }} {{ item[key] }}</text>

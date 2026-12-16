@@ -121,6 +121,9 @@ export interface Engagement {
 }
 
 export interface H5Order {
+  wechatPaid?: boolean
+  refundReview?: 'pending' | 'approved' | 'rejected' | null
+  refundReason?: string | null
   refundState?: 'requested' | 'processing' | 'refunded' | 'exception' | null
   pointsSpent?: number
   discountPercent?: number
@@ -131,6 +134,32 @@ export interface H5Order {
   supportMessage: string|null
   supportResolved: boolean|null
   items: {itemId:string; skuId?:string|null; skuName?:string|null; title:string; provider:string; unitCents:number; quantity:number}[]
+}
+
+export const supportOptions = [
+  { id: 'refund', label: '申请退款' },
+  { id: 'service', label: '其他售后' },
+] as const
+export type OrderSupportType = (typeof supportOptions)[number]['id']
+
+export function orderSupportInfo(order: H5Order) {
+  const { refundReview, refundState, supportMessage, supportResolved } = order
+  const canApply = order.status !== 'cancelled' && !refundState && refundReview !== 'pending' && refundReview !== 'approved'
+  const canRefund = canApply && Boolean(order.wechatPaid) && !order.pointsSpent && order.totalCents > 0
+  // Until the API identifies the payment method, never offer cancellation on a cash order.
+  const canCancel = canApply && order.status === 'submitted' && !order.wechatPaid &&
+    (order.wechatPaid != null || Boolean(order.pointsSpent))
+  const waiting = refundReview === 'pending' || refundState === 'requested' || refundState === 'processing'
+  let label = ''
+  if (refundState === 'refunded') label = '微信已原路退款'
+  else if (refundState === 'exception') label = '退款异常，请联系客服'
+  else if (refundState || refundReview === 'approved') label = '微信原路退款处理中'
+  else if (refundReview === 'pending') label = '退款待管理员审核'
+  else if (refundReview === 'rejected') label = '退款申请已拒绝'
+  else if (supportMessage) label = supportResolved ? '售后已处理' : '售后处理中'
+  const action = refundReview === 'rejected' ? '重新申请售后' : supportMessage && !supportResolved ? '更新售后' : '申请售后'
+  const initialType: OrderSupportType = canRefund && (!supportMessage || supportResolved) ? 'refund' : 'service'
+  return { canApply, canRefund, canCancel, waiting, label, action, initialType }
 }
 
 export interface HealthRecord {

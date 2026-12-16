@@ -57,6 +57,10 @@ const existingSubcategories = computed(() => categoryTree.value[category.value]?
 const description = ref('')
 const mainImages = ref<string[]>([])
 const detailImages = ref<string[]>([])
+const imageGroups = computed(() => [
+  { slot: 'main' as const, label: '商品主图', images: mainImages.value, limit: MAX_MAIN_IMAGES, hint: '首张为封面' },
+  { slot: 'detail' as const, label: '商品详情图', images: detailImages.value, limit: MAX_DETAIL_IMAGES, hint: '按顺序展示' },
+])
 const skus = ref<DraftSkuRow[]>([createSku('标准规格', '', '20')])
 const choosingPhoto = ref(false)
 const uploadStatus = ref('')
@@ -385,7 +389,7 @@ function publish() {
 
     uploadStatus.value = '正在创建商品…'
     try {
-      const { id, skuIds, published } = await api<{ id: string; skuIds: string[]; published?: boolean }>(
+      const { id, skuIds, published, reviewStatus:previousStatus } = await api<{ id: string; skuIds: string[]; published?: boolean; reviewStatus?:string }>(
         '/h5/catalog/store-products',
         'POST',
         {
@@ -402,20 +406,25 @@ function publish() {
       )
       if (owner !== user.value?.id) return
       // A lost final response may mean the original item is already on sale.
-      if (!published) {
+      let reviewStatus=previousStatus
+      if (!published && !previousStatus) {
         if (skuIds?.length !== parsedSkus.length) throw new Error('未能获取商品规格，请重试')
         await uploadProductImages(id, 'main', mainImages.value)
         await uploadProductImages(id, 'detail', detailImages.value)
         await uploadSkuImages(id, skuIds)
         if (owner !== user.value?.id) return
-        uploadStatus.value = '正在上架发布…'
-        await api(`/h5/catalog/store-products/${encodeURIComponent(id)}/publish`, 'POST', {})
+        uploadStatus.value = '正在提交审核…'
+        reviewStatus=(await api<{reviewStatus?:string}>(`/h5/catalog/store-products/${encodeURIComponent(id)}/publish`, 'POST', {})).reviewStatus
       }
       if (owner !== user.value?.id) return
       if (draftId.value) {
         await deleteStoreDraft(draftId.value).catch(() => {})
       }
-      toast('商品已上架发布')
+      if (reviewStatus && reviewStatus!=='approved') {
+      uni.redirectTo({url:'/pages/my-content/index?tab=reviews'})
+      return
+    }
+    toast('商品已上架发布')
       uni.redirectTo({ url: '/pages/directory/index?module=shop&id=' + encodeURIComponent(id) })
     } finally {
       uploadStatus.value = ''
@@ -425,291 +434,256 @@ function publish() {
 </script>
 
 <template>
-  <view class="screen product-publish-page">
+  <view class="pub-page">
     <LoginCard v-if="!user" />
     <template v-else>
       <LoadState :loading="loading && !hydrated" :error="error" @retry="refresh" />
-
       <template v-if="store && hydrated && !error">
-        <view class="publish-store-bar">
-          <view class="publish-store-badge"><UiIcon name="entry-shop" :size="15" /></view>
-          <text class="publish-store-name">{{ store.storeName }}</text>
-          <text v-if="draftId" class="publish-draft-tag">草稿编辑中</text>
+        <view class="pub-byline">
+          <UiIcon name="entry-shop" :size="17" />
+          <text class="pub-name">{{ store.storeName }}</text>
+          <text v-if="draftId" class="pub-note">编辑草稿</text>
         </view>
 
-        <!-- 1. 主图（1-5 张） -->
-        <view class="card media-card">
-          <view class="section-head">
-            <view class="section-title-wrap">
-              <text class="section-label">商品主图</text>
-              <text class="required-dot">*</text>
-              <text class="count-pill">{{ mainImages.length }} / {{ MAX_MAIN_IMAGES }}</text>
-            </view>
-            <text class="section-hint">必填 1～5 张，首张为封面图</text>
+        <view class="pub-section">
+          <view class="pub-head">
+            <text class="pub-title">商品图片</text>
+            <text class="pub-note">主图和详情图各至少 1 张</text>
           </view>
-          <view class="media-grid">
-            <view v-for="(path, idx) in mainImages" :key="'main-' + idx" class="media-tile">
-              <image class="media-img" :src="path" mode="aspectFill" @tap="previewSlot('main', idx)" />
-              <text v-if="idx === 0" class="cover-badge">封面</text>
-              <button
-                v-else
-                class="set-cover-btn"
-                :disabled="busy || choosingPhoto"
-                @tap.stop="makeMainCover(idx)"
-              >
-                设封面
-              </button>
-              <button
-                class="media-remove-btn"
-                :aria-label="'移除主图 ' + (idx + 1)"
-                :disabled="busy || choosingPhoto"
-                @tap.stop="removeImage('main', idx)"
-              >
-                ×
-              </button>
-            </view>
-            <button
-              v-if="mainImages.length < MAX_MAIN_IMAGES"
-              id="product-pick-main"
-              class="media-add-tile"
-              :disabled="busy || choosingPhoto"
-              @tap="pickImages('main')"
-            >
-              <UiIcon name="picture" :size="22" />
-              <text class="media-add-text">添加主图</text>
-            </button>
-          </view>
-        </view>
-
-        <!-- 2. 基础信息 -->
-        <view class="card product-form-card">
-          <view class="form-row">
-            <text class="field-label">商品分类 <text class="required-dot">*</text></text>
-            <ChoiceField v-model="category" :options="primaryCategories" :disabled="busy" placeholder="选择商品大类" />
-          </view>
-
-          <view class="form-row">
-            <text class="field-label">店铺子分类（选填）</text>
-            <input
-              id="product-category"
-              v-model="storeCategory"
-              class="field-input"
-              :always-embed="true"
-              maxlength="24"
-              :placeholder="`在「${currentCategoryLabel}」下新建或选择子分类（仅店内筛选）`"
-              :disabled="busy"
-            />
-            <view v-if="existingSubcategories.length" class="existing-cats">
-              <text class="existing-cats-label">已有子分类：</text>
-              <button
-                v-for="cat in existingSubcategories"
-                :key="cat"
-                :class="['existing-cat-chip', { active: storeCategory.trim() === cat }]"
-                :disabled="busy"
-                @tap="storeCategory = cat"
-              >
-                {{ cat }}
-              </button>
-            </view>
-          </view>
-
-          <view class="form-row">
-            <text class="field-label">商品名称 <text class="required-dot">*</text></text>
-            <input
-              id="product-title"
-              v-model="title"
-              class="field-input"
-              :always-embed="true"
-              maxlength="120"
-              placeholder="例如 冻干鸡胸肉小零食（猫狗通用）"
-              :disabled="busy"
-            />
-          </view>
-
-          <view class="form-row last">
-            <text class="field-label">商品卖点与说明 <text class="required-dot">*</text></text>
-            <textarea
-              id="product-description"
-              v-model="description"
-              class="field-textarea"
-              maxlength="5000"
-              placeholder="介绍原料成分、适用宠物品种、发货及售后说明"
-              :disabled="busy"
-            />
-          </view>
-        </view>
-
-        <!-- 3. SKU 规格与价格设置 -->
-        <view class="card sku-card">
-          <view class="section-head sku-head">
-            <view class="section-title-wrap">
-              <text class="section-label">规格与价格（SKU）</text>
-              <text class="required-dot">*</text>
-            </view>
-            <text class="sku-preview-text">{{ pricePreview }}</text>
-          </view>
-
-          <view class="sku-list">
-            <view v-for="(sku, index) in skus" :key="sku.uid" class="sku-item">
-              <view class="sku-item-head">
-                <text class="sku-index">规格 {{ index + 1 }}</text>
+          <view class="media-groups" :class="{ paired: !mainImages.length && !detailImages.length }">
+            <view v-for="group in imageGroups" :key="group.slot">
+              <view v-if="group.images.length" class="media-head">
+                <text>{{ group.label }}</text>
+                <text class="pub-count">{{ group.images.length }}/{{ group.limit }} · {{ group.hint }}</text>
+              </view>
+              <view class="media-grid" :class="{ 'media-empty': !group.images.length }">
+                <view v-for="(path, idx) in group.images" :key="idx" class="media-tile">
+                  <image class="media-img" :src="path" mode="aspectFill" @tap="previewSlot(group.slot, idx)" />
+                  <text v-if="group.slot === 'detail'" class="media-badge">{{ idx + 1 }}</text>
+                  <text v-else-if="idx === 0" class="media-badge cover">封面</text>
+                  <button
+                    v-else
+                    class="media-badge"
+                    :disabled="busy || choosingPhoto"
+                    @tap.stop="makeMainCover(idx)"
+                  >设封面</button>
+                  <button
+                    class="image-remove"
+                    :aria-label="'移除' + group.label + (idx + 1)"
+                    :disabled="busy || choosingPhoto"
+                    @tap.stop="removeImage(group.slot, idx)"
+                  >×</button>
+                </view>
                 <button
-                  v-if="skus.length > 1"
-                  class="sku-remove-btn"
-                  :disabled="busy"
-                  @tap="removeSku(index)"
+                  v-if="group.images.length < group.limit"
+                  :id="group.slot === 'main' ? 'product-pick-main' : 'product-pick-detail'"
+                  class="media-add"
+                  :aria-label="'添加' + group.label"
+                  :disabled="busy || choosingPhoto"
+                  @tap="pickImages(group.slot)"
                 >
-                  删除
+                  <UiIcon :name="group.images.length ? 'plus' : 'picture'" :size="group.images.length ? 18 : 23" />
+                  <text v-if="group.images.length">继续添加</text>
+                  <template v-else>
+                    <text class="media-label">添加{{ group.label }}</text>
+                    <text class="pub-count">{{ group.hint }} · 最多 {{ group.limit }} 张</text>
+                  </template>
                 </button>
               </view>
-              <view class="sku-top-row">
-                <view v-if="sku.imagePath" class="sku-photo-box">
+            </view>
+          </view>
+        </view>
+
+        <view class="pub-section">
+          <view class="pub-head">
+            <text class="pub-title">商品信息</text>
+          </view>
+          <view class="product-label">
+            <text>商品名称</text>
+            <text class="pub-count">{{ title.length }}/120</text>
+          </view>
+          <input
+            id="product-title"
+            v-model="title"
+            class="pub-input"
+            :always-embed="true"
+            :cursor-spacing="90"
+            maxlength="120"
+            placeholder="例如 冻干鸡胸肉小零食（猫狗通用）"
+            :disabled="busy"
+          />
+          <view class="product-label">
+            <text>商品说明</text>
+            <text class="pub-count">{{ description.length }}/5000</text>
+          </view>
+          <textarea
+            id="product-description"
+            v-model="description"
+            class="pub-area"
+            maxlength="5000"
+            :cursor-spacing="90"
+            placeholder="介绍商品特点、适用宠物、发货和售后说明"
+            :disabled="busy"
+          />
+          <view class="pub-row">
+            <view class="category-primary">
+              <text class="pub-label">商品分类</text>
+              <ChoiceField
+                v-model="category"
+                :options="primaryCategories"
+                appearance="publish"
+                :disabled="busy"
+                placeholder="选择分类"
+              />
+            </view>
+            <view class="pub-col">
+              <text class="pub-label">店铺子分类 <text class="pub-count">选填</text></text>
+              <input
+                id="product-category"
+                v-model="storeCategory"
+                class="pub-input"
+                :always-embed="true"
+                :cursor-spacing="90"
+                maxlength="24"
+                :placeholder="'输入' + currentCategoryLabel + '子类'"
+                :disabled="busy"
+              />
+            </view>
+          </view>
+          <view v-if="existingSubcategories.length" class="pub-tags existing-cats">
+            <button
+              v-for="cat in existingSubcategories"
+              :key="cat"
+              class="pub-chip existing-cat"
+              :class="{ selected: storeCategory.trim() === cat }"
+              :disabled="busy"
+              @tap="storeCategory = cat"
+            >{{ cat }}</button>
+          </view>
+        </view>
+
+        <view class="pub-section">
+          <view class="pub-head">
+            <text class="pub-title">规格与库存</text>
+            <text class="pub-count">{{ skus.length }}/{{ MAX_SKUS }}</text>
+          </view>
+          <text class="price-summary">{{ pricePreview }}</text>
+          <view v-for="(sku, index) in skus" :key="sku.uid" class="sku-item">
+            <view class="sku-heading">
+              <text>规格 {{ index + 1 }}</text>
+              <button
+                v-if="skus.length > 1"
+                class="remove-sku"
+                :aria-label="'删除规格 ' + (index + 1)"
+                :disabled="busy || choosingPhoto"
+                @tap="removeSku(index)"
+              >删除</button>
+            </view>
+            <view class="pub-row sku-row">
+              <view v-if="sku.imagePath" class="sku-cover">
+                <view class="media-tile">
                   <image
-                    class="sku-photo-img"
+                    class="media-img"
                     :src="sku.imagePath"
                     mode="aspectFill"
                     @tap="previewSkuImage(sku.imagePath)"
                   />
                   <button
-                    class="sku-photo-remove"
+                    class="image-remove"
                     aria-label="移除规格图"
                     :disabled="busy || choosingPhoto"
                     @tap.stop="sku.imagePath = ''"
-                  >
-                    ×
-                  </button>
+                  >×</button>
                 </view>
                 <button
-                  v-else
-                  :id="'sku-pick-img-' + index"
-                  class="sku-photo-pick"
+                  class="change-sku-photo"
                   :disabled="busy || choosingPhoto"
                   @tap="pickSkuImage(index)"
-                >
-                  <UiIcon name="picture" :size="16" />
-                  <text>规格图</text>
-                </button>
-                <view class="sku-name-col">
-                  <input
-                    :id="'sku-name-' + index"
-                    v-model="sku.name"
-                    class="field-input sku-name-input"
-                    :always-embed="true"
-                    maxlength="80"
-                    placeholder="规格名称，如 500g 尝鲜装 / 粉色 M 码"
-                    :disabled="busy"
-                  />
-                  <button
-                    v-if="sku.imagePath"
-                    class="sku-change-img-btn"
-                    :disabled="busy || choosingPhoto"
-                    @tap="pickSkuImage(index)"
-                  >
-                    更换规格图
-                  </button>
-                  <text v-else class="sku-img-opt-hint">规格图选填</text>
-                </view>
+                >更换图片</button>
               </view>
-              <view class="sku-num-row">
-                <view class="sku-num-col">
-                  <text class="sku-num-label">售价（元）</text>
-                  <input
-                    :id="'sku-price-' + index"
-                    v-model="sku.price"
-                    class="field-input"
-                    :always-embed="true"
-                    type="digit"
-                    maxlength="9"
-                    placeholder="29.90"
-                    :disabled="busy"
-                  />
-                </view>
-                <view class="sku-num-col">
-                  <text class="sku-num-label">库存（件）</text>
-                  <input
-                    :id="'sku-stock-' + index"
-                    v-model="sku.stock"
-                    class="field-input"
-                    :always-embed="true"
-                    type="number"
-                    maxlength="6"
-                    placeholder="20"
-                    :disabled="busy"
-                  />
+              <button
+                v-else
+                :id="'sku-pick-img-' + index"
+                class="sku-cover sku-add-photo"
+                :disabled="busy || choosingPhoto"
+                @tap="pickSkuImage(index)"
+              >
+                <UiIcon name="picture" :size="18" />
+                <text>规格图</text>
+                <text class="pub-count">选填</text>
+              </button>
+              <view class="pub-col">
+                <input
+                  :id="'sku-name-' + index"
+                  v-model="sku.name"
+                  class="pub-input"
+                  :always-embed="true"
+                  :cursor-spacing="90"
+                  maxlength="80"
+                  placeholder="规格名称，如 500g 尝鲜装"
+                  :disabled="busy"
+                />
+                <view class="pub-row">
+                  <view class="pub-col">
+                    <text class="sku-label">售价（元）</text>
+                    <input
+                      :id="'sku-price-' + index"
+                      v-model="sku.price"
+                      class="pub-input"
+                      :always-embed="true"
+                      :cursor-spacing="90"
+                      type="digit"
+                      maxlength="9"
+                      placeholder="29.90"
+                      :disabled="busy"
+                    />
+                  </view>
+                  <view class="pub-col">
+                    <text class="sku-label">库存（件）</text>
+                    <input
+                      :id="'sku-stock-' + index"
+                      v-model="sku.stock"
+                      class="pub-input"
+                      :always-embed="true"
+                      :cursor-spacing="90"
+                      type="number"
+                      maxlength="6"
+                      placeholder="20"
+                      :disabled="busy"
+                    />
+                  </view>
                 </view>
               </view>
             </view>
           </view>
-
           <button
             v-if="skus.length < MAX_SKUS"
             id="add-product-sku"
-            class="sku-add-btn"
-            :disabled="busy"
+            class="sku-add"
+            :disabled="busy || choosingPhoto"
             @tap="addSku"
           >
             <UiIcon name="plus" :size="13" />
-            <text>添加新规格（SKU）</text>
+            <text>添加规格</text>
           </button>
         </view>
 
-        <!-- 4. 详情图（1-10 张） -->
-        <view class="card media-card">
-          <view class="section-head">
-            <view class="section-title-wrap">
-              <text class="section-label">商品详情图</text>
-              <text class="required-dot">*</text>
-              <text class="count-pill">{{ detailImages.length }} / {{ MAX_DETAIL_IMAGES }}</text>
-            </view>
-            <text class="section-hint">至少 1 张，最多 10 张，详情页按顺序展示</text>
-          </view>
-          <view class="media-grid">
-            <view v-for="(path, idx) in detailImages" :key="'detail-' + idx" class="media-tile">
-              <image class="media-img" :src="path" mode="aspectFill" @tap="previewSlot('detail', idx)" />
-              <text class="order-badge">{{ idx + 1 }}</text>
-              <button
-                class="media-remove-btn"
-                :aria-label="'移除详情图 ' + (idx + 1)"
-                :disabled="busy || choosingPhoto"
-                @tap.stop="removeImage('detail', idx)"
-              >
-                ×
-              </button>
-            </view>
-            <button
-              v-if="detailImages.length < MAX_DETAIL_IMAGES"
-              id="product-pick-detail"
-              class="media-add-tile"
-              :disabled="busy || choosingPhoto"
-              @tap="pickImages('detail')"
-            >
-              <UiIcon name="picture" :size="22" />
-              <text class="media-add-text">添加详情图</text>
-            </button>
-          </view>
-        </view>
-
-        <text v-if="uploadStatus" class="upload-progress">{{ uploadStatus }}</text>
-        <text v-if="actionError" class="error">{{ actionError }}</text>
-
-        <view class="dual-submit-bar">
+        <view class="pub-footer">
+          <text v-if="uploadStatus" class="product-status">{{ uploadStatus }}</text>
+          <text v-else-if="actionError" class="pub-error">{{ actionError }}</text>
           <button
             id="save-product-draft"
-            class="draft-btn"
+            class="pub-secondary"
             :disabled="busy || choosingPhoto || !hasDraftContent"
             @tap="saveDraft"
-          >
-            存草稿
-          </button>
+          >存草稿</button>
           <button
             id="publish-store-product"
-            class="primary publish-btn"
+            class="pub-primary"
             :loading="busy"
             :disabled="busy || loading || choosingPhoto || !canPublish"
             @tap="publish"
-          >
-            立即上架发布
-          </button>
+          >立即上架</button>
         </view>
       </template>
     </template>
@@ -717,416 +691,129 @@ function publish() {
 </template>
 
 <style scoped>
-.product-publish-page {
-  padding-bottom: calc(32px + env(safe-area-inset-bottom, 0px));
-}
-.publish-store-bar {
+.media-groups { display: grid; gap: 14px; }
+.media-groups.paired { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.media-head, .product-label, .sku-heading {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
-  padding: 10px 13px;
-  border-radius: 14px;
-  background: var(--accent-wash);
-  border: 1px solid var(--accent-edge);
-}
-.publish-store-badge {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  background: var(--accent-soft);
-}
-.publish-store-name {
-  flex: 1;
-  min-width: 0;
-  color: var(--ink);
-  font-size: 14px;
-  font-weight: 750;
-}
-.publish-draft-tag {
-  flex: none;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.media-card,
-.sku-card {
-  padding: 14px;
-}
-.section-head {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  margin-bottom: 11px;
-}
-.sku-head {
-  flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
   gap: 6px;
-}
-.section-title-wrap {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.section-label {
+  margin-bottom: 7px;
   color: var(--ink);
-  font-size: 14.5px;
-  font-weight: 800;
-}
-.required-dot {
-  color: #d64b3a;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 650;
 }
-.count-pill {
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-  font-size: 11px;
-  font-weight: 750;
-}
-.section-hint {
-  color: var(--muted);
-  font-size: 11.5px;
-}
-.sku-preview-text {
-  color: #b44c1d;
-  font-size: 12px;
-  font-weight: 750;
-}
-
+.media-head { margin-bottom: 10px; }
 .media-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.media-empty { display: block; }
+.media-tile { position: relative; width: 100%; padding-top: 100%; }
+.media-img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 12px; }
+.media-badge {
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(22, 34, 24, .72);
+  color: white;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 23px;
+}
+.cover { background: #416438; }
+.image-remove {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 23px;
+  height: 23px;
+  padding: 0;
+  border: 1px solid white;
+  border-radius: 50%;
+  background: rgba(22,34,24,.78);
+  color: white;
+  font-size: 15px;
+  line-height: 20px;
+}
+.media-add, .sku-add-photo, .sku-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+  width: 100%;
+  border: 0;
+  border-radius: 12px;
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.media-add, .sku-add-photo {
+  border: 1px dashed #bacbb0;
+  background: #f5f8f1;
+  color: #48603d;
+}
+.media-add { aspect-ratio: 1; min-height: 60px; }
+.media-empty .media-add {
+  aspect-ratio: auto;
+  flex-direction: row;
   gap: 8px;
 }
-.media-tile {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 1;
-}
-.media-img {
+.paired .media-add { min-height: 104px; flex-direction: column; gap: 5px; }
+.media-label { font-size: 14px; font-weight: 700; }
+.product-label { margin-top: 14px; }
+.category-primary { width: 39%; }
+.existing-cats { margin-top: 10px; }
+button.existing-cat { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.price-summary {
   display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-}
-.cover-badge,
-.order-badge {
-  position: absolute;
-  left: 4px;
-  bottom: 4px;
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: rgba(38, 51, 36, 0.72);
-  color: var(--accent);
-  font-size: 10px;
-  font-weight: 750;
-}
-.order-badge {
-  color: #fff;
-}
-.set-cover-btn {
-  position: absolute;
-  left: 4px;
-  bottom: 4px;
-  padding: 2px 5px;
-  border: 0;
-  border-radius: 6px;
-  background: rgba(38, 51, 36, 0.62);
-  color: #fff;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1.2;
-}
-.media-remove-btn {
-  position: absolute;
-  top: -5px;
-  right: -5px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 21px;
-  height: 21px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: rgba(34, 30, 24, 0.8);
-  color: #fff;
+  color: var(--accent-ink);
   font-size: 13px;
-  line-height: 1;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
-.media-add-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  width: 100%;
-  aspect-ratio: 1;
-  padding: 0;
-  border: 1.5px dashed var(--border);
-  border-radius: 12px;
-  background: var(--accent-wash);
-  color: var(--accent-ink);
-}
-.media-add-text {
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.product-form-card {
-  padding: 6px 14px;
-}
-.form-row {
-  padding: 11px 0;
-  border-bottom: 1px solid var(--border);
-}
-.form-row.last {
-  border-bottom: 0;
-}
-.field-label {
-  display: block;
-  margin-bottom: 6px;
-  color: #4f4a40;
-  font-size: 12.5px;
-  font-weight: 750;
-}
-.field-input {
-  width: 100%;
-  min-height: 40px;
-  padding: 8px 11px;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  background: var(--accent-wash);
-  color: var(--ink);
-  font-size: 14px;
-}
-.existing-cats {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 8px;
-}
-.existing-cats-label {
-  color: var(--muted);
-  font-size: 11.5px;
-}
-.existing-cat-chip {
-  min-height: 26px;
-  padding: 2px 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--accent-wash);
-  color: var(--accent-ink);
-  font-size: 11.5px;
-  font-weight: 700;
-}
-.existing-cat-chip.active {
-  border-color: transparent;
-  background: var(--accent);
-  color: var(--ink);
-  font-weight: 800;
-}
-.field-textarea {
-  width: 100%;
-  min-height: 98px;
-  padding: 9px 11px;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  background: var(--accent-wash);
-  color: var(--ink);
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.sku-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.sku-item {
-  padding: 11px 12px;
-  border: 1px solid var(--border);
-  border-radius: 13px;
-  background: var(--paper);
-}
-.sku-item-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-}
-.sku-index {
-  color: var(--accent-ink);
-  font-size: 12px;
-  font-weight: 800;
-}
-.sku-remove-btn {
-  min-height: 24px;
-  padding: 1px 8px;
-  border: 0;
-  border-radius: 999px;
-  background: #faeae4;
-  color: #a63d30;
-  font-size: 11px;
-  font-weight: 700;
-}
-.sku-top-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 8px;
-}
-.sku-photo-box {
-  position: relative;
-  width: 56px;
-  height: 56px;
-  flex: none;
-}
-.sku-photo-img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-}
-.sku-photo-remove {
-  position: absolute;
-  top: -5px;
-  right: -5px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 19px;
-  height: 19px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: rgba(34, 30, 24, 0.78);
-  color: #fff;
-  font-size: 12px;
-  line-height: 1;
-}
-.sku-photo-pick {
-  display: flex;
-  flex-direction: column;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  width: 56px;
-  height: 56px;
-  padding: 0;
-  border: 1.5px dashed var(--border);
-  border-radius: 10px;
-  background: #ffffff;
-  color: var(--accent-ink);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-.sku-name-col {
-  flex: 1;
-  min-width: 0;
-}
-.sku-name-input {
-  margin-bottom: 4px;
-  background: #ffffff;
-}
-.sku-img-opt-hint {
-  display: block;
-  color: #9c9485;
-  font-size: 11px;
-}
-.sku-change-img-btn {
-  display: inline-block;
-  min-height: 22px;
-  padding: 0;
+.sku-item { padding: 12px 0; }
+.sku-item + .sku-item { border-top: 1px solid var(--border); }
+.sku-heading { min-height: 28px; }
+.remove-sku, .change-sku-photo {
   border: 0;
   background: transparent;
-  color: var(--accent-ink);
-  font-size: 11px;
-  font-weight: 700;
+  padding: 3px 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent-strong);
 }
-.sku-num-row {
-  display: flex;
-  gap: 10px;
+.remove-sku { color: #a74a39; min-height: 30px; padding-left: 12px; }
+.sku-row { align-items: flex-start; }
+.sku-cover { flex: none; width: 66px; }
+.sku-add-photo { min-height: 82px; gap: 2px; }
+.change-sku-photo { width: 100%; min-height: 34px; }
+.sku-label { display: block; color: var(--muted); font-size: 12px; margin: 8px 0 4px; }
+.sku-add {
+  flex-direction: row;
+  gap: 6px;
+  min-height: 42px;
+  font-size: 14px;
+  border-radius: 22px;
+  background: var(--accent-soft);
 }
-.sku-num-col {
-  flex: 1;
-  min-width: 0;
-}
-.sku-num-label {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--muted);
-  font-size: 11.5px;
-  font-weight: 650;
-}
-.sku-num-col .field-input {
-  background: #ffffff;
-}
-.sku-add-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  width: 100%;
-  min-height: 40px;
-  margin-top: 10px;
-  border: 1.5px dashed var(--accent-edge);
-  border-radius: 12px;
-  background: var(--accent-wash);
-  color: var(--accent-ink);
-  font-size: 13px;
-  font-weight: 750;
-}
-
-.upload-progress {
-  display: block;
-  margin-top: 8px;
+.product-status {
+  flex-basis: 100%;
   color: var(--accent-ink);
   font-size: 12px;
-  font-weight: 700;
   text-align: center;
+  overflow-wrap: anywhere;
 }
-
-.dual-submit-bar {
-  display: flex;
-  align-items: stretch;
-  gap: 10px;
-  margin-top: 14px;
-}
-.draft-btn {
-  flex: 1;
-  min-height: 46px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: #ffffff;
-  color: #4e4637;
-  font-size: 14px;
-  font-weight: 750;
-}
-.publish-btn {
-  flex: 1.85;
-  min-height: 46px;
-  border-radius: 14px;
-  font-size: 15px;
-  font-weight: 800;
+@media (max-width: 345px) {
+  .media-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sku-cover { width: 56px; }
+  .sku-row .pub-input { padding: 0 8px; font-size: 13px; }
 }
 </style>

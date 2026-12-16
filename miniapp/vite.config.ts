@@ -2,7 +2,7 @@ import { defineConfig, type Plugin } from 'vite'
 import uni from '@dcloudio/vite-plugin-uni'
 
 function injectFloatingDeskPet(): Plugin {
-  const pagePattern = /[\\/]src[\\/](?:pages|pkg-channels)[\\/](?!(?:account|profile|store-map|storefront|support|rewards)[\\/])[^\\/]+[\\/]index\.vue$/
+  const pagePattern = /[\\/]src[\\/](?:pages|pkg-channels)[\\/](?!(?:account|profile|store-map|storefront|support|rewards|stores|store-product|institution-publish|story-article|story-video|activity-edit|education-task-edit)[\\/])[^\\/]+[\\/]index\.vue$/
   return {
     name: 'petcloud-floating-desk-pet',
     enforce: 'pre',

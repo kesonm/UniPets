@@ -1,4 +1,7 @@
+import { submitReview, reviewStatus, withdrawReview } from './review-core.js'
 import { requirePayment, queueRefund, type PaymentPhase } from './checkout.js'
+import { storePublicId } from './store-identity.js'
+import { canPayOnline } from './wechat-pay-config.js'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
@@ -296,8 +299,9 @@ h5ActivitiesRouter.get('/activities/:id/images/:position', async (req, res) => {
 
 h5ActivitiesRouter.get('/activities/:id', optionalAuth, async (req, res) => {
   const id = uuid.parse(req.params.id)
-  const [row] = await rows<ActivityRow>(
-    `SELECT ${activityFields} ${activityFrom} WHERE act.id = ? AND act.published = 1 AND ${activityAuthorized}`,
+  const [row] = await rows<ActivityRow & { storeNumber: string }>(
+    `SELECT ${activityFields}, ${storePublicId('site.public_number')} AS storeNumber ${activityFrom}
+      WHERE act.id = ? AND act.published = 1 AND ${activityAuthorized}`,
     [id],
   )
   if (!row) throw new HttpError(404, '线下活动不存在或已取消')
@@ -316,7 +320,7 @@ h5ActivitiesRouter.get('/activities/:id', optionalAuth, async (req, res) => {
     mySignup = found ?? null
   }
 
-  res.json({ activity: serializeActivity(row, req.user?.id, mySignup) })
+  res.json({ activity: { ...serializeActivity(row, req.user?.id, mySignup), canPayOnline: canPayOnline(row.storeNumber) } })
 })
 
 const isoDate = z
@@ -433,10 +437,12 @@ h5ActivitiesRouter.post('/activities', requireAuth, async (req, res) => {
         [id, idx + 1, buf],
       )
     }
+    const status=await submitReview(conn,{kind:'activity',sourceId:id,userId:req.user.id,storeId,title:input.title,action:input.performanceType??'offlineActivity',body:input.description+input.venue,media:images.length>0})
+    if(status!=='approved') await conn.execute('UPDATE h5_offline_activities SET published=0 WHERE id=?',[id])
     return id
   })
 
-  res.status(201).json({ id })
+  res.status(201).json({ id,reviewStatus:await reviewStatus('activity',id) })
 })
 
 h5ActivitiesRouter.delete('/activities/:id', requireAuth, async (req, res) => {
@@ -447,6 +453,7 @@ h5ActivitiesRouter.delete('/activities/:id', requireAuth, async (req, res) => {
     const [[paid]] = await conn.execute<RowDataPacket[]>(
       "SELECT id FROM h5_offline_activity_signups WHERE activity_id=? AND status='confirmed' AND paid_cents>0 LIMIT 1 FOR UPDATE",[id])
     if (paid) throw new HttpError(409,'活动存在已付费报名，无法直接删除')
+    await withdrawReview(conn,'activity',id)
     await conn.execute('DELETE FROM h5_offline_activities WHERE id=?',[id])
   })
   res.json({ ok: true })
@@ -471,7 +478,8 @@ export async function checkoutActivity(conn: PoolConnection, userId: string, act
     .parse(input ?? {})
 
   const [[act]] = await conn.execute<RowDataPacket[]>(
-    `SELECT act.id, act.title, act.starts_at AS startsAt, act.ends_at AS endsAt, act.signup_deadline AS signupDeadline,
+    `SELECT act.id, act.title, ${storePublicId('site.public_number')} AS storeNumber,
+            act.starts_at AS startsAt, act.ends_at AS endsAt, act.signup_deadline AS signupDeadline,
             act.capacity, act.price_cents AS priceCents, act.pet_policy AS petPolicy,
             act.allowed_species AS allowedSpecies, act.performance_type AS performanceType
      ${activityFrom}
@@ -536,10 +544,11 @@ export async function checkoutActivity(conn: PoolConnection, userId: string, act
 
   const paidCents = Number(act.priceCents || 0)
   if (alreadyConfirmed) {
-    if (phase && phase !== 'quote') throw new HttpError(409, '该场活动已报名')
+    if (phase && phase.verifiedCents !== 'quote') throw new HttpError(409, '该场活动已报名')
     return {id:String(existing.id), checkinCode:String(existing.checkinCode), paidCents:Number(existing.paidCents), alreadyConfirmed}
   }
-  if (phase === 'quote') return { priceCents:paidCents, description:String(act.title) }
+  phase?.checkStore(act.storeNumber)
+  if (phase?.verifiedCents === 'quote') return { priceCents:paidCents, description:String(act.title) }
   requirePayment(paidCents, phase)
   const checkinCode = makeCheckinCode()
 

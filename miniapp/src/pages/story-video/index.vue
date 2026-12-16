@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { saveCommunityStory, showReviewResult } from '../../lib/community-feedback'
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import {
@@ -252,23 +253,23 @@ function save(publish: boolean) {
     }
     uploadStatus.value = publish ? '正在保存视频作品…' : '正在保存草稿…'
     try {
-      const r = await api<{ id: string; hidden?: boolean }>(
-        '/h5/stories' + (id.value ? '/' + id.value : ''),
-        id.value ? 'PUT' : 'POST',
-        { ...data, petId: petId.value || null },
+      const r = await saveCommunityStory(id, { ...data, petId: petId.value || null },
+        videoLocalPath.value || videoCoverPath.value ? async storyId => {
+          if (videoLocalPath.value) {
+            uploadStatus.value = '正在上传视频 0%…'
+            await uploadStoryVideo(storyId, videoLocalPath.value, videoDuration.value, pct => {
+              uploadStatus.value = `正在上传视频 ${pct}%…`
+            })
+          }
+          if (videoCoverPath.value) {
+            uploadStatus.value = '正在上传视频封面…'
+            const image = await readPhoto(videoCoverPath.value, postPhotoLimitMb)
+            await api(`/h5/stories/${encodeURIComponent(storyId)}/scenes/1/image`, 'PUT', { image }, 35000)
+          }
+        } : undefined,
       )
-      if (videoLocalPath.value) {
-        uploadStatus.value = '正在上传视频 0%…'
-        await uploadStoryVideo(r.id, videoLocalPath.value, videoDuration.value, pct => {
-          uploadStatus.value = `正在上传视频 ${pct}%…`
-        })
-      }
-      if (videoCoverPath.value) {
-        uploadStatus.value = '正在上传视频封面…'
-        const image = await readPhoto(videoCoverPath.value, postPhotoLimitMb)
-        await api(`/h5/stories/${encodeURIComponent(r.id)}/scenes/1/image`, 'PUT', { image }, 35000)
-      }
       if (publish && draftId.value) await deleteStoreDraft(draftId.value).catch(() => {})
+      if (publish && showReviewResult(r, true)) return
       toast(r.hidden ? '作品已保存，目前仍隐藏' : publish ? '视频作品已发布' : '草稿已保存')
       uni.redirectTo({ url: '/pages/stories/index?' + (publish && !r.hidden ? 'id=' + r.id : 'mode=mine&tab=drafts') })
     } finally {
@@ -279,337 +280,133 @@ function save(publish: boolean) {
 </script>
 
 <template>
-  <view class="story-compose-page" :style="layout">
-    <view class="story-top-bar">
-      <view class="story-top-inner">
-        <view class="story-back-btn" hover-class="story-press" aria-label="返回" @tap="back">
-          <view class="story-back-chevron" />
-        </view>
-        <text class="story-compose-title">{{ id ? '编辑视频作品' : '视频创作' }}</text>
-        <button
-          v-if="user && !error"
-          id="save-story-draft"
-          class="compose-top-draft-btn"
-          :disabled="busy || loading || choosingMedia || (storeId ? !hasDraftContent : !title.trim())"
-          @tap="saveDraft"
-        >
-          存草稿
+  <view class="story-studio" :style="layout">
+    <view class="studio-nav">
+      <view class="studio-nav-row">
+        <button class="studio-back" aria-label="返回" @tap="back">
+          <view class="studio-chevron" />
         </button>
+        <text>{{ id ? '编辑视频' : '视频创作' }}</text>
       </view>
     </view>
-
-    <view v-if="loading || error || actionError || !user" class="story-state-wrap">
-      <LoadState :loading="loading && !pets.length" :error="error" @retry="refresh" />
-      <text v-if="actionError" class="error">{{ actionError }}</text>
+    <view v-if="error || !user || (loading && !pets.length)" class="studio-state">
+      <LoadState :loading="loading" :error="error" @retry="refresh" />
       <LoginCard v-if="!user" />
     </view>
 
-    <template v-if="user && !error">
-      <view class="story-compose-body">
-        <view class="video-upload-section">
-          <view v-if="videoPreviewSrc" class="video-preview-card">
-            <video
-              class="video-preview-player"
-              :src="videoPreviewSrc"
-              :poster="videoCoverPath || (id && existingHasVideo ? publicImage('/h5/stories/' + id + '/cover') : '')"
-              controls
-              object-fit="contain"
-            />
-            <view class="video-preview-bar">
-              <text class="video-preview-meta">
-                {{ formatVideoDuration(videoDuration) || '已选择视频' }}
-                {{ videoSizeBytes ? ` · ${(videoSizeBytes / (1024 * 1024)).toFixed(1)} MB` : '' }}
-              </text>
-              <view class="video-preview-actions">
-                <button class="video-mini-btn" :disabled="busy || choosingMedia" @tap="pickVideoCover">
-                  {{ videoCoverPath ? '更换封面' : '选封面图' }}
-                </button>
-                <button class="video-mini-btn primary" :disabled="busy || choosingMedia" @tap="pickVideoFile">
-                  重选视频
-                </button>
-              </view>
-            </view>
-            <view v-if="videoCoverPath" class="video-cover-strip">
-              <image class="video-cover-thumb" :src="videoCoverPath" mode="aspectFill" @tap="previewLocalPhoto(videoCoverPath)" />
-              <text class="video-cover-hint">当前作品封面图（展示在创作社区列表）</text>
-            </view>
-          </view>
-          <button
-            v-else
-            id="story-pick-video"
-            class="video-upload-box"
-            :disabled="busy || choosingMedia"
-            @tap="pickVideoFile"
-          >
-            <view class="video-upload-icon">▶</view>
-            <text class="video-upload-title">拍摄或从相册上传宠物视频</text>
-            <text class="video-upload-sub">支持 MP4 / MOV，最长 60 秒，50MB 以内</text>
-          </button>
+    <view v-if="user && !error" class="pub-page">
+      <view class="pub-byline" :class="{ 'studio-switch': stores.length > 1 }">
+        <UiIcon :name="storeId ? 'entry-shop' : 'account-avatar'" :size="18" />
+        <view v-if="stores.length > 1" class="pub-name">
+          <ChoiceField v-model="storeId" :options="stores" appearance="text" :disabled="busy" />
         </view>
-
-        <view class="compose-title-box">
-          <input
-            id="story-title-input"
-            v-model="title"
-            class="compose-title-input"
-            :always-embed="true"
-            maxlength="100"
-            placeholder="给这条宠物视频起个吸引人的标题"
-            placeholder-style="color: #b5b2ac; font-weight: 500;"
-            :disabled="busy"
-          />
-        </view>
-
-        <textarea
-          id="story-video-caption"
-          v-model="videoCaption"
-          class="video-caption-input"
-          maxlength="500"
-          placeholder="介绍一下视频内容、拍摄趣事或养宠心得（选填）"
-          placeholder-style="color: #b5b2ac;"
-          :disabled="busy"
-        />
-
-        <view class="compose-rows">
-          <view v-if="!id" class="compose-row">
-            <view class="compose-row-icon"><UiIcon name="account-pets" :size="17" /></view>
-            <text class="compose-row-label">关联宠物（选填）</text>
-            <view class="compose-row-right">
-              <ChoiceField
-                v-if="pets.length"
-                v-model="petId"
-                :options="petOptions"
-                appearance="text"
-                :disabled="busy"
-              />
-              <button v-else class="compose-add-pet-btn" @tap="go('pet-edit')">添加宠物 ›</button>
-            </view>
-          </view>
-
-          <view v-if="stores.length > 1" class="compose-row">
-            <view class="compose-row-icon"><UiIcon name="entry-shop" :size="17" /></view>
-            <text class="compose-row-label">发布身份</text>
-            <view class="compose-row-right">
-              <ChoiceField v-model="storeId" :options="stores" appearance="text" :disabled="busy" />
-            </view>
-          </view>
-        </view>
-
-        <text v-if="uploadStatus" class="upload-progress">{{ uploadStatus }}</text>
+        <text v-else class="pub-name">{{ user.displayName || '个人发布' }}</text>
+        <text class="pub-note">{{ draftId ? '编辑草稿' : '发布身份' }}</text>
       </view>
 
-      <view class="compose-bottom-bar">
+      <view class="pub-section">
+        <view class="pub-head">
+          <text class="pub-title">作品视频</text>
+          <text v-if="videoPreviewSrc" class="pub-note">
+            {{ formatVideoDuration(videoDuration) || '已选择视频' }}
+            {{ videoSizeBytes ? ' · ' + (videoSizeBytes / (1024 * 1024)).toFixed(1) + ' MB' : '' }}
+          </text>
+          <text v-else class="pub-note">最长 60 秒</text>
+        </view>
+        <template v-if="videoPreviewSrc">
+          <video
+            class="video-preview"
+            :src="videoPreviewSrc"
+            :poster="videoCoverPath || (id && existingHasVideo ? publicImage('/h5/stories/' + id + '/cover') : '')"
+            controls
+            object-fit="contain"
+          />
+          <view class="video-actions">
+            <image
+              v-if="videoCoverPath" class="video-cover" :src="videoCoverPath" mode="aspectFill"
+              @tap="previewLocalPhoto(videoCoverPath)"
+            />
+            <button class="text-button" :disabled="busy || choosingMedia" @tap="pickVideoCover">
+              {{ videoCoverPath ? '更换封面' : '选择封面' }} ›
+            </button>
+            <button class="pub-chip" :disabled="busy || choosingMedia" @tap="pickVideoFile">重选视频</button>
+          </view>
+        </template>
         <button
-          id="story-publish-btn"
-          class="compose-publish-btn"
-          :loading="busy"
-          :disabled="!canPublish"
-          @tap="save(true)"
+          v-else
+          id="story-pick-video" class="studio-media-add"
+          :disabled="busy || choosingMedia" @tap="pickVideoFile"
         >
-          立即发布视频作品
+          <view class="studio-media-icon"><UiIcon name="entry-stories" :size="24" /></view>
+          <view>拍摄或上传视频<text class="studio-media-note">支持 MP4、MOV，50 MB 以内</text></view>
         </button>
       </view>
-    </template>
+
+      <input
+        id="story-title-input"
+        v-model="title"
+        class="studio-title"
+        :always-embed="true"
+        :cursor-spacing="96"
+        maxlength="100"
+        placeholder="添加视频标题"
+        placeholder-style="color: #879281; font-weight: 600;"
+        :disabled="busy"
+      />
+      <textarea
+        id="story-video-caption"
+        v-model="videoCaption"
+        class="studio-body"
+        :cursor-spacing="96"
+        maxlength="500"
+        placeholder="分享拍摄趣事或养宠心得（选填）"
+        placeholder-style="color: #879281;"
+        :disabled="busy"
+      />
+      <text class="pub-count studio-counter">{{ videoCaption.length }} / 500</text>
+
+      <view v-if="!id" class="studio-option">
+        <UiIcon name="account-pets" :size="16" />
+        <text>关联宠物</text>
+        <view class="studio-value">
+          <ChoiceField v-if="pets.length" v-model="petId" :options="petOptions" appearance="text" :disabled="busy" />
+          <button v-else class="text-button" @tap="go('pet-edit')">添加宠物 ›</button>
+        </view>
+      </view>
+
+      <text v-if="storeId && videoLocalPath" class="pub-note studio-warning">
+        门店草稿不保存本地视频和封面，下次编辑时需重新选择。
+      </text>
+      <view class="pub-footer">
+        <text v-if="actionError" class="pub-error">{{ actionError }}</text>
+        <text v-if="uploadStatus" class="studio-progress">{{ uploadStatus }}</text>
+        <button
+          id="save-story-draft" class="pub-secondary"
+          :disabled="busy || loading || choosingMedia || (storeId ? !hasDraftContent : !title.trim())"
+          @tap="saveDraft"
+        >存草稿</button>
+        <button
+          id="story-publish-btn" class="pub-primary"
+          :loading="busy" :disabled="!canPublish" @tap="save(true)"
+        >发布视频</button>
+      </view>
+    </view>
   </view>
 </template>
 
+<style scoped src="../story-editor.css"></style>
 <style scoped>
-.story-compose-page {
-  min-height: 100vh;
-  background: #ffffff;
-  padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px));
-}
-.story-top-bar {
-  position: sticky;
-  top: 0;
-  z-index: 30;
-  padding-top: var(--tab-start, 44px);
-  padding-right: var(--tab-clearance, 96px);
-  padding-left: 10px;
-  padding-bottom: 6px;
-  background: rgba(255, 255, 255, 0.98);
-  border-bottom: 1px solid var(--border);
-}
-.story-top-inner {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: var(--tab-row-height, 40px);
-}
-.story-back-btn {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-}
-.story-press { opacity: 0.6; }
-.story-back-chevron {
-  width: 10px;
-  height: 10px;
-  margin-left: 4px;
-  border-left: 2px solid var(--ink);
-  border-bottom: 2px solid var(--ink);
-  transform: rotate(45deg);
-}
-.story-compose-title {
-  flex: 1;
-  color: #221f1a;
-  font-size: 15.5px;
-  font-weight: 750;
-}
-.compose-top-draft-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 32px;
-  min-height: 32px;
-  padding: 0 12px;
-  border: 1px solid #e6e4de;
-  border-radius: 999px;
-  background: #ffffff;
-  color: #36332d;
-  font-size: 12.5px;
-  font-weight: 700;
-  line-height: 1;
-}
-.story-state-wrap { padding: 12px 14px 0; }
-.story-compose-body { padding: 16px 16px 24px; }
-.video-upload-section { margin-bottom: 14px; }
-.video-upload-box {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 184px;
-  padding: 20px 16px;
-  border: 1.5px dashed var(--border);
-  border-radius: 16px;
-  background: var(--accent-wash);
-  text-align: center;
-}
-.video-upload-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 48px;
-  height: 48px;
-  padding-left: 3px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--ink);
-  font-size: 18px;
-  font-weight: 800;
-}
-.video-upload-title { color: #24211c; font-size: 14.5px; font-weight: 800; }
-.video-upload-sub { color: #8c8577; font-size: 12px; }
-.video-preview-card {
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--accent-wash);
-}
-.video-preview-player {
+.video-preview {
   display: block;
   width: 100%;
-  height: 224px;
-  background: #141210;
+  height: 58vw;
+  max-height: 264px;
+  background: #172115;
+  border-radius: 15px;
+  overflow: hidden;
 }
-.video-preview-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 12px;
-}
-.video-preview-meta { color: #6b6355; font-size: 12px; font-weight: 600; }
-.video-preview-actions { display: flex; align-items: center; gap: 6px; }
-.video-mini-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 28px;
-  min-height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: #ffffff;
-  color: #4f483c;
-  font-size: 11.5px;
-  font-weight: 700;
-  line-height: 1;
-}
-.video-mini-btn.primary { border-color: transparent; background: var(--accent); color: var(--ink); }
-.video-cover-strip {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px 10px;
-  border-top: 1px solid var(--border);
-}
-.video-cover-thumb { flex: none; width: 44px; height: 44px; border-radius: 8px; background: var(--accent-edge); }
-.video-cover-hint { color: #8c8577; font-size: 11.5px; }
-.compose-title-box { border-bottom: 1px solid #f2f1ed; padding: 6px 0 10px; }
-.compose-title-input {
-  width: 100%;
-  min-height: 36px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #201e1b;
-  font-size: 18px;
-  font-weight: 750;
-}
-.video-caption-input {
-  width: 100%;
-  min-height: 96px;
-  margin-top: 10px;
-  padding: 8px 0;
-  border: 0;
-  background: transparent;
-  color: #2c2821;
-  font-size: 14.5px;
-  line-height: 1.65;
-}
-.compose-rows { margin-top: 16px; border-top: 1px solid #f2f1ed; }
-.compose-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 52px;
-  border-bottom: 1px solid #f2f1ed;
-}
-.compose-row-icon { display: flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; }
-.compose-row-label { flex: none; color: var(--ink); font-size: 14.5px; font-weight: 600; }
-.compose-required { margin-left: -4px; color: #e04a3a; font-size: 14px; font-weight: 700; }
-.compose-row-right { display: flex; flex: 1; align-items: center; justify-content: flex-end; }
-.compose-add-pet-btn { padding: 0; border: 0; background: transparent; color: var(--accent-ink); font-size: 13px; font-weight: 700; }
-.upload-progress { display: block; margin-top: 10px; color: var(--accent-ink); font-size: 12px; font-weight: 700; text-align: center; }
-.compose-bottom-bar {
-  position: fixed;
-  z-index: 40;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px));
-  background: rgba(255, 255, 255, 0.98);
-}
-.compose-publish-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 46px;
-  min-height: 46px;
-  border: 0;
-  border-radius: 999px;
-  background: linear-gradient(180deg, var(--accent-header) 0%, var(--accent) 100%);
-  color: var(--ink);
-  font-size: 15.5px;
-  font-weight: 800;
-  line-height: 1;
-}
+.video-actions { margin-top: 12px; display: flex; align-items: center; gap: 8px }
+.video-cover { width: 44px; height: 44px; border-radius: 9px; background: var(--accent-wash) }
+.video-actions .pub-chip { margin-left: auto }
+.studio-value { display: flex; justify-content: flex-end }
 </style>

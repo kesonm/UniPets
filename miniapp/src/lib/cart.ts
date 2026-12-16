@@ -70,12 +70,16 @@ export function addProduct(p: Listing, sku?: ProductSku) {
 }
 export async function refreshCartStores() {
   const state = cart.value
+  const unavailable = new Set<string>()
   const ids = state.items.map(item => item.itemId)
   for (let index=0; index<ids.length; index+=40) {
     const batch = ids.slice(index,index+40)
-    const {items} = await api<{items:CartProductStore[]}>('/h5/catalog/cart-stores?ids='+encodeURIComponent(batch.join(',')))
+    const {items} = await api<{items:(CartProductStore & {canPayOnline?:boolean})[]}>('/h5/catalog/cart-stores?ids='+encodeURIComponent(batch.join(',')))
     if (cart.value !== state) return
     const metadata = new Map(items.map(item => [item.itemId,item]))
+    for (const id of batch) {
+      if (!metadata.has(id) || metadata.get(id)?.canPayOnline === false) unavailable.add(id)
+    }
     let changed = false
     for (const line of state.items) {
       const store = metadata.get(line.itemId)
@@ -86,6 +90,7 @@ export async function refreshCartStores() {
     }
     if (changed) save()
   }
+  return unavailable
 }
 function checkoutSnapshot(items: readonly CheckoutLine[]) {
   return JSON.stringify(items.map(item => [cartLineKey(item), item.quantity, item.unitCents]).sort())

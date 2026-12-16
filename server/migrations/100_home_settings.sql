@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS h5_home_settings (
+  id TINYINT UNSIGNED PRIMARY KEY,
+  layout JSON,
+  revision INT UNSIGNED NOT NULL DEFAULT 1,
+  operator_id CHAR(36) NULL,
+  updated_at DATETIME(3) NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+INSERT IGNORE INTO h5_home_settings(id) VALUES (1);

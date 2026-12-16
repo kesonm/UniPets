@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ContentReport from './ContentReport.vue'
 import { computed, ref } from 'vue'
 import { areaLabel, businessModules, type Listing } from '../../../src/h5/business'
 import { go } from '../lib/client'
@@ -63,6 +64,7 @@ function previewPhoto(url: string) {
       <view v-if="item.description || start || item.externalUrl" class="memorial-description">
         <text class="section-title">服务说明</text>
         <text v-if="item.description" class="description-text" user-select>{{ item.description }}</text>
+        <ContentReport v-if="item.storeId" dark kind="catalog" :source-id="item.id" />
         <text v-if="start" class="start-time">开始时间 {{ start }}（北京时间）</text>
         <button v-if="item.externalUrl" class="official-link" @tap="emit('copy')">复制官方链接</button>
       </view>

@@ -11,7 +11,7 @@ import { usePublicationKey } from '../../lib/publication-key'
 import type { StorePublisher } from '../../lib/qualification-home'
 import { pageLoad, submitAction } from '../../lib/page'
 import { postPhotoLimitMb, readPhoto } from '../../lib/photo'
-import ChoiceField from '../../components/ChoiceField.vue'
+import UiIcon from '../../components/UiIcon.vue'
 import LoginCard from '../../components/LoginCard.vue'
 import LoadState from '../../components/LoadState.vue'
 import PostPhotoPicker from '../../components/PostPhotoPicker.vue'
@@ -40,6 +40,32 @@ const point = ref<{ latitude: number; longitude: number }>(),
 const template = computed(() => (type.value ? institutionContent[type.value] : undefined))
 const enrollment = computed(() => template.value?.kind === 'enrollment')
 const storeAddress = computed(() => template.value?.module === 'medical' || type.value === 'hospice')
+const descriptionHints: Partial<Record<ContentType, string>> = {
+  adoption: '介绍宠物的年龄、性格、健康状况和生活习惯',
+  rescueNews: '记录救助经过、目前状况和后续安排',
+  projectNews: '说明项目进度、已完成事项和下一步计划',
+  recruitment: '说明志愿服务分工、时间要求及报名条件',
+  donation: '说明需要的物资、接收方式和用途',
+  place: '说明发车时间、接送范围、托运要求和费用包含的项目',
+  hotel: '介绍可入住房型、携宠要求及配套设施',
+  guide: '分享行程、沿途停靠点和带宠注意事项',
+  outing: '介绍行程安排、携宠要求和报名须知',
+  specialty: '介绍专科方向、出诊时间和预约方式',
+  sessions: '说明接诊时段、接诊范围和预约方式',
+  admission: '说明招生对象、入学要求和报名方式',
+  classNotice: '说明开班时间、上课安排和报名条件',
+}
+const detailHint = computed(() => {
+  if (!type.value) return ''
+  return descriptionHints[type.value] || ({
+    charity: '介绍项目内容、参与方式和注意事项',
+    education: '介绍适合对象、课程安排和学习目标',
+    medical: '说明服务范围、适用对象和到店须知',
+    immortality: '介绍服务流程、陪伴方式和预约须知',
+    travel: '介绍行程和携宠注意事项',
+    shop: '介绍商品特点和使用方法',
+  })[institutionContent[type.value].module]
+})
 const requestKey = usePublicationKey(() => [
   storeId.value, type.value, title.value, description.value, venue.value, originCity.value,
   destinationCity.value, date.value, time.value, price.value, seats.value, images.value, point.value,
@@ -47,8 +73,10 @@ const requestKey = usePublicationKey(() => [
 ])
 onLoad(o => {
   storeId.value = o?.storeId || ''
-  if (o?.type && Object.prototype.hasOwnProperty.call(institutionContent, o.type)) type.value = o.type as ContentType
-  else uni.redirectTo({ url: '/pages/institution-hub/index?mode=publish' })
+  if (o?.type && Object.prototype.hasOwnProperty.call(institutionContent, o.type)) {
+    type.value = o.type as ContentType
+    uni.setNavigationBarTitle({ title: '发布' + institutionContent[type.value].label })
+  } else uni.redirectTo({ url: '/pages/institution-hub/index?mode=publish' })
 })
 const { busy, run, error: actionError } = submitAction()
 const { error, loading, refresh } = pageLoad(
@@ -108,7 +136,7 @@ function publish() {
     if (type.value === 'adoption' && (!petType.value || !city.value.trim() || !requirements.value.trim())) throw new Error('请补齐宠物类型、城市和领养条件')
     const photos = await Promise.all(images.value.map((path) => readPhoto(path, postPhotoLimitMb)))
     if (owner !== user.value?.id) return
-    const result = await api<{ id: string; module: string }>(
+    const result = await api<{ id: string; module: string;reviewStatus?:string }>(
       '/h5/stores/mine/publications',
       'POST',
       {
@@ -130,6 +158,10 @@ function publish() {
       },
       45000
     )
+    if (result.reviewStatus && result.reviewStatus!=='approved') {
+      uni.redirectTo({url:'/pages/my-content/index?tab=reviews'})
+      return
+    }
     toast('已发布')
     const showDetail = () => uni.redirectTo({
       url:
@@ -148,106 +180,131 @@ function publish() {
 }
 </script>
 <template>
-  <view class="screen org-publish">
+  <view class="pub-page">
     <LoginCard v-if="!user" />
     <template v-else>
       <LoadState :error="error" :loading="loading" @retry="refresh" />
       <template v-if="publisher && template && !error">
-        <view class="card">
-          <text class="heading">发布到 · {{ publisher.storeName }}</text>
+        <view class="pub-byline">
+          <UiIcon name="entry-shop" :size="17" />
+          <text class="pub-name">{{ publisher.storeName }}</text>
+          <text v-if="template.module !== 'shop'" class="pub-note">{{ businessModules[template.module].title }}</text>
         </view>
-        <view class="card">
-          <text class="label">发布类型</text>
-          <text class="line">{{ template.label }}</text>
-          <text v-if="template.module !== 'shop'" class="sub">展示于门店主页和「{{ businessModules[template.module].title }}」</text>
-          <template v-if="type === 'adoption'">
-            <text class="label">宠物类型</text><ChoiceField v-model="petType" :options="petOptions" placeholder="选择宠物类型" />
-            <text class="label">宠物名字（选填）</text><input v-model="petName" :always-embed="true" maxlength="60" placeholder="这只宠物叫什么" />
-            <text class="label">所在城市</text><input v-model="city" :always-embed="true" maxlength="60" placeholder="例如 南昌市" />
-            <text class="label">领养条件</text><textarea v-model="requirements" maxlength="500" placeholder="说明饲养条件、交接和回访安排" />
-          </template>
-          <text class="label">标题</text>
-          <input v-model="title" :always-embed="true" maxlength="120" placeholder="填写内容名称" />
-          <text class="label">详情</text>
-          <textarea v-model="description" maxlength="5000" placeholder="说明具体内容、适用对象和参与方式" />
-          <template v-if="type === 'place'">
-            <text class="label">出发城市</text>
-            <input id="route-origin" aria-label="出发城市" v-model="originCity" :always-embed="true" maxlength="32" placeholder="如 南昌市" />
-            <text class="label">到达城市</text>
-            <input id="route-destination" aria-label="到达城市" v-model="destinationCity" :always-embed="true" maxlength="32" placeholder="如 上海市" />
-            <text v-if="originCity.trim() && destinationCity.trim() && !routeVenue" class="error">请分别填写两个不同的城市</text>
-          </template>
-          <template v-else>
-            <text class="label">地点</text>
-            <text v-if="storeAddress" class="line">{{ publisher.address || '使用门店地址' }}</text>
-            <button v-else class="small" @tap="chooseVenue">
-              {{ venue || publisher.address || '地图选择地点（选填）' }}
+        <view class="pub-section">
+          <PostPhotoPicker v-model="images" v-model:choosing="choosing" appearance="publish"
+            :label="type === 'adoption' ? '宠物照片' : '内容配图'" :disabled="busy" />
+        </view>
+        <view v-if="type === 'adoption'" class="pub-section">
+          <view class="pub-head"><text class="pub-title">待领养宠物</text></view>
+          <view class="pub-tags">
+            <button v-for="item in petOptions" :key="item.id" class="pub-chip pet-kind"
+              :class="{ selected: petType === item.id }" :disabled="busy" @tap="petType = item.id">{{ item.label }}</button>
+          </view>
+          <view class="pub-row">
+            <view class="pub-col">
+              <text class="pub-label">宠物名字</text>
+              <input v-model="petName" class="pub-input" :always-embed="true" maxlength="60" placeholder="昵称（选填）" />
+            </view>
+            <view class="pub-col">
+              <text class="pub-label">所在城市</text>
+              <input v-model="city" class="pub-input" :always-embed="true" maxlength="60" placeholder="如南昌市" />
+            </view>
+          </view>
+          <text class="pub-label">领养条件</text>
+          <textarea v-model="requirements" class="pub-area requirements" :cursor-spacing="90"
+            maxlength="500" placeholder="写明饲养条件、交接和回访安排" />
+        </view>
+        <view v-if="type === 'place'" class="pub-section">
+          <view class="pub-head"><text class="pub-title">托运路线</text></view>
+          <view class="pub-row route">
+            <view class="pub-col">
+              <text class="pub-note">出发城市</text>
+              <input id="route-origin" class="pub-input" aria-label="出发城市" v-model="originCity"
+                :always-embed="true" maxlength="32" placeholder="如南昌市" />
+            </view>
+            <text class="arrow">→</text>
+            <view class="pub-col">
+              <text class="pub-note">到达城市</text>
+              <input id="route-destination" class="pub-input" aria-label="到达城市" v-model="destinationCity"
+                :always-embed="true" maxlength="32" placeholder="如上海市" />
+            </view>
+          </view>
+          <text v-if="originCity.trim() && destinationCity.trim() && !routeVenue" class="pub-error">请分别填写两个不同的城市</text>
+        </view>
+        <view class="pub-section">
+          <view class="pub-head">
+            <text class="pub-title">{{ template.label }}</text><text class="pub-note">标题和详情必填</text>
+          </view>
+          <input v-model="title" class="pub-input" :always-embed="true" aria-label="标题" :cursor-spacing="90"
+            maxlength="120" :placeholder="'填写' + template.label + '标题'" />
+          <view class="pub-detail">
+            <textarea v-model="description" class="pub-area" :cursor-spacing="90"
+              aria-label="详情" maxlength="5000" :placeholder="detailHint" />
+            <text class="pub-count">{{ description.length }} / 5000</text>
+          </view>
+        </view>
+        <view v-if="enrollment" class="pub-section">
+          <view class="pub-head">
+            <text class="pub-title">报名安排</text><text class="pub-note">北京时间</text>
+          </view>
+          <view class="pub-row">
+            <picker class="pub-col" mode="date" :value="date" @change="date = $event.detail.value">
+              <view class="pub-pick"><text>{{ date || '开始日期' }}</text><UiIcon name="account-appointments" :size="15" /></view>
+            </picker>
+            <picker class="pub-col" mode="time" :value="time" @change="time = $event.detail.value">
+              <view class="pub-pick"><text>{{ time || '开始时间' }}</text><UiIcon name="down" :size="12" /></view>
+            </picker>
+          </view>
+          <view class="pub-row number-row">
+            <text>报名名额</text>
+            <input class="pub-input pub-col" v-model="seats" :always-embed="true" :cursor-spacing="90"
+              type="number" maxlength="6" placeholder="留空表示不限名额" />
+          </view>
+        </view>
+        <view class="pub-section">
+          <template v-if="type !== 'place'">
+            <view class="pub-head">
+              <text class="pub-title">{{ storeAddress ? '服务地点' : '地点' }}</text>
+              <text class="pub-note">{{ storeAddress ? '使用门店地址' : '选填' }}</text>
+            </view>
+            <view v-if="storeAddress" class="pub-row venue">
+              <UiIcon name="location" :size="16" />
+              <text class="pub-col">{{ publisher.address || publisher.storeName }}</text>
+            </view>
+            <button v-else class="pub-pick venue" :disabled="busy" @tap="chooseVenue">
+              <UiIcon name="location" :size="16" />
+              <text class="pub-col">{{ venue || publisher.address || '在地图上选择地点' }}</text>
+              <UiIcon name="right" :size="12" />
             </button>
           </template>
-          <template v-if="enrollment">
-            <text class="label">开始时间（北京时间）</text>
-            <view class="actions">
-              <picker mode="date" :value="date" @change="date = $event.detail.value">
-                <view class="field">{{ date || '选择日期' }}</view>
-              </picker>
-              <picker mode="time" :value="time" @change="time = $event.detail.value">
-                <view class="field">{{ time || '选择时间' }}</view>
-              </picker>
-            </view>
-            <text class="label">名额（选填）</text>
-            <input
-              v-model="seats"
-              :always-embed="true"
-              type="number"
-              maxlength="6"
-              placeholder="留空表示不限名额"
-            />
-          </template>
-          <template v-if="template.module !== 'charity'">
-            <text class="label">价格（元，选填）</text>
-            <input v-model="price" :always-embed="true" type="digit" maxlength="9" placeholder="例如 59.90" />
-          </template>
-          <PostPhotoPicker
-            v-model="images"
-            v-model:choosing="choosing"
-            label="内容配图"
-            :disabled="busy"
-          />
-          <text v-if="actionError" class="error">{{ actionError }}</text>
-          <button
-            class="primary publish-button"
-            :loading="busy"
-            :disabled="
-              busy ||
-              loading ||
-              choosing ||
-              !title.trim() ||
-              !description.trim() ||
+          <view v-if="template.module !== 'charity'" class="pub-row number-row">
+            <text>价格（元）</text>
+            <input v-model="price" class="pub-input pub-col" :always-embed="true" :cursor-spacing="90"
+              type="digit" maxlength="9" placeholder="选填，如 59.90" />
+          </view>
+        </view>
+        <view class="pub-footer">
+          <text v-if="actionError" class="pub-error">{{ actionError }}</text>
+          <button class="pub-primary" :loading="busy"
+            :disabled="busy || loading || choosing || !title.trim() || !description.trim() ||
               (type === 'place' && !routeVenue) ||
               (type === 'adoption' && (!petType || !city.trim() || !requirements.trim())) ||
-              (enrollment && (!date || !time))
-            "
-            @tap="publish"
-          >
-            发布
-          </button>
+              (enrollment && (!date || !time))"
+            @tap="publish">发布{{ template.label }}</button>
         </view>
       </template>
     </template>
   </view>
 </template>
+
 <style scoped>
-.org-publish .label {
-  margin-top: 14px;
-}
-.org-publish .label:first-child {
-  margin-top: 0;
-}
-.org-publish .sub {
-  margin-top: 7px;
-}
-.publish-button {
-  width: 100%;
-  margin-top: 18px;
-}
+.pet-kind { flex: 1 }
+.requirements { height: 88px }
+.route { background: var(--pub-fill); border-radius: 14px; padding: 12px 14px 5px }
+.route .pub-input { padding: 0; font-weight: 650; font-size: 16px }
+.arrow { font-size: 22px; color: var(--pub-green); padding-right: 8px }
+.venue { text-align: left; font-weight: 500; font-size: 14px; overflow-wrap: anywhere }
+.number-row { margin-top: 14px; font-weight: 600; justify-content: space-between }
+.number-row:first-child { margin-top: 0 }
+.number-row .pub-input { text-align: right; max-width: 60%; font-weight: 500 }
 </style>

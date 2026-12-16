@@ -13,7 +13,7 @@ export const sections = [
     columns:['用户','登录方式','宠物档案','注册时间','状态'],
     filters:[{id:'enabled',label:'正常'},{id:'disabled',label:'已停用'}]},
   {id:'stores',title:'门店管理',icon:Shop,search:'搜索门店、地址或电话',
-    columns:['门店','门店号','地区','联系电话','登记时间','营业状态'],
+    columns:['门店','门店号','店主','地区','联系电话','登记时间','营业状态'],
     filters:[{id:'enabled',label:'营业中'},{id:'disabled',label:'已停用'}]},
   {id:'jobs',title:'招聘岗位',icon:Briefcase,search:'',columns:[],filters:[]},
   {id:'partners',title:'合作与积分',icon:Present,search:'',columns:[],filters:[]},
@@ -41,11 +41,11 @@ export type Section = (typeof sections)[number]['id']
 type Flag = 0|1|boolean
 interface BaseRow { id: string }
 export interface Account extends BaseRow {
-  username: string; displayName: string; createdAt: string
+  publicId:string; username: string; displayName: string; createdAt: string
   isAdmin: Flag; wechat: Flag; enabled: Flag; petCount: number
 }
 export interface Store extends BaseRow {
-  publicId: string
+  publicId: string; ownerName:string; ownerCode:string
   name: string; area: string|null; districtCode: string|null; cityCode: string|null; address: string; phone: string
   enabled: Flag; bound: Flag; createdAt: string
 }
@@ -70,8 +70,8 @@ export interface Story extends BaseRow {
 export type AdminRecord = Account|Store|CatalogItem|Pet|Post|Story
 export type Content = Post|Story
 
-export const listingGroups = {...businessModules,shop:{title:'宠物品牌超市',categories:categories.filter(item => item.id !== 'all')},
-  friends:{title:'宠物相亲交友',categories:[{id:'community',label:'社群'}]}}
+export const listingGroups = {...businessModules,shop:{title:'线上超市',categories:categories.filter(item => item.id !== 'all')},
+  friends:{title:'活动交友',categories:[{id:'community',label:'社群'}]}}
 export const kinds: Record<Listing['kind'],string> = {
   article:'资讯',appointment:'预约服务',enrollment:'报名项目',product:'商品',link:'官方链接',group:'社群',
 }
@@ -88,18 +88,18 @@ const date = (value: string|null) => cell(value ? localDate.format(new Date(valu
 
 export function tableCells(row: AdminRecord): Cell[] {
   if ('username' in row) return [
-    cell(row.displayName,row.username),cell(row.wechat ? '微信登录' : '网页账号',row.isAdmin ? '管理员' : undefined),
+    cell(row.displayName,row.publicId+" · "+row.username),cell(row.wechat ? '微信登录' : '网页账号',row.isAdmin ? '管理员' : undefined),
     cell(row.petCount),date(row.createdAt),row.enabled ? status('正常','positive') : status('已停用','warning'),
   ]
   if ('phone' in row) return [
-    cell(row.name,row.address),cell(row.publicId),cell(cities.get(row.cityCode ?? '') ?? h5Areas.find(area => area.id===row.area)?.label ?? row.area),
+    cell(row.name,row.address),cell(row.publicId),cell(row.ownerName,row.ownerCode),cell(cities.get(row.cityCode ?? '') ?? h5Areas.find(area => area.id===row.area)?.label ?? row.area),
     cell(row.phone || null),date(row.createdAt),row.enabled ? status('营业中','positive') : status('已停用','warning'),
   ]
   if ('storeId' in row) {
     const category = row.categoryLabel ?? listingGroups[row.module].categories.find(item => item.id===row.category)?.label ?? row.category
     const primary = cell(row.title,category)
     const provider = cell(row.storeName || row.provider || '平台')
-    const visibility = row.visible ? status('已上架','positive') : row.published ? status('门店已停用','warning') : status('未上架','muted')
+    const visibility = row.visible ? status('已上架','positive') : row.published ? status('暂停展示','warning') : status('未上架','muted')
     return row.kind === 'product'
       ? [primary,provider,cell(row.priceCents===null ? null : currency.format(row.priceCents/100)),cell(row.stock),visibility]
       : [primary,provider,cell(kinds[row.kind]),date(row.startsAt),visibility]

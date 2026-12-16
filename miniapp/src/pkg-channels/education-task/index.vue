@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ContentReport from '../../components/ContentReport.vue'
 import { publicShare } from '../../lib/public-share'
 import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref } from 'vue'
@@ -25,6 +26,7 @@ const taskId = ref('')
 const petId = ref('')
 const pets = ref<Pet[]>([])
 const task = ref<EducationTaskDetail | null>(null)
+const paymentUnavailable = computed(() => !!task.value?.priceCents && task.value.canPayOnline === false)
 const loginDialog = ref(false)
 const enrollSheet = ref(false)
 const enrollNote = ref('')
@@ -85,6 +87,7 @@ function isDone(index: number) {
 
 function openEnrollModal() {
   if (!task.value) return
+  if (paymentUnavailable.value) return toast('该门店暂未开通在线支付')
   if (!user.value) {
     loginDialog.value = true
     return
@@ -227,6 +230,7 @@ onShareTimeline(share.timeline)
           </view>
           <text class="tp-title">{{ task.title }}</text>
           <text v-if="task.summary" class="tp-summary">{{ task.summary }}</text>
+          <ContentReport v-if="!task.isOwner" kind="task" :source-id="task.id" />
 
           <!-- 课程时长 / 教学任务 / 报名人数 三联参数 -->
           <view class="tp-specs">
@@ -328,7 +332,7 @@ onShareTimeline(share.timeline)
 
         <view v-if="!task.enrolled" class="tp-lock-banner" @tap="openEnrollModal">
           <text class="tp-lock-icon">🔒</text>
-          <text class="tp-lock-text">当前为课前大纲预览，完成交费报名后立即解锁逐步学习打卡与结业证书</text>
+          <text class="tp-lock-text">{{ paymentUnavailable ? '该门店暂未开通在线支付，当前可预览课程大纲' : '报名后即可解锁学习打卡与结业证书' }}</text>
         </view>
 
         <view
@@ -354,7 +358,7 @@ onShareTimeline(share.timeline)
             >
               {{ busyStep === idx ? '…' : isDone(idx) ? '已打卡' : '完成打卡' }}
             </button>
-            <button v-else class="step-lock-btn" @tap="openEnrollModal">
+            <button v-else-if="!paymentUnavailable" class="step-lock-btn" @tap="openEnrollModal">
               报名解锁
             </button>
           </view>
@@ -388,8 +392,8 @@ onShareTimeline(share.timeline)
         </view>
         <text class="enroll-price-sub">报名即解锁 {{ task.stepCount }} 项教学任务 · 结业颁证</text>
       </view>
-      <button class="enroll-bar-btn" @tap="openEnrollModal">
-        {{ task.priceCents > 0 ? '立即交费报名' : '免费报名学习' }}
+      <button class="enroll-bar-btn" :disabled="paymentUnavailable" @tap="openEnrollModal">
+        {{ paymentUnavailable ? '暂未开通支付' : task.priceCents > 0 ? '立即交费报名' : '免费报名学习' }}
       </button>
     </view>
 
@@ -1080,6 +1084,7 @@ onShareTimeline(share.timeline)
   color: #7a8595;
   font-size: 11px;
 }
+.enroll-bar-btn[disabled] { opacity: 0.6; }
 .enroll-bar-btn {
   flex: none;
   margin: 0;

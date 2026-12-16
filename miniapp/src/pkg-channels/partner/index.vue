@@ -2,7 +2,8 @@
 import { publicShare } from '../../lib/public-share'
 import { computed, ref } from 'vue'
 import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
-import { hostPlans, type HostTier } from '../../../../shared/partners.mjs'
+import { defaultOffers, getHostOffers } from '../../lib/partner-offers'
+import type { HostTier } from '../../../../shared/partners.mjs'
 import { api, confirm, toast, user } from '../../lib/client'
 import { pageLoad, submitAction } from '../../lib/page'
 
@@ -23,16 +24,17 @@ const tier = ref<HostTier>('star')
 const newAccount = () => ({platform:'',handle:'',followers:''})
 const accounts = ref([newAccount()])
 const totalFollowers = computed(() => accounts.value.reduce((sum,a) => sum + (Number(a.followers)||0),0))
-const selectedPlan = computed(() => hostPlans.find(p => p.id===tier.value)!)
+const offers = ref(defaultOffers)
+const selectedPlan = computed(() => offers.value.find(p => p.id===tier.value)!)
 const loginOpen = ref(false)
-interface Application {status:'pending'|'approved'|'rejected'; reviewNote:string; feeCents:number; tier:HostTier|null;giftContents:string;deliveryNote:string}
+interface Application {status:'pending'|'approved'|'rejected'|'paused'|'revoked';percent:number; reviewNote:string; feeCents:number; tier:HostTier|null;giftContents:string;deliveryNote:string}
 const record = ref<Application|null>(null)
-const gifts = ref<{tier:HostTier;contents:string}[]>([])
-const contents = computed(() => gifts.value.find(g=>g.tier===tier.value)?.contents ?? '')
+const memberLevel = computed(() => offers.value.find(p => p.id===record.value?.tier)?.label)
+const contents = computed(() => selectedPlan.value.contents)
 const url = () => '/h5/catalog/partners/application/'+kind.value
 let formOwner = user.value?.id
 const {loading,error,refresh} = pageLoad(async () => {
-  if (kind.value==='host') gifts.value=(await api<{items:typeof gifts.value}>('/h5/catalog/partners/gifts')).items
+  if (kind.value==='host') offers.value=await getHostOffers()
   if (user.value) record.value = (await api<{application:Application|null}>(url())).application
 }, () => {
   record.value=null
@@ -56,10 +58,13 @@ function apply() {
     if (kind.value==='creator' && accounts.value.some(a => !a.platform.trim() || !a.handle.trim() || !/^\d{1,10}$/.test(a.followers))) {
       throw new Error('请完整填写平台、账号和粉丝数')
     }
-    if (kind.value==='host' && !await confirm('申请'+selectedPlan.value.label,'礼包金额 ¥'+selectedPlan.value.priceCents/100+'，工作人员将通过联系电话核对款项及礼包交付。')) return
+    const offer = selectedPlan.value
+    const owner = user.value?.id
+    if (kind.value==='host' && !await confirm('申请'+offer.label,'礼包金额 ¥'+offer.priceCents/100+'，商品 '+offer.percent/10+' 折。工作人员将通过联系电话核对款项及礼包交付。')) return
+    if (!owner || user.value?.id!==owner) return
     await api(url(),'POST',{
       name:name.value,phone:phone.value,note:note.value,
-      ...(kind.value==='host' && {tier:tier.value,giftContents:contents.value}),
+      ...(kind.value==='host' && {tier:offer.id,giftContents:offer.contents,expectedFee:offer.priceCents,expectedPercent:offer.percent}),
       ...(kind.value==='creator' && {accounts:accounts.value.map(a => ({...a,followers:Number(a.followers)}))}),
     })
     toast('申请已提交')
@@ -76,18 +81,18 @@ onShareTimeline(share.timeline)
     <view class="section-bar">
       <view class="section-name">
         <image :src="'/static/icons/channel-'+(kind==='host'?'shop':kind)+'.png'" mode="aspectFit" aria-hidden="true"/>
-        <text>{{ kind==='host'?'选择主理人礼包':kind==='creator'?'创作者申请':'合作申请' }}</text>
+        <text>{{ kind==='host'?(record&&record.status!=='rejected'?'主理人权益':'选择主理人礼包'):kind==='creator'?'创作者申请':'合作申请' }}</text>
       </view>
     </view>
 
-    <view v-if="kind==='host'" class="plans" role="group" aria-label="主理人产品礼包">
-      <button v-for="p in hostPlans" :key="p.id"
-        :class="['plan',p.id,{chosen:(record && record.status!=='rejected' ? record.tier : tier)===p.id}]"
-        :disabled="!!record && record.status!=='rejected'" :aria-pressed="(record && record.status!=='rejected' ? record.tier : tier)===p.id" @tap="tier=p.id">
+    <view v-if="kind==='host' && !error && !loading && (!record || record.status==='rejected')" class="plans" role="group" aria-label="主理人产品礼包">
+      <button v-for="p in offers" :key="p.id"
+        :class="['plan',p.id,{chosen:tier===p.id}]"
+        :disabled="busy" :aria-pressed="tier===p.id" @tap="tier=p.id">
         <text class="tier">{{ p.label }}</text>
         <view class="price-row"><text class="yuan">¥</text><text class="price">{{ p.priceCents/100 }}</text></view>
         <view class="benefit"><text>商品 {{ p.percent/10 }} 折</text>
-          <text v-if="(record && record.status!=='rejected' ? record.tier : tier)===p.id" class="selection" aria-hidden="true">✓</text>
+          <text v-if="tier===p.id" class="selection" aria-hidden="true">✓</text>
         </view>
       </button>
     </view>
@@ -98,9 +103,10 @@ onShareTimeline(share.timeline)
       <button v-if="error" class="retry" @tap="refresh">重新加载</button>
     </view>
     <view v-if="record" :class="['surface','status',record.status]">
-      <text class="state-title">{{ record.status==='approved' ? '入驻已通过' : record.status==='pending' ? (kind==='host' ? '等待核款与开通' : '申请审核中') : '申请已退回' }}</text>
+      <text class="state-title">{{ record.status==='paused' ? '权益已暂停' : record.status==='revoked' ? '身份已撤销' : record.status==='approved' ? '入驻已通过' : record.status==='pending' ? (kind==='host' ? '等待核款与开通' : '申请审核中') : '申请已退回' }}</text>
       <text v-if="kind==='host' && record.status==='pending'" class="hint">礼包金额 ¥{{ record.feeCents/100 }}，请留意工作人员来电。核款后，商品折扣将自动在结算时生效。</text>
-      <text v-if="record.giftContents" class="hint">礼包商品 · {{ record.giftContents }}</text>
+      <text v-if="kind==='host' && record.status==='approved'" class="hint">{{ memberLevel }} · 商品 {{ record.percent/10 }} 折</text>
+      <text v-if="record.giftContents"  class="hint">礼包商品 · {{ record.giftContents }}</text>
       <text v-if="kind==='host' && record.status==='approved'" class="hint">{{ record.deliveryNote ? '礼包交付 · '+record.deliveryNote : '礼包待交付' }}</text>
       <text v-if="record.reviewNote" class="hint">{{ record.reviewNote }}</text>
     </view>

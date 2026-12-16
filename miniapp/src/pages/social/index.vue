@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ContentReport from '../../components/ContentReport.vue'
+import { showReviewResult, type SubmissionResult } from '../../lib/community-feedback'
 import { computed, ref } from 'vue'
 import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { publicShare } from '../../lib/public-share'
@@ -127,23 +129,22 @@ function answer(id: string, status: string) {
 function save(remove = false) {
   if (!remove && !area.value) return
   return run(async () => {
-    if (remove) await api('/h5/my-matches/' + petId.value, 'DELETE')
-    else
-      await api('/h5/my-matches/' + petId.value, 'PUT', {
+    const result = remove ? await api<SubmissionResult>('/h5/my-matches/' + petId.value, 'DELETE')
+      : await api<SubmissionResult>('/h5/my-matches/' + petId.value, 'PUT', {
         area: area.value,
         intent: intent.value,
         introduction: intro.value,
       })
     initializedPetId = undefined
     await load()
-    toast(remove ? '名片已撤下' : '名片已保存')
+    if (!showReviewResult(result)) toast(remove ? '名片已撤下' : '名片已保存')
   })
 }
 function send() {
   return run(async () => {
-    await api('/h5/groups/' + group.value + '/messages', 'POST', { body: chat.value })
+    const result = await api<SubmissionResult>('/h5/groups/' + group.value + '/messages', 'POST', { body: chat.value })
     chat.value = ''
-    await load()
+    if (!showReviewResult(result)) await load()
   })
 }
 const canSharePublic = computed(
@@ -172,6 +173,7 @@ onShareTimeline(share.timeline)
         <view v-for="m in messages" :key="m.id" class="line">
           <text class="sub">{{ m.author }}</text>
           <text class="body">{{ m.body }}</text>
+          <ContentReport kind="groupMessage" :source-id="m.id" />
         </view>
         <text class="label">发消息</text>
         <input v-model="chat" :always-embed="true" maxlength="500" />
@@ -212,6 +214,7 @@ onShareTimeline(share.timeline)
             <text class="heading">{{ m.petName }}</text>
             <text class="sub">{{ [speciesNames[m.species], m.breed, areaLabel(m.area, m.district)].filter(Boolean).join(' · ') }}</text>
             <text class="body">{{ m.introduction }}</text>
+            <ContentReport kind="matchProfile" :source-id="m.petId" />
             <button v-if="user" class="small primary" :disabled="busy || !petId" @tap="join(m.petId)">
               发送宠友邀请
             </button>

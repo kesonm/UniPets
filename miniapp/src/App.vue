@@ -63,4 +63,5 @@ onPageNotFound(({ path, query }) => {
 </script>
 <style>
 @import './style.css';
+@import './publish.css';
 </style>

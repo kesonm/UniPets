@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ContentReport from './ContentReport.vue'
+import { showReviewResult, type SubmissionResult } from '../lib/community-feedback'
 import { computed, ref, watch } from 'vue'
 import type {
   Listing,
@@ -204,7 +206,7 @@ function submitReview() {
     return
   }
   return run(async () => {
-    const res = await api<{ review: ProductReview | null; summary: ProductReviewSummary }>(
+    const res = await api<SubmissionResult & { review: ProductReview | null; summary: ProductReviewSummary }>(
       `/h5/catalog/${encodeURIComponent(props.item.id)}/reviews`,
       'POST',
       {
@@ -218,7 +220,7 @@ function submitReview() {
     reviewContent.value = ''
     reviewScores.value = emptyScores()
     reviewComposerOpen.value = false
-    toast(reviewRating.value === 'good' ? '好评已发布' : '差评已发布')
+    if (!showReviewResult(res)) toast(reviewRating.value === 'good' ? '好评已发布' : '差评已发布')
     await loadReviews(1, false)
   })
 }
@@ -287,6 +289,7 @@ function formatReviewDate(iso: string) {
           </view>
           <view class="pd-stats-row">
             <text class="pd-stat-pill">已售 {{ salesCount }}</text>
+            <ContentReport v-if="item.storeId" kind="catalog" :source-id="item.id" />
             <text v-if="reviewSummary.goodRate !== null" class="pd-stat-pill good">
               好评 {{ reviewSummary.goodRate }}%
             </text>
@@ -457,6 +460,7 @@ function formatReviewDate(iso: string) {
               <text v-for="axis in scoreAxes" :key="axis.key">{{ axis.label }} {{ rev.scores[axis.key] }}</text>
             </view>
             <text class="pd-review-content">{{ rev.content }}</text>
+            <ContentReport v-if="user?.id !== rev.userId" kind="productReview" :source-id="rev.id" />
             <view v-if="user?.id === rev.userId" class="pd-review-item-foot">
               <button class="pd-review-delete" :disabled="busy" @tap="removeReview(rev)">删除</button>
             </view>

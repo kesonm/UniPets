@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ContentReport from '../../components/ContentReport.vue'
+import { saveCommunityStory, showReviewResult, type SubmissionResult } from '../../lib/community-feedback'
 import { publicShare } from '../../lib/public-share'
 import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref, watch } from 'vue'
@@ -506,12 +508,12 @@ async function syncStorySceneImages(storyId: string, rows: EditableScene[]) {
             35000,
           )
         } else {
-          await api(`/h5/stories/${encodeURIComponent(storyId)}/scenes/${position}/image`, 'DELETE').catch(() => {})
+          await api(`/h5/stories/${encodeURIComponent(storyId)}/scenes/${position}/image`, 'DELETE')
         }
       }),
     )
   }
-  await api(`/h5/stories/${encodeURIComponent(storyId)}/scenes/images?fromPosition=${rows.length + 1}`, 'DELETE').catch(() => {})
+  await api(`/h5/stories/${encodeURIComponent(storyId)}/scenes/images?fromPosition=${rows.length + 1}`, 'DELETE')
 }
 
 function saveStoryDraft() {
@@ -567,23 +569,23 @@ function save(publish: boolean) {
       }
       uploadStatus.value = publish ? '正在保存视频作品…' : '正在保存草稿…'
       try {
-        const r = await api<{ id: string; hidden?: boolean }>(
-          '/h5/stories' + (id.value ? '/' + id.value : ''),
-          id.value ? 'PUT' : 'POST',
-          id.value ? data : { ...data, petId: petId.value },
+        const r = await saveCommunityStory(id, id.value ? data : { ...data, petId: petId.value },
+          videoLocalPath.value || videoCoverPath.value ? async storyId => {
+            if (videoLocalPath.value) {
+              uploadStatus.value = '正在上传视频 0%…'
+              await uploadStoryVideo(storyId, videoLocalPath.value, videoDuration.value, pct => {
+                uploadStatus.value = `正在上传视频 ${pct}%…`
+              })
+            }
+            if (videoCoverPath.value) {
+              uploadStatus.value = '正在上传视频封面…'
+              const image = await readPhoto(videoCoverPath.value, postPhotoLimitMb)
+              await api(`/h5/stories/${encodeURIComponent(storyId)}/scenes/1/image`, 'PUT', { image }, 35000)
+            }
+          } : undefined,
         )
-        if (videoLocalPath.value) {
-          uploadStatus.value = '正在上传视频 0%…'
-          await uploadStoryVideo(r.id, videoLocalPath.value, videoDuration.value, pct => {
-            uploadStatus.value = `正在上传视频 ${pct}%…`
-          })
-        }
-        if (videoCoverPath.value) {
-          uploadStatus.value = '正在上传视频封面…'
-          const image = await readPhoto(videoCoverPath.value, postPhotoLimitMb)
-          await api(`/h5/stories/${encodeURIComponent(r.id)}/scenes/1/image`, 'PUT', { image }, 35000)
-        }
         if (publish && draftId.value) await deleteStoreDraft(draftId.value).catch(() => {})
+        if (publish && showReviewResult(r, true)) return
         toast(r.hidden ? '作品已保存，目前仍隐藏' : publish ? '视频作品已发布' : '草稿已保存')
         uni.redirectTo({ url: '/pages/stories/index?' + (publish && !r.hidden ? 'id=' + r.id : 'mode=mine&tab=drafts') })
       } finally {
@@ -605,15 +607,11 @@ function save(publish: boolean) {
     }
     uploadStatus.value = publish ? '正在保存图文作品…' : '正在保存草稿…'
     try {
-      const r = await api<{ id: string; hidden?: boolean }>(
-        '/h5/stories' + (id.value ? '/' + id.value : ''),
-        id.value ? 'PUT' : 'POST',
-        id.value ? data : { ...data, petId: petId.value },
+      const r = await saveCommunityStory(id, id.value ? data : { ...data, petId: petId.value },
+        nonEmpty.some(s => s.imagePath) || id.value ? storyId => syncStorySceneImages(storyId, nonEmpty) : undefined,
       )
-      if (nonEmpty.some(s => s.imagePath) || id.value) {
-        await syncStorySceneImages(r.id, nonEmpty)
-      }
       if (publish && draftId.value) await deleteStoreDraft(draftId.value).catch(() => {})
+      if (publish && showReviewResult(r, true)) return
       toast(r.hidden ? '作品已保存，目前仍隐藏' : publish ? '图文作品已发布' : '草稿已保存')
       uni.redirectTo({ url: '/pages/stories/index?' + (publish && !r.hidden ? 'id=' + r.id : 'mode=mine&tab=drafts') })
     } finally {
@@ -637,10 +635,10 @@ function react(kind: 'like' | 'favorite') {
 function submitComment() {
   if (!user.value || !reply.value.trim()) return
   return run(async () => {
-    await api('/h5/stories/' + encodeURIComponent(id.value) + '/comments', 'POST', { body: reply.value.trim() })
+    const result = await api<SubmissionResult>('/h5/stories/' + encodeURIComponent(id.value) + '/comments', 'POST', { body: reply.value.trim() })
     reply.value = ''
     await load()
-    toast('评论已发布')
+    if (!showReviewResult(result)) toast('评论已发布')
   })
 }
 
@@ -818,6 +816,7 @@ onShareTimeline(share.timeline)
           </text>
           <text v-else-if="story.mediaType !== 'video' && story.sceneCount > 1" class="story-pet-pill">{{ story.sceneCount }} 幕</text>
           <text v-if="story.locationLabel" class="story-pet-pill">📍 {{ story.locationLabel }}</text>
+          <ContentReport v-if="!isOwner" kind="story" :source-id="story.id" />
         </view>
         <text class="story-article-title">{{ story.title }}</text>
         <text v-if="story.mediaType === 'video' && story.scenes.length" class="story-video-desc">
@@ -841,6 +840,7 @@ onShareTimeline(share.timeline)
               <text class="story-comment-author">{{ c.author }}</text>
               <view class="story-comment-right">
                 <text class="story-comment-date">{{ formatDate(c.createdAt) }}</text>
+                <ContentReport v-if="user?.id !== c.userId" kind="storyComment" :source-id="c.id" />
                 <button v-if="user?.id === c.userId" class="story-comment-del" :disabled="busy" @tap="deleteComment(c.id)">
                   删除
                 </button>

@@ -15,6 +15,7 @@ import QualificationList from '../../components/QualificationList.vue'
 import StoreDetailsForm from '../../components/StoreDetailsForm.vue'
 import LoadState from '../../components/LoadState.vue'
 import LoginCard from '../../components/LoginCard.vue'
+import FloatingDeskPet from '../../components/FloatingDeskPet.vue'
 
 const publisher = ref<StorePublisher>()
 const mode = ref('open'), store = ref<BoundStore>(), records = ref<InstitutionApplication[]>([])
@@ -69,7 +70,7 @@ async function submitted() { selected.value=undefined; toast('已提交审核');
 function back() { uni.navigateBack({fail:()=>uni.switchTab({url:'/pages/account/index'})}) }
 </script>
 <template>
-  <view class="screen">
+  <view :class="mode === 'publish' ? 'publish-hub' : 'screen'">
     <LoginCard v-if="!user" />
     <template v-else>
       <LoadState :loading="loading && !ready" :error="error" @retry="refresh" />
@@ -84,5 +85,9 @@ function back() { uni.navigateBack({fail:()=>uni.switchTab({url:'/pages/account/
         <text v-if="store && actionError" class="error">{{ actionError }}</text>
       </template>
     </template>
+    <FloatingDeskPet v-if="mode !== 'publish'" />
   </view>
 </template>
+<style scoped>
+.publish-hub { padding: 12px 12px calc(16px + env(safe-area-inset-bottom, 0px)) }
+</style>

@@ -1,10 +1,11 @@
+import { reviewPost, withdrawDiscussion } from './community-review.js'
 import { permissionRouter } from './permission-routes.js'
 import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import { meetups } from './pet-meetups.js'
 import { userSupportRouter } from './support.js'
 import { partnerRouter } from './partners.js'
-import type { ResultSetHeader } from 'mysql2/promise'
+import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import sharp from 'sharp'
 import { z } from 'zod'
 import { availableCatClip, catClips, catDefaultAction, catIdleGroups, catInteractiveActions, catSleepAction, type CatClipId, type CatKeyAction, type CatManifest } from '../../shared/cat-motion.mjs'
@@ -308,7 +309,7 @@ h5Router.post('/posts', async (req, res) => {
     if (!input.petId || asset.kind!=='photo' || asset.petId!==input.petId) throw new HttpError(400,'请选择当前宠物的照片')
   }
   const id = randomUUID()
-  await transaction(async connection => {
+  const reviewStatus = await transaction(async connection => {
     if (input.storeId) await requirePublishingStore(connection,input.storeId,owner)
     await connection.execute(`INSERT INTO h5_posts (id,user_id,pet_id,asset_id,title,body,area,topic,pet_type,store_id,created_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3))`,
@@ -319,31 +320,36 @@ h5Router.post('/posts', async (req, res) => {
         SELECT ?,i.id FROM h5_catalog_items i ${catalogStore} WHERE i.id=? AND (i.kind='product' OR i.module='services') AND ${catalogVisible}`,[id,input.itemId])
       if (!linked.affectedRows) throw new HttpError(400,'关联的商品或服务已下架')
     }
+    return reviewPost(connection,id)
   })
   const [post] = await rows<PostWithArea>(`${postSelect} WHERE post.id=?`, [id])
-  res.status(201).json({post:withDistrict(post)})
+  res.status(201).json({post:withDistrict(post),reviewStatus})
 })
 
 h5Router.put('/posts/:id/store', async (req,res) => {
   const id = uuid.parse(req.params.id)
   const {storeId} = z.object({storeId:uuid.nullable()}).strict().parse(req.body)
-  await transaction(async connection => {
+  const reviewStatus = await transaction(async connection => {
     if (storeId) await requirePublishingStore(connection,storeId,req.user.id)
     const [updated] = await connection.execute<ResultSetHeader>(
       'UPDATE h5_posts SET store_id=? WHERE id=? AND user_id=?',[storeId,id,req.user.id],
     )
     if (!updated.affectedRows) throw new HttpError(404,'动态不存在')
+    return reviewPost(connection,id)
   })
   const [post] = await rows<PostWithArea>(`${postSelect} WHERE post.id=? AND post.user_id=?`,[id,req.user.id])
   if (!post) throw new HttpError(404,'动态不存在')
-  res.json({post:withDistrict(post)})
+  res.json({post:withDistrict(post),reviewStatus})
 })
 
 h5Router.delete('/posts/:id', async (req, res) => {
-  const [deleted] = await db.execute<ResultSetHeader>('DELETE FROM h5_posts WHERE id=? AND user_id=?',[
-    uuid.parse(req.params.id),req.user.id,
-  ])
-  if (!deleted.affectedRows) throw new HttpError(404,'动态不存在')
+  const id = uuid.parse(req.params.id)
+  await transaction(async conn => {
+    const [[post]] = await conn.execute<RowDataPacket[]>('SELECT id FROM h5_posts WHERE id=? AND user_id=? FOR UPDATE',[id,req.user.id])
+    if (!post) throw new HttpError(404,'动态不存在')
+    await withdrawDiscussion(conn,'post',id)
+    await conn.execute('DELETE FROM h5_posts WHERE id=? AND user_id=?',[id,req.user.id])
+  })
   res.json({ok:true})
 })
 

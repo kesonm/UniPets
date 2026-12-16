@@ -70,7 +70,10 @@ async function storeSession(conn: PoolConnection, userId: string, token: string,
   const [[account]] = await conn.execute<RowDataPacket[]>(
     'SELECT is_admin AS isAdmin,disabled_at AS disabledAt FROM users WHERE id=? FOR UPDATE', [userId])
   if (!account || account.disabledAt) throw new HttpError(403, '账号已停用')
-  if (admin && !account.isAdmin) throw new HttpError(403, '当前账号没有管理员权限')
+  if (admin && !account.isAdmin) {
+    const [[staff]]=await conn.execute<RowDataPacket[]>('SELECT role FROM admin_access WHERE user_id=? FOR SHARE',[userId])
+    if(!staff) throw new HttpError(403, '当前账号没有管理员权限')
+  }
   await conn.execute('INSERT INTO sessions (token_hash,user_id,expires_at) VALUES (?,?,DATE_ADD(UTC_TIMESTAMP(3), INTERVAL 7 DAY))', [digest(token), userId])
 }
 async function issueSession(req: Request, res: Response, user: User, client: 'user'|'admin' = 'user') {

@@ -1,3 +1,4 @@
+import { approveFixture, clearReviewFixtures } from './review-fixture.js'
 import { approveStoreFixture, clearStoreFixtureQualifications } from './store-qualification.js'
 import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -10,9 +11,13 @@ import { createApp } from '../src/app.js'
 import { db, rows } from '../src/db.js'
 import { mapPointToWgs84, wgs84ToMapPoint } from '../src/map-coordinates.js'
 
-test('nearby merchant posts, community filters and personalized home feed', { timeout: 30_000 }, async () => {
+test('nearby merchant posts, community filters and personalized home feed', { timeout: 30_000 }, async t => {
   const server = createApp().listen(0, '127.0.0.1')
   await once(server, 'listening')
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    await db.end()
+  })
   const address = server.address()
   assert.ok(address && typeof address === 'object')
   const base = 'http://127.0.0.1:' + address.port + '/api'
@@ -20,6 +25,7 @@ test('nearby merchant posts, community filters and personalized home feed', { ti
   const accounts: string[] = []
   const stores: string[] = []
   const services: string[] = []
+  let manager: Awaited<ReturnType<typeof signup>>
   const customCategories: string[] = []
   const servicePath = '/h5/catalog/service-posts'
   const bindPath = '/h5/catalog/stores/bind'
@@ -58,6 +64,10 @@ test('nearby merchant posts, community filters and personalized home feed', { ti
     },merchant)
     assert.equal(result.status,201)
     services.push(result.data.id)
+    assert.equal(result.data.reviewStatus,'pending')
+    assert.equal((await request(servicePath+'/'+result.data.id)).status,404)
+    if (images?.length) assert.equal((await fetch(base+servicePath+'/'+result.data.id+'/images/1')).status,404)
+    await approveFixture(base,manager,'catalog',result.data.id,'nearby')
     return result.data.id as string
   }
   async function addPost(token: string, species: string, breed: string, title: string, topic = 'daily', petType?: string, area?: string) {
@@ -83,7 +93,7 @@ test('nearby merchant posts, community filters and personalized home feed', { ti
 
     const owner = await signup('owner')
     const dogOwner = await signup('dog')
-    const manager = await signup('manager')
+    manager = await signup('manager')
     const nsOwner = await signup('ns')
     const gzOwner = await signup('gz')
     await db.execute('UPDATE users SET is_admin=TRUE WHERE id=?',[manager.id])
@@ -327,7 +337,7 @@ test('nearby merchant posts, community filters and personalized home feed', { ti
     assert.deepEqual(new Set(await mine(owner.token,'receivedLikes')),new Set([cat,story.data.id,board]))
     assert.equal((await request(catReaction,'PUT',{kind:'like',active:false},manager.token)).status,200)
     assert.equal((await counts(owner.token)).receivedLikes,3)
-    assert.equal((await request('/admin/posts/'+cat,'PATCH',{hidden:true},manager.token)).status,200)
+    assert.equal((await request('/admin/posts/'+cat,'PATCH',{hidden:true,reason:'测试下架'},manager.token)).status,200)
     assert.equal((await counts(owner.token)).receivedLikes,2)
     assert.equal((await request(personal+'/'+cat,'GET',undefined,owner.token)).status,200)
     assert.equal((await request(personal+'/'+cat,'GET',undefined,dogOwner.token)).status,404)
@@ -347,12 +357,11 @@ test('nearby merchant posts, community filters and personalized home feed', { ti
     assert.equal((await request(servicePath+'/'+board+'/like','PUT',{active:true},dogOwner.token)).status,404)
     assert.deepEqual((await request(servicePath+'?district=1816983&q='+suffix)).data.posts,[])
   } finally {
-    await new Promise<void>(resolve => server.close(() => resolve()))
+    await clearReviewFixtures(accounts)
     for (const id of services) await db.execute('DELETE FROM h5_catalog_items WHERE id=?',[id])
     await clearStoreFixtureQualifications(stores)
     for (const id of stores) await db.execute('DELETE FROM h5_stores WHERE id=?',[id])
     for (const id of customCategories) await db.execute('DELETE FROM h5_service_categories WHERE id=?',[id])
     for (const id of accounts) await db.execute('DELETE FROM users WHERE id=?',[id])
-    await db.end()
   }
 })

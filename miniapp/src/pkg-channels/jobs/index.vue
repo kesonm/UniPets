@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ContentReport from '../../components/ContentReport.vue'
 import { publicShare } from '../../lib/public-share'
 import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref } from 'vue'
@@ -119,6 +120,7 @@ onShareTimeline(share.timeline)
         </view>
         <text class="label">岗位职责与要求</text>
         <text class="job-description">{{ job.description }}</text>
+        <ContentReport kind="job" :source-id="job.id" />
       </view>
       <view class="card job-detail">
         <StoreLink v-if="job.storeId" :store-id="job.storeId" :name="job.storeName" />

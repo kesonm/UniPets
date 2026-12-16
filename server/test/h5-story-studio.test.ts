@@ -5,7 +5,7 @@ import test from 'node:test'
 import sharp from 'sharp'
 import { createApp } from '../src/app.js'
 import { config } from '../src/config.js'
-import { db } from '../src/db.js'
+import { db, rows } from '../src/db.js'
 
 test('H5 story studio supports categories, per-scene images, cover fallback, comments, and delete', { timeout: 20_000 }, async () => {
   const server = createApp().listen(0, '127.0.0.1')
@@ -57,6 +57,17 @@ test('H5 story studio supports categories, per-scene images, cover fallback, com
   try {
     const owner = await member('owner')
     const reader = await member('reader')
+    const reviewer = await member('reviewer')
+    await db.execute('UPDATE users SET is_admin=TRUE WHERE id=?', [reviewer.id])
+    async function approveMedia(id: string) {
+      assert.equal((await request('/h5/stories/' + id)).status, 404)
+      const [review] = await rows("SELECT id,state,revision FROM publication_reviews WHERE kind='story' AND source_id=?", [id])
+      assert.equal(review.state, 'pending')
+      const decision = await request('/admin/reviews/' + review.id, 'POST', {
+        state: 'approved', revision: review.revision,
+      }, reviewer.cookie)
+      assert.equal(decision.status, 200)
+    }
 
     const created = await request('/h5/stories', 'POST', {
       petId: owner.petId,
@@ -73,6 +84,7 @@ test('H5 story studio supports categories, per-scene images, cover fallback, com
     assert.equal((await request(`/h5/stories/${storyId}/scenes/1/image`, 'PUT', { image: imageDataUrl }, reader.cookie)).status, 404)
     assert.equal((await request(`/h5/stories/${storyId}/scenes/1/image`, 'PUT', { image: imageDataUrl }, owner.cookie)).status, 200)
     assert.equal((await request(`/h5/stories/${storyId}/scenes/2/image`, 'PUT', { image: imageDataUrl }, owner.cookie)).status, 200)
+    await approveMedia(storyId)
 
     // Detail includes category & sceneImagePositions
     const detail = await request(`/h5/stories/${storyId}`)
@@ -104,6 +116,7 @@ test('H5 story studio supports categories, per-scene images, cover fallback, com
 
     // Trim trailing scene images >= 2
     assert.equal((await request(`/h5/stories/${storyId}/scenes/images?fromPosition=2`, 'DELETE', {}, owner.cookie)).status, 204)
+    await approveMedia(storyId)
     assert.equal((await request(`/h5/stories/${storyId}/scenes/2/image`)).status, 404)
     assert.deepEqual((await request(`/h5/stories/${storyId}`)).data.story.sceneImagePositions, [1])
 
@@ -167,6 +180,7 @@ test('H5 story studio supports categories, per-scene images, cover fallback, com
     const uploadJson = await uploadRes.json()
     assert.equal(uploadJson.size, fakeMp4.length)
     assert.equal(uploadJson.duration, 19)
+    await approveMedia(videoId)
 
     // Filter by mediaType=video vs mediaType=article
     const videoList = await request(`/h5/stories?mediaType=video&q=${suffix}`)
@@ -199,7 +213,12 @@ test('H5 story studio supports categories, per-scene images, cover fallback, com
     assert.equal((await request(`/h5/stories/${videoId}`, 'DELETE', {}, owner.cookie)).status, 204)
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()))
-    for (const id of accounts) await db.execute('DELETE FROM users WHERE id=?', [id])
+    for (const id of accounts) {
+      await db.execute('DELETE e FROM publication_review_events e JOIN publication_reviews r ON r.id=e.review_id WHERE r.user_id=?', [id])
+      await db.execute('DELETE FROM publication_reviews WHERE user_id=?', [id])
+      await db.execute('DELETE FROM admin_audit WHERE user_id=?', [id])
+      await db.execute('DELETE FROM users WHERE id=?', [id])
+    }
     await db.end()
   }
 })

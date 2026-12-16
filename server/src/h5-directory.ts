@@ -1,3 +1,5 @@
+import { communityVisible, storeReviewKey, submitCommunityText } from './community-review.js'
+import { withdrawReview } from './review-core.js'
 import { randomUUID } from 'node:crypto'
 import { Router, type Request, type Response } from 'express'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
@@ -116,10 +118,10 @@ h5DirectoryRouter.get('/catalog/stores/:id/reviews', optionalAuth, async (req,re
   if (!store) throw new HttpError(404,'门店不存在')
   const [summary] = await rows(`SELECT COUNT(*) AS total, ROUND(AVG(quality),1) AS quality,
     ROUND(AVG(attitude),1) AS attitude, ROUND(AVG(hygiene),1) AS hygiene,
-    ROUND(AVG(value_score),1) AS value, ROUND(AVG(accuracy),1) AS accuracy FROM h5_store_reviews WHERE store_id=?`,[id])
+    ROUND(AVG(value_score),1) AS value, ROUND(AVG(accuracy),1) AS accuracy FROM h5_store_reviews r WHERE store_id=? AND ${communityVisible('storeReview',storeReviewKey)}`,[id])
   const fields = 'quality,attitude,hygiene,value_score AS value,accuracy,content'
-  const reviews = await rows(`SELECT ${fields},u.display_name AS author,r.updated_at AS updatedAt
-    FROM h5_store_reviews r JOIN users u ON u.id=r.user_id WHERE store_id=? ORDER BY r.updated_at DESC,user_id LIMIT 30`,[id])
+  const reviews = await rows(`SELECT ${fields},${storeReviewKey} AS sourceId,r.user_id=? AS mine,u.display_name AS author,r.updated_at AS updatedAt
+    FROM h5_store_reviews r JOIN users u ON u.id=r.user_id WHERE store_id=? AND ${communityVisible('storeReview',storeReviewKey)} ORDER BY r.updated_at DESC,user_id LIMIT 30`,[req.user?.id ?? null,id])
   const [mine] = req.user ? await rows(`SELECT ${fields} FROM h5_store_reviews WHERE store_id=? AND user_id=?`,[id,req.user.id]) : []
   res.json({summary,reviews,mine:mine??null})
 })
@@ -129,15 +131,27 @@ h5DirectoryRouter.put('/catalog/stores/:id/reviews/mine', requireAuth, async (re
   const [store] = await rows<{owner:string}>('SELECT owner_user_id AS owner FROM h5_stores WHERE id=? AND enabled=TRUE',[id])
   if (!store) throw new HttpError(404,'门店不存在')
   if (store.owner===req.user.id) throw new HttpError(403,'不能评价自己的门店')
-  await db.execute(`INSERT INTO h5_store_reviews (store_id,user_id,quality,attitude,hygiene,value_score,accuracy,content)
+  const reviewStatus = await transaction(async conn => {
+    await conn.execute(`INSERT INTO h5_store_reviews (store_id,user_id,quality,attitude,hygiene,value_score,accuracy,content)
     VALUES (?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE quality=VALUES(quality),attitude=VALUES(attitude),
     hygiene=VALUES(hygiene),value_score=VALUES(value_score),accuracy=VALUES(accuracy),content=VALUES(content)`,
     [id,req.user.id,data.quality,data.attitude,data.hygiene,data.value,data.accuracy,data.content])
-  res.json({ok:true})
+    const [[entry]] = await conn.execute<RowDataPacket[]>(`SELECT ${storeReviewKey} AS id FROM h5_store_reviews r
+      WHERE store_id=? AND user_id=? FOR UPDATE`,[id,req.user.id])
+    return submitCommunityText(conn,'storeReview',entry.id,req.user.id,data.content,
+      Array.from(data.content).slice(0,60).join('') || '门店评分',id)
+  })
+  res.json({ok:true,reviewStatus})
 })
 h5DirectoryRouter.delete('/catalog/stores/:id/reviews/mine', requireAuth, async (req,res) => {
   const id = uuid.parse(req.params.id)
-  await db.execute('DELETE FROM h5_store_reviews WHERE store_id=? AND user_id=?',[id,req.user.id])
+  await transaction(async conn => {
+    const [[entry]] = await conn.execute<RowDataPacket[]>(`SELECT ${storeReviewKey} AS id FROM h5_store_reviews r
+      WHERE store_id=? AND user_id=? FOR UPDATE`,[id,req.user.id])
+    if (!entry) return
+    await conn.execute('DELETE FROM h5_store_reviews WHERE store_id=? AND user_id=?',[id,req.user.id])
+    await withdrawReview(conn,'storeReview',entry.id)
+  })
   res.json({ok:true})
 })
 
@@ -153,7 +167,7 @@ async function productReviewSummary(itemId: string) {
     `SELECT COUNT(*) AS total,COUNT(IF(rating='good',1,NULL)) AS good,COUNT(quality_score) AS scoredCount,
        JSON_OBJECT('quality',ROUND(AVG(quality_score),1),'accuracy',ROUND(AVG(accuracy_score),1),
        'packaging',ROUND(AVG(packaging_score),1),'fulfillment',ROUND(AVG(fulfillment_score),1),
-       'value',ROUND(AVG(value_score),1)) AS averages FROM h5_product_reviews WHERE item_id=?`,
+       'value',ROUND(AVG(value_score),1)) AS averages FROM h5_product_reviews r WHERE item_id=? AND ${communityVisible('productReview','r.id')}`,
     [itemId],
   )
   const {total,good,scoredCount,averages} = summary
@@ -296,7 +310,7 @@ h5DirectoryRouter.get('/catalog/:id/reviews', async (req, res) => {
         r.rating, r.content, r.sku_name AS skuName, ${reviewScoresSql}, r.created_at AS createdAt
        FROM h5_product_reviews r
        JOIN users u ON u.id=r.user_id
-       WHERE r.item_id=? ${query.rating ? 'AND r.rating=?' : ''}
+       WHERE r.item_id=? AND ${communityVisible('productReview','r.id')} ${query.rating ? 'AND r.rating=?' : ''}
        ORDER BY r.created_at DESC, r.id DESC
        LIMIT ? OFFSET ?`,
       query.rating
@@ -335,7 +349,7 @@ h5DirectoryRouter.post('/catalog/:id/reviews', requireAuth, async (req, res) => 
   if (!product) throw new HttpError(404, '商品未发布或已下架')
 
   const id = randomUUID()
-  await transaction(async conn => {
+  const reviewStatus = await transaction(async conn => {
     await conn.execute(
       `INSERT INTO h5_product_reviews (id,item_id,user_id,rating,content,sku_name,
         quality_score,accuracy_score,packaging_score,fulfillment_score,value_score)
@@ -343,6 +357,7 @@ h5DirectoryRouter.post('/catalog/:id/reviews', requireAuth, async (req, res) => 
       [id,itemId,req.user.id,body.rating,body.content,body.skuName || null,body.scores?.quality ?? null,
         body.scores?.accuracy ?? null,body.scores?.packaging ?? null,body.scores?.fulfillment ?? null,body.scores?.value ?? null],
     )
+    return submitCommunityText(conn,'productReview',id,req.user.id,[body.skuName,body.content].filter(Boolean).join(' ' ))
   })
 
   const [[created], summary] = await Promise.all([
@@ -365,7 +380,7 @@ h5DirectoryRouter.post('/catalog/:id/reviews', requireAuth, async (req, res) => 
   ])
 
   res.status(201).json({
-    review: created
+    reviewStatus, review: created
       ? { ...created, createdAt: created.createdAt instanceof Date ? created.createdAt.toISOString() : String(created.createdAt) }
       : null,
     summary,
@@ -380,6 +395,7 @@ h5DirectoryRouter.delete('/catalog/:id/reviews/:reviewId', requireAuth, async (r
       'DELETE FROM h5_product_reviews WHERE id=? AND item_id=? AND user_id=?',
       [reviewId, itemId, req.user.id],
     )
+    if (result.affectedRows) await withdrawReview(conn,'productReview',reviewId)
     return result.affectedRows > 0
   })
   if (!removed) throw new HttpError(404, '评价不存在或无权删除')

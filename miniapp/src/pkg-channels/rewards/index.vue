@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { dailyPoints } from '../../../../shared/partners.mjs'
+import { computed, ref } from 'vue'
+import { dailyPoints as defaultPoints } from '../../../../shared/partners.mjs'
 import { claimDailyPoints, setCheckedInToday } from '../../lib/companion'
 import { api, confirm, go, productCover, toast, user } from '../../lib/client'
 import { money, newOrderKey } from '../../lib/cart'
@@ -18,12 +18,14 @@ interface Reward {
   unitCents: number
 }
 interface Summary {
+  dailyPoints?: number
   balance: number
   checkedIn: boolean
   items: Reward[]
 }
 
 const summary = ref<Summary | null>(null)
+const dailyPoints = computed(() => summary.value?.dailyPoints ?? defaultPoints)
 const failedCovers = ref<Record<string, boolean>>({})
 
 const { error, loading, refresh } = pageLoad(
@@ -88,7 +90,7 @@ function openProduct(item: Reward) {
       <view class="guest-hero">
         <text class="hero-kicker">✦ DAILY REWARDS</text>
         <text class="guest-title">每日签到 · 积分兑好礼</text>
-        <text class="guest-sub">登录后每天签到可领 {{ dailyPoints }} 积分，直接兑换精选宠物商品</text>
+        <text class="guest-sub">登录后每天签到可领积分，直接兑换精选宠物商品</text>
       </view>
       <LoginCard />
     </view>

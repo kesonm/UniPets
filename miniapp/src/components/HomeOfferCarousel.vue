@@ -4,7 +4,8 @@ import { money } from '../lib/cart'
 import { go } from '../lib/client'
 import { loadOffers, offerImage, openOffer, type Offer } from '../lib/promotions'
 
-const props = defineProps<{ active: boolean }>()
+import type { HomeLayout } from '../../../shared/home-layout.mjs'
+const props = defineProps<{ active: boolean; lanes:HomeLayout['lanes'] }>()
 
 const deals = ref<Offer[]>([])
 const hots = ref<Offer[]>([])
@@ -92,7 +93,7 @@ function onHotCardTap(idx: number, item: Offer) {
     <view class="bg-orb orb-mint" aria-hidden="true" />
 
     <!-- 左列：特惠（原生 vertical swiper 斜向竖排轮播，跟手 60fps） -->
-    <view class="offer-lane lane-deal">
+    <view v-if="lanes.deal.enabled" class="offer-lane lane-deal">
       <button class="lane-corner deal" aria-label="查看全部特惠" @tap.stop="go('offers', { placement: 'deal' })">
         <text>特惠</text>
       </button>
@@ -103,8 +104,8 @@ function onHotCardTap(idx: number, item: Offer) {
             class="reel-swiper"
             vertical
             :circular="dealSlides.length > 1"
-            :autoplay="active && dealSlides.length > 1"
-            :interval="3600"
+            :autoplay="active && lanes.deal.autoplay && dealSlides.length > 1"
+            :interval="lanes.deal.interval"
             :duration="420"
             easing-function="easeInOutCubic"
             :current="dealCurrent"
@@ -146,10 +147,10 @@ function onHotCardTap(idx: number, item: Offer) {
       </view>
     </view>
 
-    <view class="lane-divider" aria-hidden="true" />
+    <view v-if="lanes.deal.enabled && lanes.hot.enabled" class="lane-divider" aria-hidden="true" />
 
     <!-- 右列：爆款（原生 vertical swiper 斜向竖排轮播，跟手 60fps） -->
-    <view class="offer-lane lane-hot">
+    <view v-if="lanes.hot.enabled" class="offer-lane lane-hot">
       <button class="lane-corner hot" aria-label="查看全部爆款" @tap.stop="go('offers', { placement: 'hot' })">
         <text>爆款</text>
       </button>
@@ -160,8 +161,8 @@ function onHotCardTap(idx: number, item: Offer) {
             class="reel-swiper"
             vertical
             :circular="hotSlides.length > 1"
-            :autoplay="active && hotSlides.length > 1"
-            :interval="4200"
+            :autoplay="active && lanes.hot.autoplay && hotSlides.length > 1"
+            :interval="lanes.hot.interval"
             :duration="420"
             easing-function="easeInOutCubic"
             :current="hotCurrent"

@@ -130,7 +130,16 @@ test('H5 shares only configured profiles, approved motion previews and explicitl
     const published=await request('/h5/posts','POST',postBody,member.cookie)
     assert.equal(published.status,201)
     const post=published.data.post
-    assert.equal(post.hasImage,1)
+    assert.equal(published.data.reviewStatus,'pending')
+    assert.equal(post.hidden,1)
+    assert.equal((await request(`/h5/posts/${post.id}/image`)).status,404)
+    const reviewer=await account()
+    await db.execute('UPDATE users SET is_admin=TRUE WHERE id=?',[reviewer.id])
+    const [review]=await rows("SELECT id,revision FROM publication_reviews WHERE kind='post' AND source_id=?",[post.id])
+    const path='/admin/reviews/'+review.id
+    assert.equal((await request(path+'/media/cover','GET',undefined,reviewer.cookie)).status,200)
+    assert.equal((await request(path,'POST',{state:'approved',revision:review.revision},reviewer.cookie)).status,200)
+    assert.equal((await request('/h5/posts/'+post.id)).data.post.hasImage,1)
     assert.equal('assetId' in post,false)
     assert.equal('userId' in post,false)
     assert.equal((await request(`/h5/posts/${post.id}/image`)).status,200)
@@ -158,6 +167,9 @@ test('H5 shares only configured profiles, approved motion previews and explicitl
     await new Promise<void>(resolve=>service.close(()=>resolve()))
     for(const user of users) {
       const files=await rows('SELECT file_key,source_video_key FROM assets WHERE user_id=?',[user])
+      await db.execute('DELETE e FROM publication_review_events e JOIN publication_reviews r ON r.id=e.review_id WHERE r.user_id=?',[user])
+      await db.execute('DELETE FROM publication_reviews WHERE user_id=?',[user])
+      await db.execute('DELETE FROM admin_audit WHERE user_id=?',[user])
       await db.execute('DELETE FROM users WHERE id=?',[user])
       await Promise.all(files.map(file=>removeFile(file.file_key,file.source_video_key)))
     }

@@ -1,9 +1,11 @@
+import { communityVisible, submitCommunityText } from './community-review.js'
+import { reviewStatus, withdrawReview } from './review-core.js'
 import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { z } from 'zod'
 import { optionalAuth, requireAuth } from './auth.js'
-import { db, rows, transaction } from './db.js'
+import { rows, transaction } from './db.js'
 import { coordinatesInput, districtById, districtForPoint, knownDistrictInput } from './districts.js'
 import { HttpError } from './errors.js'
 
@@ -31,7 +33,7 @@ meetups.get('/', optionalAuth, async (req, res) => {
     EXISTS(SELECT 1 FROM h5_pet_meetup_members j WHERE j.meetup_id=m.id AND j.user_id=?) AS attending,
     ${coords.length ? 'ST_Distance_Sphere(POINT(?,?), POINT(m.longitude,m.latitude))' : 'NULL'} AS meters
     FROM h5_pet_meetups m JOIN users u ON u.id=m.owner_id
-    WHERE ${q.id ? 'm.id=?' : q.mine ? 'TRUE' : 'm.starts_at>UTC_TIMESTAMP(3)'} ${myFilter} ${city && !q.id ? 'AND m.city_code=?' : ''}
+    WHERE ${communityVisible('meetup','m.id')} AND ${q.id ? 'm.id=?' : q.mine ? 'TRUE' : 'm.starts_at>UTC_TIMESTAMP(3)'} ${myFilter} ${city && !q.id ? 'AND m.city_code=?' : ''}
     ORDER BY ${coords.length ? 'meters,' : ''}m.starts_at,m.id LIMIT 100`,
     [
       req.user?.id ?? null,
@@ -70,24 +72,19 @@ meetups.post('/', requireAuth, async (req, res) => {
   if (starts.getTime() <= Date.now()) throw new HttpError(400, '请选择未来的集合时间')
   const district = districtForPoint(data.coordinates.latitude, data.coordinates.longitude)
   if (!district?.serviceCityCode) throw new HttpError(400, '请选择能够识别城市的集合点')
+  const cityCode = district.serviceCityCode
   const id = data.requestId ?? randomUUID()
   try {
-    await db.execute(
-      `INSERT INTO h5_pet_meetups (id,owner_id,title,venue,starts_at,capacity,district_id,city_code,latitude,longitude)
-    VALUES (?,?,?,?,?,?,?,?,?,?)`,
-      [
-        id,
-        req.user.id,
-        data.title,
-        data.venue,
-        starts,
-        data.capacity,
-        district.id,
-        district.serviceCityCode,
-        data.coordinates.latitude,
-        data.coordinates.longitude,
-      ],
-    )
+    const status = await transaction(async conn => {
+      await conn.execute(
+        `INSERT INTO h5_pet_meetups (id,owner_id,title,venue,starts_at,capacity,district_id,city_code,latitude,longitude)
+          VALUES (?,?,?,?,?,?,?,?,?,?)`,
+        [id, req.user.id, data.title, data.venue, starts, data.capacity, district.id, cityCode,
+          data.coordinates.latitude, data.coordinates.longitude],
+      )
+      return submitCommunityText(conn,'meetup',id,req.user.id,data.venue,data.title)
+    })
+    res.status(201).json({id,reviewStatus:status})
   } catch (cause) {
     if ((cause as { code?: string }).code !== 'ER_DUP_ENTRY') throw cause
     const [same] = await rows(
@@ -105,16 +102,16 @@ meetups.post('/', requireAuth, async (req, res) => {
       ],
     )
     if (!same) throw new HttpError(409, '邀约提交记录已变化，请重新发起')
-    return res.json({ id })
+    res.json({ id, reviewStatus:await reviewStatus('meetup',id) })
   }
-  res.status(201).json({ id })
 })
 meetups.put('/:id/attendance', requireAuth, async (req, res) => {
   const id = idInput.parse(req.params.id),
     { active } = z.object({ active: z.boolean() }).parse(req.body)
   await transaction(async (conn) => {
     const [[item]] = await conn.query<RowDataPacket[]>(
-      'SELECT owner_id,capacity,starts_at>UTC_TIMESTAMP(3) AS upcoming FROM h5_pet_meetups WHERE id=? FOR UPDATE',
+      `SELECT owner_id,capacity,starts_at>UTC_TIMESTAMP(3) AS upcoming FROM h5_pet_meetups m
+        WHERE m.id=? ${active ? 'AND '+communityVisible('meetup','m.id') : ''} FOR UPDATE`,
       [id],
     )
     if (!item) throw new HttpError(404, '邀约不存在')
@@ -135,10 +132,10 @@ meetups.put('/:id/attendance', requireAuth, async (req, res) => {
 })
 meetups.delete('/:id', requireAuth, async (req, res) => {
   const id = idInput.parse(req.params.id)
-  const [result] = await db.execute<ResultSetHeader>('DELETE FROM h5_pet_meetups WHERE id=? AND owner_id=?', [
-    id,
-    req.user.id,
-  ])
-  if (!result.affectedRows) throw new HttpError(404, '邀约不存在或无权取消')
+  await transaction(async conn => {
+    const [result] = await conn.execute<ResultSetHeader>('DELETE FROM h5_pet_meetups WHERE id=? AND owner_id=?', [id,req.user.id])
+    if (!result.affectedRows) throw new HttpError(404, '邀约不存在或无权取消')
+    await withdrawReview(conn,'meetup',id)
+  })
   res.json({ ok: true })
 })

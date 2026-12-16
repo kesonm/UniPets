@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { dailyPoints } from '../../../shared/partners.mjs'
+import { dailyPoints as defaultPoints } from '../../../shared/partners.mjs'
 import { claimDailyPoints, setCheckedInToday } from '../lib/companion'
 import { api, go, message, productCover, user } from '../lib/client'
 import { submitAction } from '../lib/page'
@@ -16,6 +16,7 @@ interface RewardPreview {
   unitCents: number
 }
 interface Summary {
+  dailyPoints?: number
   balance: number
   checkedIn: boolean
   day?: string
@@ -29,6 +30,7 @@ const emit = defineEmits<{ close: [] }>()
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六']
 
 const summary = ref<Summary | null>(null)
+const dailyPoints = computed(() => summary.value?.dailyPoints ?? defaultPoints)
 const loading = ref(false)
 const loadError = ref('')
 const loginOpen = ref(false)
@@ -143,7 +145,7 @@ function goRewards() {
           </view>
           <view :class="['hero-status-pill', { done: summary.checkedIn }]">
             <text class="status-dot" aria-hidden="true">{{ summary.checkedIn ? '✓' : '+' }}</text>
-            <text>{{ summary.checkedIn ? '今日已领 ' + dailyPoints + ' 分' : '今日可领 +' + dailyPoints }}</text>
+            <text>{{ summary.checkedIn ? '今日已签到' : '今日可领 +' + dailyPoints }}</text>
           </view>
         </view>
         <text v-else class="hero-sub">坚持签到攒积分，精选好物免费兑</text>
@@ -154,7 +156,7 @@ function goRewards() {
           <view class="guest-box">
             <text class="guest-icon" aria-hidden="true">🐾</text>
             <text class="guest-title">登录后开启每日签到</text>
-            <text class="guest-sub">每天签到可领 {{ dailyPoints }} 积分，可用于兑换商城精选好物</text>
+            <text class="guest-sub">每天签到可领积分，可用于兑换商城精选好物</text>
           </view>
           <button class="checkin-cta" hover-class="cta-pressed" @tap="loginOpen = true">立即登录签到</button>
         </template>

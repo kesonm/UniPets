@@ -37,6 +37,7 @@ export interface EducationTask {
 }
 
 export interface EducationTaskDetail extends EducationTask {
+  canPayOnline?: boolean
   isOwner: boolean
   institutionPhone: string | null
   paidCents: number | null
@@ -242,7 +243,7 @@ export function createEducationTask(body: {
   steps: EducationTaskStep[]
   coverImage?: string | null
 }) {
-  return api<{ id: string }>('/h5/education/tasks', 'POST', body, 45000)
+  return api<{ id: string; reviewStatus?: string }>('/h5/education/tasks', 'POST', body, 45000)
 }
 
 export function deleteEducationTask(id: string) {

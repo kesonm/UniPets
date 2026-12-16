@@ -7,6 +7,7 @@ import { qualificationIds, institutionContent, type QualificationType } from '..
 import { createApp } from '../src/app.js'
 import { db, rows } from '../src/db.js'
 import { config } from '../src/config.js'
+import { approveFixture, clearReviewFixtures } from './review-fixture.js'
 
 test('one store publishes under automatically selected qualifications and retains content on fallback', async () => {
   const server = createApp().listen(0, '127.0.0.1')
@@ -14,11 +15,17 @@ test('one store publishes under automatically selected qualifications and retain
   const addr = server.address()
   assert.ok(addr && typeof addr === 'object')
   const origin = 'http://127.0.0.1:' + addr.port + '/api'
+  // Independent administrator and storefront clients each have a per-IP request budget.
+  const backOffice = createApp().listen(0, '127.0.0.1')
+  await once(backOffice, 'listening')
+  const officeAddress = backOffice.address()
+  assert.ok(officeAddress && typeof officeAddress === 'object')
+  const adminOrigin = 'http://127.0.0.1:' + officeAddress.port + '/api'
   const root = '/h5/catalog/institutions', hub = root + '/qualifications'
   const review = '/admin/stores/institutions/'
   const users: string[] = [], items: string[] = []
   async function request(path: string, cookie = '', method = 'GET', body?: unknown) {
-    const res = await fetch(origin + path, {
+    const res = await fetch((path.startsWith('/admin/') ? adminOrigin : origin) + path, {
       method, body: JSON.stringify(body),
       headers: { Origin: config.origins[0], 'Content-Type': 'application/json', ...(cookie && { Cookie: cookie }) },
     })
@@ -35,6 +42,10 @@ test('one store publishes under automatically selected qualifications and retain
   try {
     const owner = await member(), admin = await member()
     await db.execute('UPDATE users SET is_admin=TRUE WHERE id=?',[admin.id])
+    async function approveSubmission(data: {id:string; reviewStatus:string},kind='catalog') {
+      assert.equal(data.reviewStatus,'pending')
+      await approveFixture(adminOrigin,admin,kind,data.id)
+    }
     const photo='data:image/png;base64,'+(await sharp({create:{width:8,height:8,channels:3,background:'#ceb8a0'}}).png().toBuffer()).toString('base64')
     const ids = new Map<QualificationType,string>()
     const venue = {address:'红谷滩区测试路一号',location:{latitude:28.68,longitude:115.85},cityCode:'360100'}
@@ -63,6 +74,7 @@ test('one store publishes under automatically selected qualifications and retain
       items.push(result.data.id)
       assert.equal(legacy.status, 201)
       assert.equal(result.data.id, legacy.data.id)
+      await approveSubmission(result.data)
       const detail = await request('/h5/catalog/' + result.data.id)
       assert.equal(detail.data.listing.qualificationId, retailGrant)
     }
@@ -71,6 +83,7 @@ test('one store publishes under automatically selected qualifications and retain
     })
     assert.equal(service.status, 201)
     items.push(service.data.id)
+    await approveSubmission(service.data)
     const jobs = {title:'测试岗位',category:'grooming',employmentType:'part-time',salary:'面议',description:'测试内容'}
     const jobIds = new Map<QualificationType, string>()
     const publishedIds = [...items]
@@ -119,6 +132,7 @@ test('one store publishes under automatically selected qualifications and retain
       assert.equal(result.status, 201, type + ': ' + JSON.stringify(result.data))
       const retry = await request('/h5/activities', owner.cookie, 'POST', {...body,storeId:retail.storeId})
       assert.equal(retry.data.id, result.data.id)
+      await approveSubmission(result.data,'activity')
       const detail = (await request('/h5/activities/' + result.data.id)).data.activity
       assert.equal(detail.qualificationId, retailGrant)
       assert.equal(detail.storeId, retail.storeId)
@@ -143,6 +157,7 @@ test('one store publishes under automatically selected qualifications and retain
     const show = await request('/h5/activities',owner.cookie,'POST',{...meeting,storeId:retail.storeId,performanceType:'runway'})
     assert.equal(show.status,201)
     publishedIds.push(show.data.id)
+    await approveSubmission(show.data,'activity')
     assert.ok((await request('/h5/activities?performance=runway')).data.activities.some((a:{id:string})=>a.id===show.data.id))
     const showPath='/h5/activities/'+show.data.id
     const entrant={contactPhone:'0791-12345678',participantRole:'contestant'}
@@ -158,6 +173,7 @@ test('one store publishes under automatically selected qualifications and retain
       })
       assert.equal(posted.status, 201)
       items.push(posted.data.id)
+      await approveSubmission(posted.data)
       publishedIds.push(posted.data.id)
       if (type === 'hotel' || type === 'place') {
         const path='/h5/catalog/travel-bookings/'+posted.data.id
@@ -186,6 +202,7 @@ test('one store publishes under automatically selected qualifications and retain
       assert.equal(publication.status,201,type+': '+JSON.stringify(publication.data))
       const itemId=publication.data.id
       items.push(itemId);publishedIds.push(itemId);testedCategories.add(template.category)
+      await approveSubmission(publication.data)
       const listings=await request('/h5/catalog?module=charity&category='+template.category+'&q='+type)
       assert.ok(listings.data.listings.some((i:{id:string})=>i.id===itemId),type)
       assert.equal((await request('/h5/catalog/'+itemId)).data.listing.institutionContent,type)
@@ -206,6 +223,7 @@ test('one store publishes under automatically selected qualifications and retain
       const created = await request('/h5/education/tasks', owner.cookie, 'POST', {...payload,storeId:retail.storeId})
       assert.equal(created.status, 201)
       publishedIds.push(created.data.id)
+      await approveSubmission(created.data,'task')
       const first = (await request('/h5/education/tasks?qualificationId=' + id + '&page=1')).data
       assert.deepEqual(first.tasks.map((t:{id:string}) => t.id), [created.data.id])
       assert.equal(first.tasks[0].storeId, retail.storeId)
@@ -268,6 +286,9 @@ test('one store publishes under automatically selected qualifications and retain
   } finally {
     server.close()
     server.closeAllConnections()
+    backOffice.close()
+    backOffice.closeAllConnections()
+    await clearReviewFixtures(users)
     for (const id of items) {
       await db.execute('DELETE FROM h5_engagements WHERE item_id=?', [id])
       await db.execute('DELETE FROM h5_catalog_items WHERE id=?', [id])

@@ -1,4 +1,4 @@
-import type { H5Order } from '../../../src/h5/business'
+import { orderSupportInfo, type H5Order } from '../../../src/h5/business.ts'
 
 export const orderShortcuts = [
   { id: 'submitted', label: '待确认', icon: 'account-orders' },
@@ -12,6 +12,6 @@ export type OrderFilter = typeof orderFilters[number]['id']
 
 export function matchesOrderFilter(order: H5Order, filter: OrderFilter) {
   if (filter === 'all') return true
-  if (filter === 'support') return Boolean(order.supportMessage || order.refundState)
+  if (filter === 'support') return Boolean(order.supportMessage || order.refundReview || order.refundState || orderSupportInfo(order).canRefund)
   return order.status === filter
 }

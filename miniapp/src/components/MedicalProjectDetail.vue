@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ContentReport from './ContentReport.vue'
 import { computed, ref, watch } from 'vue'
 import type { Listing } from '../../../src/h5/business'
 import { qualifications } from '../../../shared/institutions.mjs'
@@ -61,6 +62,7 @@ function openProfile() {
       <text class="field-label">项目费用</text><text class="detail-fee">{{ info.fee }}</text>
     </view>
     <text v-if="item.description" class="detail-description">{{ item.description }}</text>
+    <ContentReport v-if="item.storeId" kind="catalog" :source-id="item.id" />
     <image v-for="url in photos" :key="url" class="detail-photo" :src="url" mode="widthFix" lazy-load @tap="emit('preview', url)" />
     <view v-if="item.institutionPhone || item.externalUrl" class="detail-actions">
       <button v-if="item.institutionPhone" class="detail-call" @tap="emit('call')">电话咨询</button>

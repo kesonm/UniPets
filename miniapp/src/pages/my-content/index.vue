@@ -31,6 +31,27 @@ const kindMeta = {
   activity: { label: '线下活动', icon: 'account-appointments' },
 }
 const kindLabel = (item: PersonalContentItem) => (item.contentType && institutionContent[item.contentType]?.label) || kindMeta[item.kind].label
+const reviewing=ref(false)
+const states={approved:'已通过',pending:'待审核',blocked:'平台下架',rejected:'未通过',withdrawn:'已撤回'}
+interface Review {editableText?:string|null;id:number;revision:number;state:keyof typeof states;title:string;submittedAt:string;reason:string;label:string}
+const reviews=ref<Review[]>([])
+function nextReviews(){void run(()=>fetchPage(page.value+1))}
+const correction=ref<{id:number;title:string;text:string}|null>(null)
+function amend(item:Review){
+  correction.value={id:item.id,title:item.title,text:item.editableText??''}
+}
+function appeal(item:Review){
+  const edit=correction.value?.id===item.id?{title:correction.value.title,text:correction.value.text}:undefined
+  if(edit&&!edit.title.trim()){uni.showToast({title:'请填写标题',icon:'none'});return}
+  uni.showModal({title:'提交复核',editable:true,placeholderText:'填写复核说明',success(result){
+    if(!result.confirm||!result.content?.trim())return
+    void run(async()=>{
+      await api('/h5/moderation/'+item.id+'/resubmit','POST',{revision:item.revision,note:result.content!.trim(),edit})
+      correction.value=null
+      await fetchPage(1)
+    })
+  }})
+}
 const tab = ref<PersonalContentTab>('published')
 const items = ref<PersonalContentItem[]>([])
 const page = ref(1)
@@ -38,15 +59,23 @@ const more = ref(false)
 let version = 0
 
 onLoad(options => {
+  reviewing.value=options?.tab==='reviews'
   if (options?.tab === 'likes' || options?.tab === 'favorites' || options?.tab === 'receivedLikes') {
     tab.value = options.tab
   }
-  uni.setNavigationBarTitle({ title: labels[tab.value].title })
+  uni.setNavigationBarTitle({ title: reviewing.value ? "审核进度" : labels[tab.value].title })
 })
 
 async function fetchPage(number: number) {
   const current = ++version
   if (!user.value) return
+  if(reviewing.value){
+    const result=await api<{items:Review[];hasMore:boolean}>('/h5/moderation?page='+number)
+    if(current!==version)return
+    reviews.value=number===1?result.items:reviews.value.concat(result.items)
+    page.value=number;more.value=result.hasMore
+    return
+  }
   const result = await api<{ items: PersonalContentItem[]; hasMore: boolean }>(
     '/h5/posts/mine?tab=' + tab.value + '&page=' + number,
   )
@@ -63,6 +92,7 @@ async function fetchPage(number: number) {
 const { loading, error, refresh } = pageLoad(
   () => fetchPage(1),
   () => {
+    reviews.value=[]
     items.value = []
     more.value = false
     page.value = 1
@@ -120,7 +150,30 @@ function unlike(item: PersonalContentItem) {
 <template>
   <view class="screen my-content-page">
     <LoginCard v-if="!user" />
+    <view v-else-if="reviewing">
+      <LoadState :loading="loading" :error="error || actionError" @retry="refresh"/>
+      <view v-if="!loading && !reviews.length && !error" class="empty">暂无提交记录</view>
+      <view v-for="r in reviews" :key="r.id" class="moderation-record">
+        <view class="moderation-meta"><text>{{r.label}}{{when(r.submittedAt)}}</text><text :class="r.state">{{states[r.state]}}</text></view>
+        <text class="moderation-name">{{r.title}}</text>
+        <text v-if="r.reason">{{r.state==='pending'?'复核说明 · ':''}}{{r.reason}}</text>
+        <view v-if="correction && correction.id===r.id" class="review-edit">
+          <input v-model="correction.title" maxlength="120" placeholder="标题"/>
+          <textarea v-model="correction.text" maxlength="5000" placeholder="正文或课程简介"/>
+          <view class="review-actions">
+            <button :disabled="busy" @tap="correction=null">取消</button>
+            <button :disabled="busy" @tap="appeal(r)">重新提交</button>
+          </view>
+        </view>
+        <view v-else-if="r.state==='blocked'||r.state==='rejected'" class="review-actions">
+          <button v-if="r.editableText!=null" :disabled="busy" @tap="amend(r)">修改内容</button>
+          <button :disabled="busy" @tap="appeal(r)">申请复核</button>
+        </view>
+      </view>
+      <button v-if="more" :disabled="busy" @tap="nextReviews">加载更多</button>
+    </view>
     <template v-else>
+      <button v-if="tab==='published'" class="review-link" @tap="go('my-content',{tab:'reviews'})">审核进度与反馈  ›</button>
       <LoadState :loading="loading && !items.length" :error="error" @retry="refresh" />
 
       <view v-if="items.length" class="post-grid">
@@ -339,4 +392,16 @@ function unlike(item: PersonalContentItem) {
   width: 100%;
   margin-top: 10px;
 }
+</style>
+
+<style scoped>
+.review-link,.moderation-record{padding:16px;margin:0 0 12px;background:white;border-radius:16px;color:#485c39;font-size:14px}
+.review-link{text-align:right}
+.moderation-meta{display:flex;justify-content:space-between;color:#697763;font-size:12px}
+.moderation-name{display:block;font-weight:650;margin:10px 0;color:#22371d;overflow-wrap:anywhere}
+.moderation-record .blocked,.moderation-record .rejected{color:#aa4121}
+.review-edit input,.review-edit textarea{width:100%;box-sizing:border-box;background:#f5f8f3;color:#243624;padding:10px;margin-top:8px;border-radius:8px;font-size:14px}
+.review-edit input{height:44px}.review-edit textarea{height:125px}
+.review-actions{display:flex;justify-content:flex-end;gap:8px}
+.moderation-record button{margin:8px 0 0;width:90px;font-size:13px;background:#edf4e8;color:#335128}
 </style>

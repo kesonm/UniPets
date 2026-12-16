@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ContentReport from '../../components/ContentReport.vue'
+import { showReviewResult, type SubmissionResult } from '../../lib/community-feedback'
 import { publicShare } from '../../lib/public-share'
 import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref } from 'vue'
@@ -15,6 +17,8 @@ import {
 import { pageLoad, submitAction } from '../../lib/page'
 import { useMenuLayout } from '../../lib/tab-page'
 import BrowseLocation from '../../components/BrowseLocation.vue'
+import FloatingDeskPet from '../../components/FloatingDeskPet.vue'
+import UiIcon from '../../components/UiIcon.vue'
 import LoginCard from '../../components/LoginCard.vue'
 import LoadState from '../../components/LoadState.vue'
 
@@ -73,6 +77,11 @@ const { loading, error, refresh } = pageLoad(async () => {
 
 const { run, busy, error: actionError } = submitAction()
 
+function toggleCompose() {
+  actionError.value = ''
+  compose.value = !compose.value
+}
+
 function back() {
   uni.navigateBack({ fail: () => go('activities') })
 }
@@ -92,7 +101,7 @@ function save() {
       throw Error('请填写主题、时间、集合点与详细位置')
     }
     const startsAt = new Date(day.value + 'T' + time.value + ':00+08:00').toISOString()
-    const result = await api<{ id: string }>(endpoint, 'POST', {
+    const result = await api<SubmissionResult & { id: string }>(endpoint, 'POST', {
       requestId,
       title: title.value.trim(),
       venue: venue.value.trim(),
@@ -101,8 +110,10 @@ function save() {
       coordinates: place.value.coordinates,
     })
     requestId = newOrderKey()
-    toast('拼玩邀约已发布')
-    go('meetups', { id: result.id })
+    if (!showReviewResult(result, true)) {
+      toast('拼玩邀约已发布')
+      go('meetups', { id: result.id })
+    }
     compose.value = false
     title.value = ''
     venue.value = ''
@@ -161,25 +172,25 @@ onShareTimeline(share.timeline)
 </script>
 
 <template>
-  <view class="mp-page" :style="layout">
+  <view class="mp-page" :class="{ writing: compose && user }" :style="layout">
     <!-- 顶部深森绿导航栏 -->
     <view class="mp-header">
       <view class="mp-nav">
         <button class="mp-back" aria-label="返回" @tap="back">
           <view class="mp-chevron" />
         </button>
-        <text class="mp-title">{{ id ? '拼玩详情' : '宠友拼玩' }}</text>
-        <button v-if="!id && user" class="mp-mine-pill" @tap="toggleMine">
+        <text class="mp-title">{{ id ? '拼玩详情' : compose && user ? '发起拼玩' : '宠友拼玩' }}</text>
+        <button v-if="!id && user && !compose" class="mp-mine-pill" @tap="toggleMine">
           {{ mine ? '返回附近' : '我的拼玩' }}
         </button>
       </view>
 
-      <view v-if="!id" class="mp-tools">
+      <view v-if="!id && !(compose && user)" class="mp-tools">
         <BrowseLocation v-if="!mine" @change="changeDistrict" />
         <button :class="['mp-tool-btn', { active: nearest }]" @tap="changeSort">
           {{ nearest ? '📍 距离优先' : '📍 按距离排序' }}
         </button>
-        <button class="mp-tool-btn primary" @tap="compose = !compose">
+        <button class="mp-tool-btn primary" @tap="toggleCompose">
           {{ compose ? '收起表单' : '＋ 发起拼玩' }}
         </button>
       </view>
@@ -190,85 +201,107 @@ onShareTimeline(share.timeline)
     <view class="mp-body">
       <LoginCard v-if="!user && (compose || id)" />
 
-      <!-- 发起拼玩卡片表单 -->
-      <view v-if="compose && user" class="mp-compose-card">
-        <text class="mp-card-title">🐾 约附近宠友一起玩</text>
-        <input v-model="title" class="mp-input" maxlength="80" placeholder="拼玩主题，如：周末公园草坪遛狗社交" />
-        <view class="mp-datetime-row">
-          <picker mode="date" class="mp-picker" @change="day = $event.detail.value">
-            <text>{{ day || '📅 选择日期' }}</text>
-          </picker>
-          <picker mode="time" class="mp-picker" @change="time = $event.detail.value">
-            <text>{{ time || '🕒 集合时间' }}</text>
-          </picker>
+      <view v-if="compose && user" class="pub-page">
+        <view class="pub-section">
+          <view class="pub-head">
+            <text class="pub-title">拼玩邀约</text>
+            <text class="pub-count">{{ title.length }} / 80</text>
+          </view>
+          <input v-model="title" class="pub-input" :always-embed="true" maxlength="80"
+            placeholder="写个主题，例如周末公园草坪遛狗" />
+          <text class="pub-label">集合时间</text>
+          <view class="pub-row">
+            <picker mode="date" class="pub-col" :value="day" @change="day = $event.detail.value">
+              <view class="pub-pick">{{ day || '选择日期' }} <UiIcon name="down" :size="11" /></view>
+            </picker>
+            <picker mode="time" class="pub-col" :value="time" @change="time = $event.detail.value">
+              <view class="pub-pick">{{ time || '选择时间' }} <UiIcon name="down" :size="11" /></view>
+            </picker>
+          </view>
+          <text class="pub-label">人数上限 <text class="pub-note">含自己，2–100 人</text></text>
+          <input v-model="capacity" class="pub-input" type="number" :always-embed="true" maxlength="3" placeholder="填写人数" />
         </view>
-        <button class="mp-loc-btn" @tap="openMapPicker(p => (place = p), place)">
-          <text>📍 {{ place?.district.name ? '已选位置：' + place.district.name : '地图选择集合位置（用于距离排序）' }}</text>
-          <text>›</text>
-        </button>
-        <input v-model="venue" class="mp-input" maxlength="120" placeholder="具体集合地点，如：朝阳公园南门草坪" />
-        <view class="mp-cap-row">
-          <text class="mp-cap-label">成团人数上限（含自己）</text>
-          <input v-model="capacity" class="mp-cap-input" type="number" maxlength="3" />
+        <view class="pub-section">
+          <view class="pub-head">
+            <text class="pub-title">集合地点</text>
+            <text class="pub-note">定位用于附近排序</text>
+          </view>
+          <button class="pub-pick mp-loc-btn" @tap="openMapPicker(p => (place = p), place)">
+            <UiIcon name="location" :size="15" />
+            <text class="pub-col">{{ place?.district.name || '通过地图选择集合点' }}</text>
+            <text v-if="place" class="pub-note">重新定位</text>
+            <UiIcon name="right" :size="11" />
+          </button>
+          <text class="pub-label">详细位置</text>
+          <input v-model="venue" class="pub-input" :always-embed="true" :cursor-spacing="96" maxlength="120" placeholder="例如 公园南门入口处" />
         </view>
-        <button class="mp-submit-btn" :disabled="busy" @tap="save">立即发布拼玩邀约</button>
+
+        <view class="pub-footer">
+          <text v-if="actionError" class="pub-error">{{ actionError }}</text>
+          <button class="pub-secondary" :disabled="busy" @tap="toggleCompose">收起</button>
+          <button class="pub-primary" :disabled="busy" :loading="busy" @tap="save">发布拼玩邀约</button>
+        </view>
       </view>
 
-      <LoadState :loading="loading" :error="error" @retry="refresh" />
-      <text v-if="actionError" class="error">{{ actionError }}</text>
+      <template v-else>
+        <LoadState :loading="loading" :error="error" @retry="refresh" />
+        <text v-if="actionError" class="error">{{ actionError }}</text>
 
-      <!-- 拼玩卡片列表 -->
-      <view v-if="items.length" class="mp-list">
-        <view v-for="item in items" :key="item.id" class="mp-card" @tap="!id && go('meetups', { id: item.id })">
-          <view class="mp-card-head">
-            <view class="mp-host">
-              <view class="mp-avatar">{{ (item.host || '宠').slice(0, 1) }}</view>
-              <text class="mp-host-name">{{ item.host }} 发起</text>
+        <!-- 拼玩卡片列表 -->
+        <view v-if="items.length" class="mp-list">
+          <view v-for="item in items" :key="item.id" class="mp-card" @tap="!id && go('meetups', { id: item.id })">
+            <view class="mp-card-head">
+              <view class="mp-host">
+                <view class="mp-avatar">{{ (item.host || '宠').slice(0, 1) }}</view>
+                <text class="mp-host-name">{{ item.host }} 发起</text>
+              </view>
+              <text class="mp-dist">
+                {{ item.meters == null ? item.district : '📍 ' + (item.meters / 1000).toFixed(1) + ' km' }}
+              </text>
             </view>
-            <text class="mp-dist">
-              {{ item.meters == null ? item.district : '📍 ' + (item.meters / 1000).toFixed(1) + ' km' }}
+
+            <text class="mp-item-title">{{ item.title }}</text>
+            <text class="mp-meta">🕒 {{ localTime(item.startsAt) }}</text>
+            <text class="mp-meta">📍 {{ item.district }} · {{ item.venue }}</text>
+            <ContentReport v-if="id && !item.isOwner" kind="meetup" :source-id="item.id" />
+
+            <view class="mp-progress-row">
+              <view class="mp-progress-bar">
+                <view
+                  class="mp-progress-fill"
+                  :style="{ width: Math.min(100, Math.round((item.joined / Math.max(1, item.capacity)) * 100)) + '%' }"
+                />
+              </view>
+              <text class="mp-seats">{{ item.joined }} / {{ item.capacity }} 人</text>
+            </view>
+
+            <text v-if="id && item.isOwner && participants.length" class="mp-participants">
+              已加入宠友：{{ participantNames }}
             </text>
-          </view>
 
-          <text class="mp-item-title">{{ item.title }}</text>
-          <text class="mp-meta">🕒 {{ localTime(item.startsAt) }}</text>
-          <text class="mp-meta">📍 {{ item.district }} · {{ item.venue }}</text>
-
-          <view class="mp-progress-row">
-            <view class="mp-progress-bar">
-              <view
-                class="mp-progress-fill"
-                :style="{ width: Math.min(100, Math.round((item.joined / Math.max(1, item.capacity)) * 100)) + '%' }"
-              />
+            <view class="mp-card-foot">
+              <text class="mp-hint">{{ id ? '到场与发起人碰面即可' : '点开查看详情 ›' }}</text>
+              <button v-if="item.isOwner" class="mp-btn cancel" :disabled="busy" @tap.stop="cancel(item)">取消邀约</button>
+              <button
+                v-else
+                class="mp-btn join"
+                :class="{ joined: item.attending }"
+                :disabled="busy || (!item.attending && item.joined >= item.capacity) || Date.parse(item.startsAt) <= Date.now()"
+                @tap.stop="attend(item)"
+              >
+                {{ item.attending ? '退出拼玩' : item.joined >= item.capacity ? '已满员' : '加入拼玩' }}
+              </button>
             </view>
-            <text class="mp-seats">{{ item.joined }} / {{ item.capacity }} 人</text>
-          </view>
-
-          <text v-if="id && item.isOwner && participants.length" class="mp-participants">
-            已加入宠友：{{ participantNames }}
-          </text>
-
-          <view class="mp-card-foot">
-            <text class="mp-hint">{{ id ? '到场与发起人碰面即可' : '点开查看详情 ›' }}</text>
-            <button v-if="item.isOwner" class="mp-btn cancel" :disabled="busy" @tap.stop="cancel(item)">取消邀约</button>
-            <button
-              v-else
-              class="mp-btn join"
-              :class="{ joined: item.attending }"
-              :disabled="busy || (!item.attending && item.joined >= item.capacity) || Date.parse(item.startsAt) <= Date.now()"
-              @tap.stop="attend(item)"
-            >
-              {{ item.attending ? '退出拼玩' : item.joined >= item.capacity ? '已满员' : '加入拼玩' }}
-            </button>
           </view>
         </view>
-      </view>
 
-      <view v-if="!items.length && !loading && !error" class="mp-empty">
-        <text class="mp-empty-title">{{ id ? '此拼玩邀约已取消' : '当前地区暂无待参加的拼玩' }}</text>
-        <text v-if="!id" class="mp-empty-sub">点击右上角「＋ 发起拼玩」约附近宠友一起遛宠吧</text>
-      </view>
+        <view v-if="!items.length && !loading && !error" class="mp-empty">
+          <text class="mp-empty-title">{{ id ? '此拼玩邀约已取消' : '当前地区暂无待参加的拼玩' }}</text>
+          <text v-if="!id" class="mp-empty-sub">点击右上角「＋ 发起拼玩」约附近宠友一起遛宠吧</text>
+        </view>
+      </template>
     </view>
+    <FloatingDeskPet v-if="!compose" />
   </view>
 </template>
 
@@ -346,83 +379,11 @@ onShareTimeline(share.timeline)
 .mp-tool-btn.primary { background: #f6faf0; color: #20421b; }
 
 .mp-body { padding: 12px 14px 0; }
-.mp-compose-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-bottom: 14px;
-  padding: 14px;
-  border: 1px solid #dce6d2;
-  border-radius: 18px;
-  background: #ffffff;
-}
-.mp-card-title { color: #1f2e1c; font-size: 15px; font-weight: 800; }
-.mp-input {
-  height: 40px;
-  padding: 0 12px;
-  border: 1px solid #e1e8da;
-  border-radius: 11px;
-  background: #f8faf6;
-  font-size: 13px;
-}
-.mp-datetime-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.mp-picker {
-  padding: 9px 12px;
-  border: 1px solid #e1e8da;
-  border-radius: 11px;
-  background: #f8faf6;
-  color: #344a30;
-  font-size: 12.5px;
-  font-weight: 600;
-  text-align: center;
-}
-.mp-loc-btn {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px dashed #b9cfa9;
-  border-radius: 11px;
-  background: #f4f9ef;
-  color: #2d5127;
-  font-size: 12.5px;
-  font-weight: 650;
-  text-align: left;
-}
-.mp-loc-btn::after { border: 0; }
-.mp-cap-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.mp-cap-label { color: #4e5e4a; font-size: 13px; font-weight: 600; }
-.mp-cap-input {
-  width: 68px;
-  height: 36px;
-  text-align: center;
-  border: 1px solid #e1e8da;
-  border-radius: 10px;
-  background: #f8faf6;
-  font-size: 14px;
-  font-weight: 700;
-}
-.mp-submit-btn {
-  width: 100%;
-  min-height: 42px;
-  margin: 2px 0 0;
-  border: 0;
-  border-radius: 12px;
-  background: #2f5127;
-  color: #f4fae9;
-  font-size: 14px;
-  font-weight: 750;
-}
+.mp-page.writing { background: white; padding-bottom: 0 }
+.writing .mp-header { border-radius: 0 }
+.writing .mp-body { padding: 0 }
+.writing .pub-page { min-height: 0 }
+.mp-loc-btn { text-align: left; font-weight: 600; color: var(--pub-green) }
 
 .mp-list { display: flex; flex-direction: column; gap: 12px; }
 .mp-card {

@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import type { H5Post, ServicePost } from '../../../src/h5/types'
 import { api, message } from '../lib/client'
 import { money } from '../lib/cart'
+import UiIcon from './UiIcon.vue'
 
 type Item = NonNullable<H5Post['attachment']>
 type ChoiceItem = Item & { provider?: string; priceCents?: number | null }
@@ -69,12 +70,13 @@ function pick(item: ChoiceItem | null) {
 <template>
   <view class="picker">
     <view class="picker-trigger" @tap="toggle">
-      <text class="picker-badge">🛒</text>
+      <UiIcon name="nav-cart-selected" :size="17" />
       <view class="picker-copy">
-        <text class="picker-label">{{ value ? '已挂车 · ' + value.title : '挂车推荐商品或养护服务（选填）' }}</text>
-        <text class="picker-sub">{{ value ? (value.kind === 'product' ? '商品链接' : '服务链接') : '读者看笔记可直接点进商品或预约服务' }}</text>
+        <text class="picker-label">{{ value ? value.title : '关联商品或服务' }}</text>
+        <text v-if="value" class="picker-sub">{{ value.kind === 'product' ? '商品链接' : '服务链接' }}</text>
       </view>
-      <text class="picker-arrow">{{ open ? '收起' : '选择 ›' }}</text>
+      <text class="picker-arrow">{{ open ? '收起' : value ? '更换' : '选填' }}</text>
+      <UiIcon :name="open ? 'down' : 'right'" :size="12" />
     </view>
 
     <view v-if="open" class="panel">
@@ -115,25 +117,12 @@ function pick(item: ChoiceItem | null) {
   </view>
 </template>
 <style scoped>
-.picker {
-  padding: 12px 0;
-  border-bottom: 1px solid #f0efe9;
-}
+.picker { border-bottom: 1px solid var(--border) }
 .picker-trigger {
   display: flex;
   align-items: center;
-  gap: 9px;
-}
-.picker-badge {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 9px;
-  background: #fff4df;
-  font-size: 14px;
+  gap: 8px;
+  min-height: 54px;
 }
 .picker-copy {
   display: flex;
@@ -156,9 +145,8 @@ function pick(item: ChoiceItem | null) {
 }
 .picker-arrow {
   flex: none;
-  color: #2f6c47;
-  font-size: 12px;
-  font-weight: 650;
+  color: var(--muted);
+  font-size: 14px;
 }
 .panel {
   display: grid;

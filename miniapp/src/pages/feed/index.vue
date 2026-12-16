@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ContentReport from '../../components/ContentReport.vue'
+import { showReviewResult, type SubmissionResult } from '../../lib/community-feedback'
 import { publicShare } from '../../lib/public-share'
 import TimelineShare from '../../components/TimelineShare.vue'
 import { ref, computed, watch } from 'vue'
@@ -256,7 +258,7 @@ function saveFeedDraft() {
 function publish() {
   if (!draftHydrated.value || loading.value || error.value) return
   return run(async () => {
-    const r = await api<{ post: H5Post }>('/h5/posts', 'POST', {
+    const r = await api<SubmissionResult & { post: H5Post }>('/h5/posts', 'POST', {
       petId: petId.value || null,
       assetId: assetId.value || null,
       title: title.value,
@@ -268,7 +270,7 @@ function publish() {
       ...(selectedPet.value?.species === 'other' ? { petType: petType.value } : {}),
     })
     if (draftId.value) await deleteStoreDraft(draftId.value).catch(() => {})
-    uni.redirectTo({ url: '/pages/feed/index?id=' + r.post.id })
+    if (!showReviewResult(r, true)) uni.redirectTo({ url: '/pages/feed/index?id=' + r.post.id })
   })
 }
 function followAuthor() {
@@ -310,10 +312,10 @@ function editStore() {
 }
 function saveStore() {
   return run(async () => {
-    const result = await api<{post:H5Post}>('/h5/posts/'+id.value+'/store','PUT',{storeId:storeId.value || null})
+    const result = await api<SubmissionResult & {post:H5Post}>('/h5/posts/'+id.value+'/store','PUT',{storeId:storeId.value || null})
     current.value = result.post
     editingStore.value = false
-    toast('已更新发布门店')
+    if (!showReviewResult(result, true)) toast('已更新发布门店')
   })
 }
 function react(kind: 'like' | 'favorite') {
@@ -325,9 +327,9 @@ function react(kind: 'like' | 'favorite') {
 }
 function comment() {
   return run(async () => {
-    await api('/h5/posts/' + id.value + '/comments', 'POST', { body: reply.value })
+    const result = await api<SubmissionResult>('/h5/posts/' + id.value + '/comments', 'POST', { body: reply.value })
     reply.value = ''
-    await load()
+    if (!showReviewResult(result)) await load()
   })
 }
 function remove(commentId = '') {
@@ -369,6 +371,12 @@ function previewSelectedPhoto() {
 function togglePhotoAsset(idValue: string) {
   assetId.value = assetId.value === idValue ? '' : idValue
   photoSheetOpen.value = false
+}
+function choosePhotoPet(e: { detail: { value: string | number } }) {
+  const pet = pets.value[Number(e.detail.value)]
+  if (!pet || busy.value) return
+  petId.value = pet.id
+  if (petAssets.value.length) openPhotoSheet()
 }
 function openPhotoSheet() {
   if (!petAssets.value.length) {
@@ -472,6 +480,7 @@ onShareTimeline(share.timeline)
         </button>
         <view class="post-meta-bar">
           <text v-if="current.petName" class="post-meta-chip"># {{ current.petName }}</text>
+          <ContentReport v-if="!owned && !example && mode === 'detail'" kind="post" :source-id="current.id" />
           <text v-if="current.storeId && current.author" class="post-meta-chip">作者 {{ current.author }}</text>
           <text v-if="areaLabel(current.area, current.district)" class="post-meta-chip">
             {{ areaLabel(current.area, current.district) }}
@@ -505,6 +514,7 @@ onShareTimeline(share.timeline)
           <view v-for="c in comments" :key="c.id" class="post-comment-item">
             <view class="post-comment-head">
               <text class="post-comment-author">{{ c.author }}</text>
+              <ContentReport v-if="!myComments.includes(c.id)" kind="postComment" :source-id="c.id" />
               <button v-if="myComments.includes(c.id)" class="post-comment-del" :disabled="busy" @tap="remove(c.id)">
                 删除
               </button>
@@ -562,172 +572,80 @@ onShareTimeline(share.timeline)
     </template>
   </view>
 
-  <!-- 发动态（极简全白参考布局） -->
-  <view v-else-if="mode === 'write'" class="compose-page" :style="layout">
-    <view class="compose-top-bar">
-      <view class="compose-top-inner">
-        <button class="post-back-btn" aria-label="返回" @tap="back">
-          <view class="post-back-chevron" />
-        </button>
-        <view class="compose-top-spacer" />
-        <button
-          v-if="user && storeId && !error"
-          id="save-feed-draft"
-          class="compose-top-draft-btn"
-          :disabled="busy || loading || !hasFeedDraft"
-          @tap="saveFeedDraft"
-        >
-          <view class="compose-draft-icon" />
-          <text>存草稿</text>
-        </button>
+  <view v-else-if="mode === 'write'" class="story-studio" :style="layout">
+    <view class="studio-nav">
+      <view class="studio-nav-row">
+        <button class="studio-back" aria-label="返回" @tap="back"><view class="studio-chevron" /></button>
+        <text>{{ nonDetailTitle }}</text>
       </view>
     </view>
-
-    <view v-if="loading || error || actionError || !user" class="compose-state-wrap">
+    <view v-if="loading || error || !user" class="studio-state">
       <LoadState :error="error" :loading="loading" @retry="refresh" />
-      <text v-if="actionError" class="error">{{ actionError }}</text>
       <LoginCard v-if="!user" />
     </view>
 
-    <template v-if="user && !error && draftHydrated">
-      <view class="compose-main">
-        <!-- 顶部方形图 + 灰底加号 -->
-        <view class="compose-media-row">
-          <view v-if="assetId" class="compose-media-tile">
-            <image
-              v-if="selectedPhotoThumb"
-              class="compose-media-img"
-              :src="selectedPhotoThumb"
-              mode="aspectFill"
-              @tap="previewSelectedPhoto"
-            />
-            <view v-else class="compose-media-loading"><UiIcon name="picture" :size="24" /></view>
-            <button
-              class="compose-media-remove"
-              aria-label="移除配图"
-              :disabled="busy"
-              @tap.stop="assetId = ''"
-            >
-              ×
-            </button>
-          </view>
-
-          <button
-            id="compose-pick-photo"
-            class="compose-plus-tile"
-            aria-label="添加图片"
-            :disabled="busy"
-            @tap="openPhotoSheet"
-          >
-            <view class="plus-cross" />
-          </button>
+    <view v-if="user && !error && draftHydrated" class="pub-page">
+      <view class="pub-byline" :class="{ 'studio-switch': stores.length > 1 }">
+        <UiIcon :name="storeId ? 'entry-shop' : 'account-avatar'" :size="18" />
+        <view v-if="stores.length > 1" class="pub-name">
+          <ChoiceField v-model="storeId" :options="stores" appearance="text" :disabled="busy" />
         </view>
-
-        <!-- 无边框标题与正文 -->
-        <view class="compose-title-box">
-          <input
-            id="compose-feed-title"
-            v-model="title"
-            class="compose-title-input"
-            :always-embed="true"
-            maxlength="100"
-            placeholder="添加标题"
-            placeholder-style="color: #b5b2ac; font-weight: 500;"
-            :disabled="busy"
-          />
-        </view>
-
-        <textarea
-          id="compose-feed-body"
-          v-model="body"
-          class="compose-body-textarea"
-          maxlength="3000"
-          placeholder="添加正文"
-          placeholder-style="color: #b5b2ac;"
-          :disabled="busy"
-        />
-
-        <!-- 底部属性列表：标记地点 + 选择宠物（选填） + 可选门店 -->
-        <view class="compose-rows">
-          <view class="compose-row" @tap="choosePostLocation">
-            <view class="compose-row-icon"><UiIcon name="location" :size="17" /></view>
-            <text class="compose-row-label">标记地点</text>
-            <view class="compose-row-right">
-              <text v-if="postLocation" class="compose-row-val">
-                {{ areaLabel(null, postLocation.district) }}
-              </text>
-              <button
-                v-if="postLocation"
-                class="compose-clear-loc"
-                aria-label="清除地点"
-                @tap.stop="postLocation = null"
-              >
-                ×
-              </button>
-              <UiIcon v-else name="right" :size="12" />
-            </view>
-          </view>
-
-          <view class="compose-row">
-            <view class="compose-row-icon"><UiIcon name="account-pets" :size="17" /></view>
-            <text class="compose-row-label">关联宠物（选填）</text>
-            <view class="compose-row-right">
-              <ChoiceField
-                v-if="pets.length"
-                v-model="petId"
-                :options="petOptions"
-                appearance="text"
-                :disabled="busy"
-              />
-              <button v-else class="compose-add-pet-btn" @tap="go('pet-edit')">添加宠物 ›</button>
-            </view>
-          </view>
-
-          <view v-if="selectedPet?.species === 'other'" class="compose-row">
-            <view class="compose-row-icon"><UiIcon name="entry-friends" :size="17" /></view>
-            <text class="compose-row-label">宠物类型</text>
-            <view class="compose-row-right">
-              <view class="compose-setting-pills">
-                <button
-                  v-for="pt in otherPetTypes"
-                  :key="pt.id"
-                  :class="['compose-mini-pill', { active: petType === pt.id }]"
-                  :disabled="busy"
-                  @tap="petType = pt.id"
-                >
-                  {{ pt.label }}
-                </button>
-              </view>
-            </view>
-          </view>
-
-          <ListingAttachment v-model="attachment" />
-          <view v-if="stores.length > 1" class="compose-row">
-            <view class="compose-row-icon"><UiIcon name="entry-shop" :size="17" /></view>
-            <text class="compose-row-label">发布身份</text>
-            <view class="compose-row-right">
-              <ChoiceField
-                v-model="storeId"
-                :options="stores"
-                appearance="text"
-                :disabled="busy"
-              />
-            </view>
-          </view>
-        </view>
+        <text v-else class="pub-name">{{ user.displayName || '个人发布' }}</text>
+        <text class="pub-note">发布身份</text>
       </view>
-
-      <!-- 底部单一醒目主按钮 -->
-      <view class="compose-bottom-bar">
-        <button
-          id="publish-feed-post"
-          class="compose-publish-btn"
-          :loading="busy"
-          :disabled="busy || loading || !title.trim()"
-          @tap="publish"
-        >
-          发布动态
+      <view class="pub-section">
+        <view class="pub-head">
+          <text class="pub-title">关联宠物</text>
+          <view v-if="pets.length" class="pet-select">
+            <ChoiceField v-model="petId" :options="petOptions" appearance="text" :disabled="busy" />
+          </view>
+          <button v-else class="text-button" @tap="go('pet-edit')">添加宠物 ›</button>
+        </view>
+        <view v-if="selectedPet?.species === 'other'" class="pub-tags pet-kind">
+          <button v-for="pt in otherPetTypes" :key="pt.id" class="pub-chip"
+            :class="{ selected: petType === pt.id }" :disabled="busy" @tap="petType = pt.id">{{ pt.label }}</button>
+        </view>
+        <view v-if="assetId" class="pub-row">
+          <view class="photo-tile">
+            <image v-if="selectedPhotoThumb" class="photo-thumb" :src="selectedPhotoThumb"
+              mode="aspectFill" @tap="previewSelectedPhoto" />
+            <UiIcon v-else name="picture" :size="24" />
+            <button class="remove-photo" aria-label="移除配图" :disabled="busy" @tap.stop="assetId = ''">×</button>
+          </view>
+          <button id="compose-pick-photo" class="text-button" :disabled="busy" @tap="openPhotoSheet">更换配图</button>
+        </view>
+        <button v-else-if="!pets.length || petId" id="compose-pick-photo"
+          class="studio-media-add" :disabled="busy" @tap="openPhotoSheet">
+          <view class="studio-media-icon"><UiIcon name="picture" :size="24" /></view>
+          <view>添加档案照片<text class="studio-media-note">{{ petAssets.length ? '选择一张作为动态配图' : '去宠物档案添加照片' }}</text></view>
         </button>
+        <picker v-else id="compose-pick-photo" :range="pets" range-key="name" :disabled="busy" @change="choosePhotoPet">
+          <view class="studio-media-add">
+            <view class="studio-media-icon"><UiIcon name="picture" :size="24" /></view>
+            <view>添加档案照片<text class="studio-media-note">先选宠物，也可以只发文字</text></view>
+          </view>
+        </picker>
+      </view>
+      <input id="compose-feed-title" v-model="title" class="studio-title" :always-embed="true" maxlength="100"
+        placeholder="给动态起个标题" placeholder-style="color: #879182;" :cursor-spacing="90" :disabled="busy" />
+      <textarea id="compose-feed-body" v-model="body" class="studio-body" maxlength="3000" :cursor-spacing="90"
+        placeholder="分享你和宠物的日常，或聊聊养宠心得…" placeholder-style="color: #879182;" :disabled="busy" />
+      <text class="studio-counter pub-count">{{ body.length }} / 3000</text>
+
+      <view class="studio-option" @tap="choosePostLocation">
+        <UiIcon name="location" :size="17" />
+        <text>标记地点</text>
+        <text class="studio-value">{{ postLocation ? areaLabel(null, postLocation.district) : '选填' }}</text>
+        <button v-if="postLocation" class="clear-location" aria-label="清除地点" @tap.stop="postLocation = null">×</button>
+        <UiIcon v-else name="right" :size="12" />
+      </view>
+      <ListingAttachment v-model="attachment" />
+      <view class="pub-footer">
+        <text v-if="actionError" class="pub-error">{{ actionError }}</text>
+        <button v-if="storeId" id="save-feed-draft" class="pub-secondary"
+          :disabled="busy || loading || !hasFeedDraft" @tap="saveFeedDraft">存草稿</button>
+        <button id="publish-feed-post" class="pub-primary" :loading="busy"
+          :disabled="busy || loading || !title.trim()" @tap="publish">发布动态</button>
       </view>
 
       <!-- 选择宠物档案照片底部弹层 -->
@@ -760,7 +678,7 @@ onShareTimeline(share.timeline)
           </scroll-view>
         </view>
       </view>
-    </template>
+    </view>
   </view>
 
   <!-- 列表 / 我的 模式 -->
@@ -844,6 +762,7 @@ onShareTimeline(share.timeline)
   </view>
 </template>
 
+<style scoped src="../story-editor.css"></style>
 <style scoped>
 .follow-pill {
   display: inline-flex;
@@ -1402,278 +1321,35 @@ onShareTimeline(share.timeline)
   font-size: 12.5px;
 }
 
-/* 发动态：极简全白布局 */
-.compose-page {
-  min-height: 100vh;
-  background: #ffffff;
-  padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px));
-}
-.compose-top-bar {
-  position: sticky;
-  top: 0;
-  z-index: 30;
-  padding-top: var(--tab-start, 44px);
-  padding-right: var(--tab-clearance, 96px);
-  padding-left: 10px;
-  padding-bottom: 6px;
-  background: rgba(255, 255, 255, 0.98);
-}
-.compose-top-inner {
+.pet-select { max-width: 58%; min-width: 0 }
+.pet-kind { margin-bottom: 12px }
+.photo-tile {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: var(--tab-row-height, 40px);
-}
-.compose-top-spacer {
-  flex: 1;
-}
-.compose-top-draft-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 32px;
-  padding: 0 12px;
-  border: 1px solid #e6e4de;
-  border-radius: 999px;
-  background: #ffffff;
-  color: #36332d;
-  font-size: 12.5px;
-  font-weight: 700;
-}
-.compose-draft-icon {
-  width: 14px;
-  height: 14px;
-  background-position: center;
-  background-repeat: no-repeat;
-  background-size: contain;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2336332d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12h-6l-2 3h-4l-2-3H2'/%3E%3Cpath d='M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z'/%3E%3C/svg%3E");
-}
-.compose-state-wrap {
-  padding: 8px 16px 0;
-}
-
-.compose-main {
-  padding: 10px 16px 0;
-}
-.compose-media-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 18px;
-}
-.compose-media-tile {
+  justify-content: center;
   position: relative;
-  width: 88px;
-  height: 88px;
-  flex: none;
-}
-.compose-media-img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: 12px;
-  border: 1px solid #f0eee9;
-}
-.compose-media-loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  border-radius: 12px;
-  background: #f5f5f5;
-}
-.compose-media-remove {
-  position: absolute;
-  top: -6px;
-  right: -6px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 21px;
-  height: 21px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: rgba(30, 28, 24, 0.72);
-  color: #fff;
-  font-size: 13px;
-  line-height: 1;
-}
-.compose-plus-tile {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 88px;
-  height: 88px;
-  padding: 0;
-  border: 0;
-  border-radius: 12px;
-  background: #f5f5f5;
-}
-.plus-cross {
-  position: relative;
-  width: 24px;
-  height: 24px;
-}
-.plus-cross::before,
-.plus-cross::after {
-  content: '';
-  position: absolute;
-  background: #b8b6b0;
-  border-radius: 2px;
-}
-.plus-cross::before {
-  top: 11px;
-  left: 0;
-  width: 24px;
-  height: 2px;
-}
-.plus-cross::after {
-  top: 0;
-  left: 11px;
-  width: 2px;
-  height: 24px;
-}
-
-.compose-title-box {
-  padding: 6px 0 12px;
-  border-bottom: 1px solid #f2f1ed;
-}
-.compose-title-input {
-  width: 100%;
-  height: 32px;
-  min-height: 32px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #1f1d1a;
-  font-size: 18px;
-  font-weight: 750;
-}
-.compose-body-textarea {
-  width: 100%;
-  min-height: 180px;
-  padding: 14px 0;
-  border: 0;
-  background: transparent;
-  color: #2b2925;
-  font-size: 15px;
-  line-height: 1.65;
-}
-
-.compose-rows {
-  margin-top: 8px;
-  border-top: 1px solid #f2f1ed;
-}
-.compose-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 52px;
-  border-bottom: 1px solid #f2f1ed;
-}
-.compose-row-icon {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-}
-.compose-row-label {
-  flex: none;
-  color: var(--ink);
-  font-size: 14.5px;
-  font-weight: 600;
-}
-.compose-required {
-  margin-left: -4px;
-  color: #e04a3a;
-  font-size: 14px;
-  font-weight: 700;
-}
-.compose-row-right {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  min-width: 0;
-}
-.compose-row-val {
+  width: 96px;
+  height: 96px;
+  background: var(--pub-fill);
+  border-radius: 14px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: #5c574d;
-  font-size: 13.5px;
-  font-weight: 600;
 }
-.compose-clear-loc {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
+.photo-thumb { width: 100%; height: 100% }
+.remove-photo, .clear-location {
+  margin: 0;
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: #eceae4;
-  color: #6b6355;
-  font-size: 12px;
-  line-height: 1;
+  background: #edf2e9;
+  color: var(--pub-green);
+  width: 26px;
+  height: 26px;
+  line-height: 24px;
+  font-size: 18px;
+  font-weight: 400;
 }
-.compose-add-pet-btn {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--accent-ink);
-  font-size: 13px;
-  font-weight: 700;
-}
-.compose-setting-pills {
-  display: flex;
-  gap: 6px;
-}
-.compose-mini-pill {
-  min-height: 28px;
-  padding: 2px 11px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--accent-wash);
-  color: #6b6355;
-  font-size: 12px;
-  font-weight: 700;
-}
-.compose-mini-pill.active {
-  border-color: transparent;
-  background: var(--accent);
-  color: var(--ink);
-  font-weight: 800;
-}
-
-.compose-bottom-bar {
-  position: fixed;
-  z-index: 40;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px));
-  background: rgba(255, 255, 255, 0.98);
-}
-.compose-publish-btn {
-  width: 100%;
-  min-height: 46px;
-  border: 0;
-  border-radius: 999px;
-  background: linear-gradient(180deg, var(--accent-header) 0%, var(--accent) 100%);
-  color: var(--ink);
-  font-size: 15.5px;
-  font-weight: 800;
-}
-
+.remove-photo { position: absolute; top: 4px; right: 4px; background: rgba(26,38,24,.68); color: white }
+.story-studio .modal-scrim { padding: 0 }
 .photo-sheet {
   max-width: 500px;
   width: 100%;

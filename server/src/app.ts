@@ -1,3 +1,5 @@
+import {publicSettingsRouter} from './admin-home.js'
+import { reviewMine } from './admin-reviews.js'
 import express, { type ErrorRequestHandler } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { ZodError } from 'zod'
@@ -67,6 +69,8 @@ export function createApp(privateRoutes = apiRouter) {
   app.use('/api/auth',authRouter)
   app.use('/api/admin',adminRouter)
   app.use('/api/h5/payments', paymentsRouter)
+  app.use('/api/h5/moderation',reviewMine)
+  app.use('/api/h5/home-settings',publicSettingsRouter)
   app.use('/api/h5',h5Router)
   app.use('/api/companion',requireAuth,companionRouter)
   app.use('/api',requireAuth,privateRoutes)

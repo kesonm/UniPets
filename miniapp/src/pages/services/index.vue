@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ContentReport from '../../components/ContentReport.vue'
+import { showReviewResult, type SubmissionResult } from '../../lib/community-feedback'
 import { publicShare } from '../../lib/public-share'
 import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, nextTick, ref } from 'vue'
@@ -258,10 +260,11 @@ async function like(item: ServicePost) {
 const { run, busy, error: replyError } = submitAction()
 function comment() {
   return run(async () => {
-    const result = await api<{ comment: H5Comment }>(endpoint + '/' + id.value + '/comments', 'POST', { body: reply.value })
+    const result = await api<SubmissionResult & { comment: H5Comment }>(endpoint + '/' + id.value + '/comments', 'POST', { body: reply.value })
+    reply.value = ''
+    if (showReviewResult(result)) return
     comments.value = [result.comment, ...comments.value]
     if (post.value) post.value = { ...post.value, commentCount: post.value.commentCount + 1 }
-    reply.value = ''
   })
 }
 
@@ -409,6 +412,7 @@ onShareTimeline(share.timeline)
       <view class="card service-contact">
         <button v-if="phone" id="call-service" class="primary" @tap="call">联系电话 {{ post.phone }}</button>
         <text v-else class="sub">商家暂未填写联系电话</text>
+        <ContentReport kind="catalog" :source-id="post.id" />
       </view>
       <view id="service-comments" class="card">
         <text class="heading">评论 {{ post.commentCount }}</text>
@@ -421,6 +425,7 @@ onShareTimeline(share.timeline)
         <view v-for="item in comments" :key="item.id" class="line">
           <text class="sub">{{ item.author }} · {{ item.createdAt.slice(0, 10) }}</text>
           <text class="body">{{ item.body }}</text>
+          <ContentReport kind="serviceComment" :source-id="item.id" />
         </view>
         <text v-if="!comments.length" class="empty">暂无评论</text>
       </view>

@@ -135,7 +135,8 @@ async function change(path:string,body:unknown) {
         <div><strong>{{ order.id.slice(0,8).toUpperCase() }} · {{ order.pointsSpent ? order.pointsSpent+' 积分兑换' : '¥'+amount(order.totalCents) }}</strong><span class="h5-pill">{{ orderNames[order.status] }}</span></div>
         <div v-for="item in order.items" :key="item.itemId" class="h5-order-line"><strong>{{ item.title }}</strong><small>{{ item.provider }} · ×{{ item.quantity }}</small></div>
         <p v-if="order.supportMessage">{{ order.supportMessage }}</p>
-        <div class="h5-business-actions">
+        <p v-if="order.refundReview==='pending'">退款申请待审核，请在管理后台的「商品订单」中处理。</p>
+        <div v-else class="h5-business-actions">
           <button v-if="order.status==='submitted'" type="button" class="h5-small-primary" :disabled="busy" @click="change('orders/'+order.id,{action:'confirm'})">确认接单</button>
           <button v-if="order.status==='confirmed'" type="button" class="h5-small-primary" :disabled="busy" @click="change('orders/'+order.id,{action:'complete'})">标记履约完成</button>
           <button v-if="order.supportMessage&&!order.supportResolved" type="button" class="h5-text-button" :disabled="busy" @click="change('orders/'+order.id,{action:'resolve-support'})">售后已处理</button>

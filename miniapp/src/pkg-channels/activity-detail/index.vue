@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ContentReport from '../../components/ContentReport.vue'
 import { publicShare } from '../../lib/public-share'
 import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref, watch } from 'vue'
@@ -31,6 +32,7 @@ const phoneKey = (id: string) => 'petcloud.activity.contactPhone.' + id
 const layout = useMenuLayout()
 const activityId = ref('')
 const activity = ref<OfflineActivity | null>(null)
+const paymentUnavailable = computed(() => !!activity.value?.priceCents && activity.value.canPayOnline === false)
 const pets = ref<Pet[]>([])
 const roster = ref<ActivityRosterItem[]>([])
 const showRoster = ref(false)
@@ -153,7 +155,7 @@ function copyCode(code: string) {
 }
 
 function openSignupSheet() {
-  if (!activity.value) return
+  if (!activity.value || paymentUnavailable.value) return
   if (!user.value) {
     loginDialog.value = true
     return
@@ -350,6 +352,7 @@ onShareTimeline(share.timeline)
       <view class="ad-card">
         <text class="ad-sec-title">活动介绍</text>
         <text class="ad-desc">{{ activity.description }}</text>
+        <ContentReport v-if="!activity.isPublisher" kind="activity" :source-id="activity.id" />
 
         <view v-if="activity.safetyTags.length" class="ad-safety">
           <text class="ad-safety-title">入场须知</text>
@@ -406,14 +409,14 @@ onShareTimeline(share.timeline)
       </view>
       <button
         class="sb-btn"
-        :class="{ disabled: activity.status !== 'open' }"
-        :disabled="activity.status !== 'open'"
+        :class="{ disabled: activity.status !== 'open' || paymentUnavailable }"
+        :disabled="activity.status !== 'open' || paymentUnavailable"
         @tap="openSignupSheet"
       >
         {{
           activity.status !== 'open'
             ? activityStatusLabels[activity.status]
-            : activity.priceCents > 0
+            : paymentUnavailable ? '暂未开通支付' : activity.priceCents > 0
               ? `预约报名 · ${formatActivityFee(activity.priceCents)}`
               : '立即免费报名'
         }}

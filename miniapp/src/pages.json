@@ -56,7 +56,7 @@
       "path": "pages/stores/index",
       "style": {
         "navigationBarTitleText": "发布服务帖",
-        "navigationBarBackgroundColor": "#f6f8f2"
+        "navigationBarBackgroundColor": "#ffffff"
       }
     },
     {
@@ -73,7 +73,7 @@
     },
     {
       "path": "pages/institution-publish/index",
-      "style": { "navigationBarTitleText": "门店发布", "navigationBarBackgroundColor": "#f6f8f2" }
+      "style": { "navigationBarTitleText": "门店发布", "navigationBarBackgroundColor": "#ffffff" }
     },
     {
       "path": "pages/institution/index",
@@ -98,7 +98,7 @@
       "path": "pages/store-product/index",
       "style": {
         "navigationBarTitleText": "发布商品",
-        "navigationBarBackgroundColor": "#f6f8f2"
+        "navigationBarBackgroundColor": "#ffffff"
       }
     },
     {
@@ -313,8 +313,8 @@
           "path": "activity-edit/index",
           "style": {
             "navigationBarTitleText": "发布线下活动",
-            "navigationBarBackgroundColor": "#f6f8f2",
-            "backgroundColor": "#f6f8f2"
+            "navigationBarBackgroundColor": "#ffffff",
+            "backgroundColor": "#ffffff"
           }
         },
         {
@@ -348,8 +348,8 @@
           "path": "education-task-edit/index",
           "style": {
             "navigationBarTitleText": "发布学习任务",
-            "navigationBarBackgroundColor": "#f6f4ee",
-            "backgroundColor": "#f6f4ee"
+            "navigationBarBackgroundColor": "#ffffff",
+            "backgroundColor": "#ffffff"
           }
         },
         {

@@ -6,6 +6,7 @@ import { employmentTypes, jobCategories, jobCategoryLabel, jobCategoryMaxLength,
 import { requireStorePublisher } from '../../lib/stores'
 import { usePublicationKey } from '../../lib/publication-key'
 import LoadState from '../../components/LoadState.vue'
+import FloatingDeskPet from '../../components/FloatingDeskPet.vue'
 import LoginCard from '../../components/LoginCard.vue'
 import PostPhotoPicker from '../../components/PostPhotoPicker.vue'
 import UiIcon from '../../components/UiIcon.vue'
@@ -194,12 +195,12 @@ async function more() {
 </script>
 
 <template>
-  <view class="screen recruiting-page">
+  <view :class="showForm && storeReady && !error ? 'pub-page' : 'screen recruiting-page'">
     <LoginCard v-if="!user" />
     <template v-else>
       <LoadState :loading="loading" :error="error" @retry="refresh" />
       <template v-if="store && !error">
-        <view class="store-recruiting-summary">
+        <view v-if="!showForm || !storeReady" class="store-recruiting-summary">
           <view class="store-summary-main">
             <text class="store-summary-name grow">{{ store.name }}</text>
             <button v-if="storeReady && !showForm" id="new-store-job" class="small primary start-job" :disabled="busy || loading" @tap="startJob">
@@ -212,54 +213,72 @@ async function more() {
           <text v-if="store.phone" class="store-summary-phone">{{ store.phone }}</text>
           <text v-if="!storeReady" class="sub">{{ !store.enabled ? '当前门店暂不可招聘' : '请先完善门店城市、地址和联系电话' }}</text>
         </view>
-        <view v-if="showForm && storeReady" class="store-job-form">
-          <text class="job-form-heading">发布岗位</text>
-          <view class="job-field">
-            <label for="store-job-title" class="label">岗位名称</label>
-            <input id="store-job-title" v-model="form.title" :always-embed="true" maxlength="80" placeholder="例如宠物美容师" :disabled="busy" />
+        <template v-if="showForm && storeReady">
+          <view class="pub-byline">
+            <UiIcon name="channel-jobs" :size="24" />
+            <text class="pub-name">{{ store.name }}</text>
+            <text class="pub-note">{{ draftId ? '编辑草稿' : '门店招聘' }}</text>
           </view>
-          <view class="job-field">
-            <label for="store-job-category" class="label">岗位类别</label>
+          <view class="pub-section">
+            <PostPhotoPicker v-model="photos" v-model:choosing="choosingPhoto" label="招聘配图" appearance="publish" :disabled="busy" />
+          </view>
+          <view class="pub-section">
+            <view class="pub-head">
+              <text class="pub-title">岗位信息</text>
+              <text class="pub-note">以下均为必填</text>
+            </view>
+            <label for="store-job-title" class="pub-label">岗位名称</label>
+            <input id="store-job-title" class="pub-input" v-model="form.title" :always-embed="true" maxlength="80"
+              placeholder="例如 宠物美容师" :disabled="busy" />
+
+            <label for="store-job-category" class="pub-label">岗位类别</label>
             <view class="category-entry">
-              <input id="store-job-category" v-model="form.category" :always-embed="true" :maxlength="jobCategoryMaxLength"
+              <input id="store-job-category" class="pub-input" v-model="form.category" :always-embed="true" :maxlength="jobCategoryMaxLength"
                 placeholder="输入或选择类别" :disabled="busy" />
               <picker id="store-job-category-picker" mode="selector" :range="categoryOptions" range-key="label"
                 :value="categoryIndex" :disabled="busy" aria-label="选择常用岗位类别" @change="chooseCategory">
                 <view class="category-trigger">常用类别 <UiIcon name="down" :size="12" /></view>
               </picker>
             </view>
-          </view>
-          <view class="job-field store-job-form-grid">
-            <view>
-              <text class="label">用工类型</text>
-              <view class="employment-options" role="group" aria-label="用工类型">
-                <button v-for="option in typeOptions" :id="'store-job-type-'+option.id" :key="option.id"
-                  :class="['employment-option', { selected: form.employmentType === option.id }]"
-                  :aria-pressed="form.employmentType === option.id" :disabled="busy" @tap="form.employmentType = option.id">
-                  {{ option.label }}
-                </button>
-              </view>
+
+            <text class="pub-label">用工类型</text>
+            <view class="pub-tags employment-options" role="group" aria-label="用工类型">
+              <button v-for="option in typeOptions" :id="'store-job-type-'+option.id" :key="option.id"
+                class="pub-chip" :class="{ selected: form.employmentType === option.id }"
+                :aria-pressed="form.employmentType === option.id" :disabled="busy" @tap="form.employmentType = option.id">
+                {{ option.label }}
+              </button>
             </view>
-            <view>
-              <label for="store-job-salary" class="label">薪资待遇</label>
-              <input id="store-job-salary" v-model="form.salary" :always-embed="true" maxlength="40" placeholder="例如 5000 元/月" :disabled="busy" />
+
+            <label for="store-job-salary" class="pub-label">薪资待遇</label>
+            <input id="store-job-salary" class="pub-input" v-model="form.salary" :always-embed="true" maxlength="40"
+              :placeholder="form.employmentType === 'part-time' ? '例如 30 元/小时' : '例如 5000–7000 元/月'" :disabled="busy" />
+            <label for="store-job-description" class="pub-label">岗位职责与要求</label>
+            <textarea id="store-job-description" class="pub-area" v-model="form.description" maxlength="2000" :cursor-spacing="96"
+              placeholder="介绍工作内容、任职要求和工作时间" :disabled="busy" />
+            <text class="pub-count field-count">{{ form.description.length }} / 2000</text>
+          </view>
+
+          <view class="pub-section">
+            <view class="pub-head">
+              <text class="pub-title">工作地点与电话</text>
+              <text class="pub-note">来自门店资料</text>
+            </view>
+            <view class="pub-row job-detail">
+              <UiIcon name="location" :size="14" />
+              <text>{{ [jobCityLabel(store.cityCode), store.address].filter(Boolean).join(' · ') }}</text>
+            </view>
+            <view class="pub-row job-detail">
+              <UiIcon name="account-help" :size="14" /><text>{{ store.phone }}</text>
             </view>
           </view>
-          <view class="job-field job-description-field">
-            <label for="store-job-description" class="label">岗位职责与要求</label>
-            <textarea id="store-job-description" v-model="form.description" maxlength="2000"
-              placeholder="填写工作内容、任职要求和工作时间" :disabled="busy" />
-          </view>
-          <view class="job-form-photos">
-            <PostPhotoPicker v-model="photos" v-model:choosing="choosingPhoto" label="招聘配图" appearance="plain" :disabled="busy" />
-          </view>
-          <text v-if="actionError" class="error">{{ actionError }}</text>
-          <view class="job-form-actions">
+          <view class="pub-footer">
+            <text v-if="actionError" class="pub-error">{{ actionError }}</text>
             <button class="text-button job-form-cancel" :disabled="busy || choosingPhoto" @tap="showForm=false">取消</button>
-            <button id="save-job-draft" class="job-form-draft" :disabled="busy || loading || choosingPhoto || !hasJobDraft" @tap="saveJobDraft">存草稿</button>
-            <button id="submit-store-job" class="primary" :disabled="busy || loading || choosingPhoto || !canSubmit" :loading="busy" @tap="submit">提交审核</button>
+            <button id="save-job-draft" class="pub-secondary" :disabled="busy || loading || choosingPhoto || !hasJobDraft" @tap="saveJobDraft">存草稿</button>
+            <button id="submit-store-job" class="pub-primary" :disabled="busy || loading || choosingPhoto || !canSubmit" :loading="busy" @tap="submit">提交审核</button>
           </view>
-        </view>
+        </template>
         <template v-else>
           <text v-if="actionError" class="error">{{ actionError }}</text>
           <view v-for="job in jobs" :key="job.id" class="recruiting-job">
@@ -280,6 +299,7 @@ async function more() {
         </template>
       </template>
     </template>
+    <FloatingDeskPet v-if="!showForm" />
   </view>
 </template>
 
@@ -288,6 +308,7 @@ page { background: #fff; }
 </style>
 
 <style scoped>
+.field-count { display: block; text-align: right; margin-top: 4px }
 .recruiting-page { padding: 14px 20px calc(22px + env(safe-area-inset-bottom, 0px)); }
 .store-recruiting-summary { padding-bottom: 14px; border-bottom: 1px solid var(--border); }
 .store-summary-main, .store-summary-address { display: flex; align-items: center; gap: 6px; }
@@ -299,54 +320,28 @@ page { background: #fff; }
 .store-recruiting-summary .sub { margin-top: 6px; }
 .start-job { display: flex; align-items: center; gap: 4px; flex: none; }
 
-.job-form-heading { display: block; margin: 14px 0 3px; font-size: 21px; font-weight: 800; }
-.job-field { padding-top: 11px; border-bottom: 1px solid var(--border); }
-.job-field .label { margin: 0; color: var(--muted); }
-.job-field input, .job-field textarea {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-.job-field input { height: 41px; }
-.job-description-field textarea { height: 78px; margin-top: 8px; line-height: 1.5; }
-.store-job-form-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 14px; }
-.employment-options {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-.employment-option {
+.category-entry {
   display: flex;
   align-items: center;
-  justify-content: center;
-  height: 41px;
-  padding: 0;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 14px;
+  background: #f5f7f3;
+  border-radius: 12px;
 }
-.employment-option.selected { border-bottom-color: var(--accent-strong); color: var(--accent-ink); }
-.category-entry { display: flex; align-items: center; gap: 8px; }
-.category-entry input { flex: 1; min-width: 0; width: 0; }
-.category-entry picker { flex: none; }
+.category-entry .pub-input { flex: 1; width: 0; min-width: 0; padding-right: 4px }
 .category-trigger {
   display: flex;
   align-items: center;
-  gap: 4px;
-  min-height: 40px;
+  gap: 5px;
+  padding: 0 12px;
+  height: 44px;
   color: var(--accent-ink);
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 650;
 }
-.job-form-photos { margin-top: 8px; }
-.job-form-actions { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.6fr); gap: 8px; margin-top: 14px; }
-.job-form-actions button { min-height: 44px; border-radius: 22px; }
-.job-form-actions .job-form-cancel { padding: 0 10px; color: var(--muted); }
-.job-form-actions .job-form-draft { border: 1px solid var(--border); background: #fff; color: #4e4637; font-weight: 750; }
+.category-trigger::before { content: ''; height: 18px; border-left: 1px solid var(--border); margin-right: 7px }
+.employment-options .pub-chip { flex: 1 }
+.job-detail { color: var(--muted); font-size: 13px; overflow-wrap: anywhere }
+.job-detail + .job-detail { margin-top: 8px }
+.job-form-cancel { flex: none; padding: 0 9px; min-height: 44px; color: var(--muted) }
 
 .recruiting-job { padding: 13px 0; border-bottom: 1px solid var(--border); }
 .recruiting-job .heading { margin: 0; font-size: 16px; overflow-wrap: anywhere; }

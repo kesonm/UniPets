@@ -30,7 +30,7 @@ for (const p of pkg.pages) {
   assert.equal(routes.legacyPageUrl(old, { id: 'id +3' }), '/' + route + '?id=id%20%2B3')
   for (const ext of ['json', 'js', 'wxml', 'wxss']) assert.ok(filenames.includes(route + '.' + ext))
   const data = JSON.parse(fs.readFileSync(base + route + '.json'))
-  assert.equal(!!data.usingComponents['floating-desk-pet'], p !== 'rewards/index')
+  assert.equal(!!data.usingComponents['floating-desk-pet'], !['rewards/index', 'activity-edit/index', 'education-task-edit/index'].includes(p))
 }
 console.log('分包路由', pkg.pages.length, '静态依赖完整，桌宠注入正确，主包大小', size)
 const code = fs.readFileSync(base + 'lib/payment.js', 'utf8')
@@ -123,6 +123,13 @@ async function cartRetry() {
   assert.equal(opens, 1)
   assert.equal(state.items.length, 0)
   console.log('通过 断网保留结算编号，确认原单已取消后可重新购买')
+  state.items.push(...['own', 'third', 'removed'].map((itemId) => ({ ...item, itemId })))
+  client.api = async () => ({
+    items: [{ itemId: 'own', canPayOnline: true }, { itemId: 'third', canPayOnline: false }],
+  })
+  assert.deepEqual([...(await cart.refreshCartStores())], ['third', 'removed'])
+  assert.equal(state.items.length, 3)
+  console.log('通过 购物车区分自营、其他门店和已下架商品，保留原购物车')
 }
 ;(async () => {
   await cartRetry()

@@ -1,4 +1,12 @@
+import type { StoreChannel } from '../../../shared/storefront.mjs'
 import type { ContentType } from '../../../shared/institutions.mjs'
+
+export const channelIcons: Record<StoreChannel, string> = {
+  content: 'channel-feed',
+  services: 'channel-services', goods: 'channel-shop', medical: 'channel-medical',
+  travel: 'channel-travel', charity: 'channel-charity', education: 'channel-education',
+  immortality: 'channel-immortality', activity: 'channel-activities', jobs: 'channel-jobs',
+}
 
 export type ChannelPostType = ContentType | 'petTask' | 'ownerTask'
 

@@ -1,4 +1,7 @@
+import { submitReview, reviewStatus, withdrawReview } from './review-core.js'
 import { requirePayment, type PaymentPhase } from './checkout.js'
+import { storePublicId } from './store-identity.js'
+import { canPayOnline } from './wechat-pay-config.js'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
@@ -228,8 +231,9 @@ h5EducationRouter.get('/education/tasks/:id/cover', async (req, res) => {
 h5EducationRouter.get('/education/tasks/:id', optionalAuth, async (req, res) => {
   const id = uuid.parse(req.params.id)
   const { petId } = z.object({ petId: uuid.optional() }).parse(req.query)
-  const [row] = await rows<TaskRow>(
-    `SELECT ${taskFields} ${taskFrom} WHERE t.id = ? AND t.published = 1 AND ${taskAuthorized}`,
+  const [row] = await rows<TaskRow & { storeNumber: string }>(
+    `SELECT ${taskFields}, ${storePublicId('site.public_number')} AS storeNumber ${taskFrom}
+      WHERE t.id = ? AND t.published = 1 AND ${taskAuthorized}`,
     [id],
   )
   if (!row) throw new HttpError(404, '学习课程不存在或已下架')
@@ -275,6 +279,7 @@ h5EducationRouter.get('/education/tasks/:id', optionalAuth, async (req, res) => 
   res.json({
     task: {
       id: row.id,
+      canPayOnline: canPayOnline(row.storeNumber),
       storeId: row.storeId,
       qualificationId: row.qualificationId,
       isOwner: Boolean(viewerId && viewerId === row.userId),
@@ -381,10 +386,12 @@ h5EducationRouter.post('/education/tasks', requireAuth, async (req, res) => {
         coverBuf,
       ],
     )
+    const status=await submitReview(conn,{kind:'task',sourceId:id,userId:req.user.id,storeId,title:input.title,action,body:input.summary+JSON.stringify(input.steps)+certificateTitle,media:Boolean(coverBuf)})
+    if(status!=='approved') await conn.execute('UPDATE h5_education_tasks SET published=0 WHERE id=?',[id])
     return id
   })
 
-  res.status(201).json({ id })
+  res.status(201).json({ id,reviewStatus:await reviewStatus('task',id) })
 })
 
 h5EducationRouter.delete('/education/tasks/:id', requireAuth, async (req, res) => {
@@ -395,6 +402,7 @@ h5EducationRouter.delete('/education/tasks/:id', requireAuth, async (req, res) =
     const [[paid]] = await conn.execute<RowDataPacket[]>(
       "SELECT id FROM h5_education_enrollments WHERE task_id=? AND paid_cents>0 LIMIT 1 FOR UPDATE",[id])
     if (paid) throw new HttpError(409,'课程存在已付费报名，无法直接删除')
+    await withdrawReview(conn,'task',id)
     await conn.execute('DELETE FROM h5_education_tasks WHERE id=?',[id])
   })
   res.json({ ok: true })
@@ -416,7 +424,7 @@ export async function checkoutCourse(conn: PoolConnection, userId: string, taskI
     .parse(input ?? {})
 
   const [[task]] = await conn.execute<RowDataPacket[]>(
-    `SELECT t.id, t.title, t.track, t.price_cents AS priceCents ${taskFrom}
+    `SELECT t.id, t.title, t.track, ${storePublicId('site.public_number')} AS storeNumber, t.price_cents AS priceCents ${taskFrom}
      WHERE t.id = ? AND t.published = 1 AND ${taskAuthorized} FOR UPDATE OF t`,
     [taskId],
   )
@@ -442,7 +450,7 @@ export async function checkoutCourse(conn: PoolConnection, userId: string, taskI
     [taskId, userId, subjectKey],
   )
   if (existing) {
-    if (phase && phase !== 'quote') throw new HttpError(409,'课程已经报名')
+    if (phase && phase.verifiedCents !== 'quote') throw new HttpError(409,'课程已经报名')
     return {
       id:String(existing.id),
       enrolled:true,
@@ -453,7 +461,8 @@ export async function checkoutCourse(conn: PoolConnection, userId: string, taskI
       alreadyEnrolled: true,
     }
   }
-  if (phase === 'quote') return { priceCents:paidCents, description:String(task.title), subjectKey }
+  phase?.checkStore(task.storeNumber)
+  if (phase?.verifiedCents === 'quote') return { priceCents:paidCents, description:String(task.title), subjectKey }
   requirePayment(paidCents,phase)
   const id = randomUUID()
   const certificateNo = makeCertificateNo()

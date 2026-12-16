@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { StoreContent, StoreFacet, StoreProductCategoryGroup } from '../../../src/h5/types'
 import { productCategoryLabel } from '../../../src/h5/catalog'
-import { storeSubtypeLabels, type StoreChannel } from '../../../shared/storefront.mjs'
+import { storeSections, storeSubtypeLabels, type StoreChannel } from '../../../shared/storefront.mjs'
 import { matchesSubtype, type StorePublicationOption } from '../lib/qualification-home'
 import { api, message } from '../lib/client'
 import StoreProductCategoryEditor from './StoreProductCategoryEditor.vue'
@@ -24,6 +24,9 @@ const props = defineProps<{
   pinned?: boolean
   refreshKey?: number
   busy?: boolean
+  storefrontGrid?: boolean
+  preview?: boolean
+  total?: number
 }>()
 const emit = defineEmits<{ publish: [type: string]; recommend: [item: StoreContent | null]; changed: [] }>()
 const subtype = ref(''),
@@ -36,9 +39,18 @@ const rows = ref<StoreContent[]>([]),
   page = ref(0)
 const edit = ref<StoreContent>()
 const formatChanged = ref(false)
-const canPublish = computed(() =>
-  props.publicationOptions?.some(option => option.section === props.group && matchesSubtype(option, subtype.value)),
-)
+const canPublish = computed(() => !props.preview && props.owner && props.publicationOptions?.some(option =>
+  !props.group ? props.storefrontGrid && option.section !== 'content'
+    : option.section === props.group && matchesSubtype(option, subtype.value),
+))
+const visibleRows = computed(() => props.preview
+  ? rows.value.filter(item => item.kind !== props.featured?.kind || item.id !== props.featured.id).slice(0, 4)
+  : rows.value)
+const listTitle = computed(() => {
+  if (props.query) return '搜索结果'
+  if (props.group && props.group !== 'content') return storeSections[props.group].label
+  return props.legacyKind === 'catalog' && !formatChanged.value ? '门店项目' : '全部业务'
+})
 let generation = 0
 const formats = [
   { id: '', label: '全部' },
@@ -80,10 +92,11 @@ const subfilterIndex = computed(() =>
     subfilters.value.findIndex((item) => item.id === subcategory.value),
   ),
 )
-const tile = computed(() => !props.manage && (props.group === 'content' || props.group === 'goods'))
+const tile = computed(() => !props.manage && (props.storefrontGrid || props.group === 'content' || props.group === 'goods'))
 watch(
-  () => [props.group, props.initialType, props.storeId],
+  () => [props.group, props.initialType, props.storeId, props.legacyKind],
   () => {
+    formatChanged.value = false
     subtype.value = props.initialType || ''
     subcategory.value = ''
     tree.value = {}
@@ -95,6 +108,7 @@ function selectType(id: string) {
   formatChanged.value = true
   subtype.value = id
   subcategory.value = ''
+  if (props.storefrontGrid) uni.pageScrollTo({ scrollTop: 0, duration: 0 })
 }
 function pathFor(pageNumber: number) {
   const pairs: Record<string, string> = { page: String(pageNumber) }
@@ -184,8 +198,8 @@ function pinnedItem(item: StoreContent) {
 defineExpose({ loadMore })
 </script>
 <template>
-  <view>
-    <view v-if="group || canPublish" class="tools">
+  <view :class="{ 'shop-list': storefrontGrid }">
+    <view v-if="!preview && (storefrontGrid || group || canPublish)" class="tools">
       <view v-if="group === 'content'" class="formats">
         <button
           v-for="item in formats"
@@ -204,10 +218,14 @@ defineExpose({ loadMore })
         :value="filterIndex"
         @change="selectType(filters[Number($event.detail.value)].id)"
       >
-        <view class="pick"
-          >{{ filters[filterIndex]?.label || '全部类型' }}<UiIcon name="down" :size="10"
-        /></view>
+        <view class="pick">
+          <text class="filter-name">{{ filters[filterIndex]?.label || '全部类型' }}</text>
+          <UiIcon name="down" :size="10" />
+        </view>
       </picker>
+      <view v-else-if="storefrontGrid" class="summary">
+        {{ listTitle }}<text v-if="!query && !legacyKind && total">{{ total }} 项</text>
+      </view>
       <picker
         v-if="subfilters.length"
         mode="selector"
@@ -216,15 +234,15 @@ defineExpose({ loadMore })
         :value="subfilterIndex"
         @change="subcategory = subfilters[Number($event.detail.value)].id"
       >
-        <view class="pick">{{ subfilters[subfilterIndex]?.label }}<UiIcon name="down" :size="10" /></view>
+        <view class="pick"><text class="filter-name">{{ subfilters[subfilterIndex]?.label }}</text><UiIcon name="down" :size="10" /></view>
       </picker>
       <button v-if="canPublish" id="publish-here" class="publish" @tap="emit('publish', subtype)">
-        <UiIcon name="plus" :size="12" />发布
+        <text v-if="storefrontGrid" class="add">＋</text><UiIcon v-else name="plus" :size="12" />发布
       </button>
     </view>
     <view :class="['list', { tiles: tile }]">
-      <view v-for="item in rows" :key="item.kind + item.id" class="entry">
-        <StorePublicationCard :item="item" :tile="tile" />
+      <view v-for="item in visibleRows" :key="item.kind + item.id" class="entry">
+        <StorePublicationCard :item="item" :tile="tile" :shop="storefrontGrid" />
         <view v-if="manage || (owner && group === 'goods' && item.kind === 'product')" class="row-actions">
           <button v-if="owner && item.kind === 'product'" @tap="edit = item">编辑分类</button>
           <button v-if="manage" :id="'recommend-' + item.id" :disabled="busy" @tap="emit('recommend', pinnedItem(item) ? null : item)">
@@ -234,10 +252,12 @@ defineExpose({ loadMore })
       </view>
     </view>
     <LoadState :error="error" :loading="loading" @retry="retry" />
-    <view v-if="!loading && !error && !rows.length" class="empty-list">{{
-      query ? '没有找到相关内容' : subtype ? '此类型暂无内容' : '暂无已发布内容'
-    }}</view>
-    <button v-if="more && !loading && !error" class="load-more" @tap="loadMore">加载更多</button>
+    <view v-if="!preview && !loading && !error && !rows.length" class="empty-list">
+      <UiIcon v-if="storefrontGrid" :name="query ? 'search' : 'channel-shop'" :size="36" />
+      <text>{{ query ? '没有找到相关内容' : subtype ? '此类型暂无内容' : '暂无已发布内容' }}</text>
+      <button v-if="storefrontGrid && subtype" class="reset" @tap="selectType('')">查看全部类型</button>
+    </view>
+    <button v-if="!preview && more && !loading && !error" class="load-more" @tap="loadMore">加载更多</button>
     <StoreProductCategoryEditor
       v-if="edit && owner"
       :category-editor-entry="edit"
@@ -332,4 +352,38 @@ defineExpose({ loadMore })
 .load-more {
   width: 100%;
 }
+.shop-list .tools {
+  margin: 0;
+  min-height: 51px;
+  padding: 8px 1px;
+}
+.summary { font-size: 13px; color: var(--muted); font-weight: 600 }
+.summary text { margin-left: 8px; font-weight: 400; font-size: 12px }
+.shop-list .pick {
+  gap: 5px;
+  background: #fff;
+  min-height: 30px;
+  padding: 5px 10px;
+  border-radius: 16px;
+  font-size: 12px;
+}
+.filter-name { max-width: 23vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.shop-list .publish { background: #385d33; color: #fff }
+.add { font-size: 15px; line-height: 1; font-weight: 500 }
+.shop-list .entry {
+  border-radius: 14px;
+  overflow: hidden;
+  background: white;
+  box-shadow: 0 2px 8px rgba(41,59,33,.04);
+}
+.shop-list .row-actions { margin-top: auto }
+.shop-list .row-actions button { width: 100%; padding: 7px; font-size: 11px; border-top: 1px solid var(--canvas); border-radius: 0 }
+.shop-list .empty-list {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding-top: 14vh;
+}
+.reset { border-radius: 18px; font-size: 12px }
 </style>

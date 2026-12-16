@@ -30,6 +30,7 @@ export interface ActivityRosterItem extends ActivitySignupSummary {
 }
 
 export interface OfflineActivity {
+  canPayOnline?: boolean
   performanceType?: PerformanceType|null
   distanceMeters?: number|null
   id: string
@@ -166,7 +167,7 @@ export function createActivity(body: {
   contactPhone: string
   images: string[]
 }) {
-  return api<{ id: string }>('/h5/activities', 'POST', body, 45000)
+  return api<{ id: string; reviewStatus?: string }>('/h5/activities', 'POST', body, 45000)
 }
 
 export function deleteActivity(id: string) {

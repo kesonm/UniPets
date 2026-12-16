@@ -1,3 +1,4 @@
+import { submitReview, reviewStatus, withdrawReview } from './review-core.js'
 import { randomUUID } from 'node:crypto'
 import { Router, type Request } from 'express'
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
@@ -182,18 +183,25 @@ h5JobsRouter.post(managementRoutes(), requireAuth, async (req,res) => {
     for (const [index,image] of images.entries()) {
       await conn.execute('INSERT INTO h5_store_job_images (job_id,position,image) VALUES (?,?,?)',[id,index+1,image])
     }
+    const status=await submitReview(conn,{kind:'job',action:'job',sourceId:id,storeId,userId:req.user.id,title:job.title,
+      body:job.salary+job.description+(job.customCategory??''),media:images.length>0||job.internalDemo})
+    if(status==='approved'&&!job.internalDemo)
+      await conn.execute("UPDATE h5_store_jobs SET status='published',published_at=UTC_TIMESTAMP(3) WHERE id=?",[id])
     return id
   })
-  res.status(201).json({id})
+  res.status(201).json({id,reviewStatus:await reviewStatus('job',id)})
 })
 
 h5JobsRouter.put(managementRoutes('/:id/close'), requireAuth, async (req,res) => {
   const id = uuid.parse(req.params.id)
   const scope = employerJobs(await ownedEmployer(req), req.user.id)
-  const [updated] = await db.execute<ResultSetHeader>(`UPDATE ${storeJobsFrom} SET j.status='closed'
+  await transaction(async conn=>{
+  const [updated] = await conn.execute<ResultSetHeader>(`UPDATE ${storeJobsFrom} SET j.status='closed'
     WHERE j.id=? AND ${scope.sql} AND j.status IN ('pending','published')`,
   [id,...scope.values])
   if (!updated.affectedRows) throw new HttpError(409,'岗位状态已变更，请刷新后重试')
+  await withdrawReview(conn,'job',id)
+  })
   res.json({ok:true})
 })
 

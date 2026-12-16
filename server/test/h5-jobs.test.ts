@@ -102,7 +102,7 @@ test('only approved openings at active stores appear in the job directory', {tim
     assert.equal(photo.status,200)
     assert.equal(photo.headers.get('content-type'),'image/webp')
     assert.equal((await sharp(Buffer.from(await photo.arrayBuffer())).metadata()).width,24)
-    assert.equal((await admin('/jobs/'+id,'PATCH',{status:'rejected'})).status,409)
+    assert.equal((await admin('/jobs/'+id,'PATCH',{status:'rejected',reason:'测试原因'})).status,409)
 
     const second = await request('/h5/jobs/mine/'+secondStore,'POST',
       {...form,title:'测试宠物护理员 '+suffix,category:'care',employmentType:'part-time'},other.cookie)
@@ -162,12 +162,12 @@ test('only approved openings at active stores appear in the job directory', {tim
     assert.equal((await request(mine+'/'+id+'/close','PUT',{},owner.cookie)).status,200)
     assert.equal((await request('/h5/jobs/'+id)).status,404)
     assert.equal((await admin('/jobs/'+id,'PATCH',{status:'published'})).status,409)
-    assert.equal((await admin('/jobs/'+second.data.id,'PATCH',{status:'closed'})).status,200)
+    assert.equal((await admin('/jobs/'+second.data.id,'PATCH',{status:'closed',reason:'测试原因'})).status,200)
     assert.equal((await request('/h5/jobs/'+second.data.id)).status,404)
 
     const rejected = await request(mine,'POST',form,owner.cookie)
     assert.equal(rejected.status,201)
-    assert.equal((await admin('/jobs/'+rejected.data.id,'PATCH',{status:'rejected'})).status,200)
+    assert.equal((await admin('/jobs/'+rejected.data.id,'PATCH',{status:'rejected',reason:'测试原因'})).status,200)
     assert.ok((await request(mine,'GET',undefined,owner.cookie)).data.items.some((job: {id:string;status:string}) =>
       job.id === rejected.data.id && job.status === 'rejected'))
   } finally {

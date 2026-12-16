@@ -1,3 +1,4 @@
+import { approveFixture, clearReviewFixtures } from './review-fixture.js'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -107,6 +108,9 @@ test('store permissions, concurrent policy edits, automatic grant switching and 
       const image = origin + '/h5/catalog/institutions/items/' + itemId + '/images/1'
       const storefront = '/h5/catalog/storefront/' + storeId + '?section=charity'
       const visible = async () => (await request(storefront)).data.items.some((item: {id:string}) => item.id === itemId)
+      await request(detail, '', 'GET', undefined, 404)
+      assert.equal(await visible(), false)
+      await approveFixture(origin, admin, 'catalog', itemId)
       assert.equal((await request(detail)).data.listing.qualificationId, hospital)
       assert.ok(await visible())
 
@@ -119,6 +123,7 @@ test('store permissions, concurrent policy edits, automatic grant switching and 
       assert.ok((await permissions()).permissions.includes(action))
       assert.equal((await request(detail)).data.listing.qualificationId, clinic)
       const second = await request(publish, owner.cookie, 'POST', { ...draft, requestKey: randomUUID() }, 201)
+      await approveFixture(origin, admin, 'catalog', second.data.id)
       assert.equal((await request('/h5/catalog/' + second.data.id)).data.listing.qualificationId, clinic)
 
       const blocked = await save(switched.version, [{ ...backup, enabled: false }])
@@ -155,6 +160,7 @@ test('store permissions, concurrent policy edits, automatic grant switching and 
       assert.equal(restored.version, initial.version)
     }
   } finally {
+    await clearReviewFixtures(users)
     server.close()
     server.closeAllConnections()
     if (storeId) {

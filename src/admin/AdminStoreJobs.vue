@@ -64,13 +64,15 @@ async function review(job: StoreJob, status: Exclude<JobStatus,'pending'>) {
   working.value = job.id
   const action = actionLabels[status]
   try {
+    let reason=''
     if (status !== 'published') {
-      await ElMessageBox.confirm('确认'+action+'「'+job.title+'」？',action+'岗位',{
-        confirmButtonText:action,cancelButtonText:'取消',type:'warning',customClass:'admin-confirm',
+      const input=await ElMessageBox.prompt('确认'+action+'「'+job.title+'」？',action+'岗位',{
+        confirmButtonText:action,cancelButtonText:'取消',inputPlaceholder:'填写原因，发布者可见',inputPattern:/\S/,inputErrorMessage:'请填写原因',type:'warning',customClass:'admin-confirm',
       })
+      reason=input.value
     }
     if (!active) return
-    await api(endpoint+'/'+job.id,{method:'PATCH',body:{status}})
+    await api(endpoint+'/'+job.id,{method:'PATCH',body:{status,reason}})
     if (!active) return
     if (detail.value?.id === job.id) detail.value = undefined
     ElMessage.success(status === 'published' ? '岗位已审核发布' : '岗位已'+action)

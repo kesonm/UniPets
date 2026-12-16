@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { saveCommunityStory, showReviewResult } from '../../lib/community-feedback'
 import { computed, ref, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { areaLabel, type PersonalStory, type StoryCategory } from '../../../../src/h5/business'
@@ -204,7 +205,7 @@ function togglePetArchive(pet: Pet) {
   if (busy.value) return
   const photos = petPhotosByPet.value[pet.id] || []
   if (!photos.length) {
-    toast(`「${pet.name}」档案暂无照片，无法选择，可手动上传参考图`)
+    toast(`「${pet.name}」档案暂无照片，可以从相册上传`)
     return
   }
   if (selectedPetId.value === pet.id) {
@@ -230,7 +231,7 @@ function clearArchiveReference() {
 async function addCustomReference() {
   if (busy.value || choosingPhoto.value) return
   if (customImages.value.length >= 4) {
-    toast('最多上传 4 张自定义参考图')
+    toast('最多上传 4 张照片')
     return
   }
   choosingPhoto.value = true
@@ -270,20 +271,20 @@ function clearLocation() {
 async function syncCustomImages(storyId: string) {
   for (let i = 0; i < customImages.value.length; i++) {
     const position = i + 1
-    uploadStatus.value = `上传参考图 ${position}/${customImages.value.length}…`
+    uploadStatus.value = `上传照片 ${position}/${customImages.value.length}…`
     const image = await readPhoto(customImages.value[i], postPhotoLimitMb)
     await api(`/h5/stories/${encodeURIComponent(storyId)}/scenes/${position}/image`, 'PUT', { image }, 35000)
   }
   await api(
     `/h5/stories/${encodeURIComponent(storyId)}/scenes/images?fromPosition=${customImages.value.length + 1}`,
     'DELETE',
-  ).catch(() => {})
+  )
 }
 
 async function persistDraft(navigateBackAfter = false) {
   if (loading.value || error.value || choosingPhoto.value || busy.value) return
   if (!hasContent.value) {
-    toast('请先选择参考图或填写提示词')
+    toast('请先添加照片或填写图文内容')
     return
   }
   if (storeId.value) {
@@ -321,8 +322,8 @@ function save(publish: boolean, navigateBackAfter = false) {
   if (loading.value || error.value || choosingPhoto.value) return
   return run(async () => {
     const petTarget = effectivePetId.value
-    if (publish && !hasReferenceImage.value) throw new Error('请选择带照片的宠物档案或上传参考图')
-    if (publish && !promptText.value.trim()) throw new Error('请填写创作提示词')
+    if (publish && !hasReferenceImage.value) throw new Error('请先从档案选择照片或上传图片')
+    if (publish && !promptText.value.trim()) throw new Error('请填写图文正文')
 
     const finalPrompt = promptText.value.trim() || title.value.trim() || '图文草稿'
     const finalTitle = title.value.trim() || finalPrompt.slice(0, 18)
@@ -339,17 +340,13 @@ function save(publish: boolean, navigateBackAfter = false) {
 
     uploadStatus.value = publish ? '正在发布图文作品…' : '正在保存草稿…'
     try {
-      const r = await api<{ id: string; hidden?: boolean }>(
-        '/h5/stories' + (id.value ? '/' + id.value : ''),
-        id.value ? 'PUT' : 'POST',
-        { ...data, petId: petTarget },
+      const r = await saveCommunityStory(id, { ...data, petId: petTarget },
+        customImages.value.length || id.value ? storyId => syncCustomImages(storyId) : undefined,
       )
-      if (customImages.value.length || id.value) {
-        await syncCustomImages(r.id)
-      }
       if (publish && draftId.value) await deleteStoreDraft(draftId.value).catch(() => {})
       savedOnce.value = true
       initialSnapshot = currentSnapshot()
+      if (publish && showReviewResult(r, true)) return
       toast(r.hidden ? '作品已保存，目前仍隐藏' : publish ? '图文作品已发布' : '草稿已保存')
       if (!publish && navigateBackAfter) {
         uni.navigateBack({ fail: () => go('stories', { mode: 'mine', tab: 'drafts' }) })
@@ -384,614 +381,235 @@ function handleBack() {
 </script>
 
 <template>
-  <view class="article-studio" :style="layout">
-    <!-- 顶部极简导航栏 -->
-    <view class="studio-top-bar">
-      <view class="studio-top-inner">
-        <view class="studio-back-btn" hover-class="studio-press" aria-label="返回" @tap="handleBack">
-          <view class="studio-back-chevron" />
-        </view>
-        <text class="studio-top-title">{{ id ? '编辑图文' : '图文创作' }}</text>
-        <view
-          v-if="user && !error"
-          id="save-story-draft"
-          :class="['studio-draft-btn', { disabled: busy || choosingPhoto || !hasContent }]"
-          hover-class="studio-press"
-          @tap="hasContent && !busy && !choosingPhoto && persistDraft(false)"
-        >
-          <text>存草稿</text>
-        </view>
+  <view class="story-studio" :style="layout">
+    <view class="studio-nav">
+      <view class="studio-nav-row">
+        <button class="studio-back" aria-label="返回" @tap="handleBack">
+          <view class="studio-chevron" />
+        </button>
+        <text>{{ id ? '编辑图文' : '图文创作' }}</text>
       </view>
     </view>
-
-    <view v-if="loading || error || actionError || !user" class="studio-state">
-      <LoadState :loading="loading && !pets.length" :error="error" @retry="refresh" />
-      <text v-if="actionError" class="error">{{ actionError }}</text>
+    <view v-if="error || !user || (loading && !pets.length)" class="studio-state">
+      <LoadState :loading="loading" :error="error" @retry="refresh" />
       <LoginCard v-if="!user" />
     </view>
 
-    <template v-if="user && !error">
-      <view class="studio-body">
-        <!-- 1. 参考图区（宠物档案照 + 自定义上传） -->
-        <view class="ref-section">
-          <view class="ref-header">
-            <text class="ref-label">参考图</text>
-            <text class="ref-tip">可选宠物档案照或自行上传</text>
+    <view v-if="user && !error" class="pub-page">
+      <view class="pub-byline" :class="{ 'studio-switch': stores.length > 1 }">
+        <UiIcon :name="storeId ? 'entry-shop' : 'account-avatar'" :size="18" />
+        <view v-if="stores.length > 1" class="pub-name">
+          <ChoiceField v-model="storeId" :options="stores" appearance="text" :disabled="busy" />
+        </view>
+        <text v-else class="pub-name">{{ user.displayName || '个人发布' }}</text>
+        <text class="pub-note">{{ draftId ? '编辑草稿' : '发布身份' }}</text>
+      </view>
+
+      <view class="pub-section">
+        <view class="pub-head">
+          <text class="pub-title">作品配图</text>
+          <text class="pub-note">{{ hasReferenceImage ? '已选 ' + (customImages.length + (selectedAssetId ? 1 : 0)) + ' 张' : '至少选 1 张' }}</text>
+        </view>
+        <scroll-view class="ref-scroll" scroll-x :show-scrollbar="false">
+          <view class="ref-strip">
+            <view v-if="selectedAssetId" class="ref-tile">
+              <image
+                v-if="activeArchivePreview" class="ref-tile-img"
+                :src="activeArchivePreview" mode="aspectFill" @tap="previewImage(activeArchivePreview)"
+              />
+              <text v-else class="pub-note">加载中</text>
+              <text class="ref-tag">档案照</text>
+              <button
+                class="ref-remove" aria-label="移除档案照" :disabled="busy || choosingPhoto"
+                @tap.stop="clearArchiveReference"
+              >×</button>
+            </view>
+
+            <view v-for="(path, index) in customImages" :key="path + index" class="ref-tile">
+              <image class="ref-tile-img" :src="path" mode="aspectFill" @tap="previewImage(path)" />
+              <button
+                class="ref-remove" :aria-label="'移除第 ' + (index + 1) + ' 张上传图片'"
+                :disabled="busy || choosingPhoto" @tap.stop="removeCustomImage(index)"
+              >×</button>
+            </view>
+
+            <button
+              v-if="customImages.length < 4" id="article-upload-ref"
+              :class="hasReferenceImage ? 'ref-tile ref-more' : 'studio-media-add'"
+              :disabled="busy || choosingPhoto" @tap="addCustomReference"
+            >
+              <template v-if="hasReferenceImage">
+                <UiIcon name="plus" :size="21" />
+                <text>继续添加</text>
+              </template>
+              <template v-else>
+                <view class="studio-media-icon"><UiIcon name="picture" :size="24" /></view>
+                <view>添加照片<text class="studio-media-note">拍摄或从相册上传，最多 4 张</text></view>
+              </template>
+            </button>
           </view>
+        </scroll-view>
 
-          <scroll-view class="ref-strip-scroll" scroll-x :show-scrollbar="false" enable-flex>
-            <view class="ref-strip">
-              <!-- 已选中的宠物档案参考图 -->
-              <view v-if="selectedAssetId" class="ref-tile">
-                <image
-                  v-if="activeArchivePreview"
-                  class="ref-tile-img"
-                  :src="activeArchivePreview"
-                  mode="aspectFill"
-                  @tap="previewImage(activeArchivePreview)"
-                />
-                <view v-else class="ref-tile-loading"><text>加载中</text></view>
-                <text class="ref-tile-tag">档案照</text>
-                <view class="ref-tile-del" @tap.stop="clearArchiveReference"><text>×</text></view>
-              </view>
-
-              <!-- 用户自定义上传的参考图 -->
-              <view v-for="(imgPath, idx) in customImages" :key="imgPath + idx" class="ref-tile">
-                <image
-                  class="ref-tile-img"
-                  :src="imgPath"
-                  mode="aspectFill"
-                  @tap="previewImage(imgPath)"
-                />
-                <text class="ref-tile-tag custom">自传</text>
-                <view class="ref-tile-del" @tap.stop="removeCustomImage(idx)"><text>×</text></view>
-              </view>
-
-              <!-- 上传参考图方块 -->
-              <view
-                v-if="customImages.length < 4"
-                id="article-upload-ref"
-                class="ref-add-tile"
-                hover-class="studio-press"
-                @tap="addCustomReference"
+        <view class="archive-row">
+          <text class="pub-note">从档案选择</text>
+          <scroll-view v-if="pets.length" class="archive-scroll" scroll-x :show-scrollbar="false">
+            <view class="archive-chips">
+              <button
+                v-for="pet in pets" :key="pet.id" class="archive-pet"
+                :class="{ selected: selectedPetId === pet.id, inactive: !petPhotosByPet[pet.id]?.length }"
+                :disabled="busy || choosingPhoto" @tap="togglePetArchive(pet)"
               >
-                <text class="ref-add-plus">+</text>
-                <text class="ref-add-label">上传参考图</text>
-              </view>
+                <image
+                  v-if="petPhotosByPet[pet.id]?.[0] && assetPreviewMap[petPhotosByPet[pet.id][0].id]"
+                  class="pet-avatar" :src="assetPreviewMap[petPhotosByPet[pet.id][0].id]" mode="aspectFill"
+                />
+                <UiIcon v-else name="account-pets" :size="15" />
+                <text class="pet-name">{{ pet.name }}</text>
+                <text v-if="!petPhotosByPet[pet.id]?.length">无照片</text>
+              </button>
             </view>
           </scroll-view>
-
-          <!-- 宠物档案选择条（有图片可选，无图片置灰不可选） -->
-          <view class="pet-archive-block">
-            <view class="pet-archive-head">
-              <text class="pet-archive-label">从宠物档案选择</text>
-              <text v-if="!pets.length" class="pet-archive-add" @tap="go('pet-edit')">去建档案 ›</text>
-            </view>
-            <scroll-view v-if="pets.length" class="pet-chip-scroll" scroll-x :show-scrollbar="false" enable-flex>
-              <view class="pet-chip-row">
-                <view
-                  v-for="pet in pets"
-                  :key="pet.id"
-                  :class="[
-                    'pet-chip',
-                    {
-                      active: selectedPetId === pet.id,
-                      disabled: !(petPhotosByPet[pet.id]?.length),
-                    },
-                  ]"
-                  @tap="togglePetArchive(pet)"
-                >
-                  <image
-                    v-if="petPhotosByPet[pet.id]?.[0] && assetPreviewMap[petPhotosByPet[pet.id][0].id]"
-                    class="pet-chip-thumb"
-                    :src="assetPreviewMap[petPhotosByPet[pet.id][0].id]"
-                    mode="aspectFill"
-                  />
-                  <view v-else class="pet-chip-dot" />
-                  <text class="pet-chip-name">{{ pet.name }}</text>
-                  <text v-if="!(petPhotosByPet[pet.id]?.length)" class="pet-chip-empty">无照片</text>
-                </view>
-              </view>
-            </scroll-view>
-
-            <!-- 若选中宠物有多张档案照，允许横向切换选用哪张作为参考图 -->
-            <scroll-view
-              v-if="selectedPetPhotos.length > 1"
-              class="pet-subphotos-scroll"
-              scroll-x
-              :show-scrollbar="false"
-              enable-flex
+          <button v-else class="text-button" @tap="go('pet-edit')">新建宠物档案 ›</button>
+        </view>
+        <scroll-view v-if="selectedPetPhotos.length > 1" class="ref-scroll" scroll-x :show-scrollbar="false">
+          <view class="archive-chips archive-photos">
+            <button
+              v-for="(asset, index) in selectedPetPhotos" :key="asset.id"
+              class="pet-photo" :class="{ selected: selectedAssetId === asset.id }"
+              :disabled="busy || choosingPhoto" :aria-label="'选择第 ' + (index + 1) + ' 张档案照'"
+              @tap="selectArchivePhoto(asset)"
             >
-              <view class="pet-subphotos-row">
-                <view
-                  v-for="asset in selectedPetPhotos"
-                  :key="asset.id"
-                  :class="['pet-subphoto', { active: selectedAssetId === asset.id }]"
-                  @tap="selectArchivePhoto(asset)"
-                >
-                  <image
-                    v-if="assetPreviewMap[asset.id]"
-                    class="pet-subphoto-img"
-                    :src="assetPreviewMap[asset.id]"
-                    mode="aspectFill"
-                  />
-                  <view v-else class="pet-subphoto-placeholder" />
-                </view>
-              </view>
-            </scroll-view>
-          </view>
-        </view>
-
-        <!-- 2. 标题与创作提示词 -->
-        <view class="prompt-section">
-          <input
-            id="story-title-input"
-            v-model="title"
-            class="title-input"
-            :always-embed="true"
-            maxlength="100"
-            placeholder="添加标题（选填）"
-            placeholder-style="color: #b8b4ac; font-weight: 500;"
-            :disabled="busy"
-          />
-          <textarea
-            id="story-prompt-input"
-            v-model="promptText"
-            class="prompt-textarea"
-            maxlength="500"
-            placeholder="输入创作提示词，描述你想要的画面风格、宠物动作或故事内容…"
-            placeholder-style="color: #b8b4ac;"
-            :disabled="busy"
-          />
-          <text class="prompt-count">{{ promptText.length }}/500</text>
-        </view>
-
-        <!-- 3. 定位与发布主体 -->
-        <view class="meta-rows">
-          <view class="meta-row" @tap="chooseLocation">
-            <view class="meta-icon"><UiIcon name="location" :size="17" /></view>
-            <text class="meta-label">标记地点</text>
-            <view class="meta-right">
-              <text :class="['meta-value', { placeholder: !displayLocation }]">
-                {{ displayLocation || '添加位置' }}
-              </text>
-              <view v-if="displayLocation" class="meta-clear" @tap.stop="clearLocation">
-                <text>×</text>
-              </view>
-              <UiIcon v-else name="right" :size="12" />
-            </view>
-          </view>
-
-          <view class="meta-row">
-            <view class="meta-icon"><UiIcon name="entry-shop" :size="17" /></view>
-            <text class="meta-label">发布主体</text>
-            <view class="meta-right">
-              <ChoiceField
-                v-if="stores.length > 1"
-                v-model="storeId"
-                :options="stores"
-                appearance="text"
-                :disabled="busy"
+              <image
+                v-if="assetPreviewMap[asset.id]" class="ref-tile-img"
+                :src="assetPreviewMap[asset.id]" mode="aspectFill"
               />
-              <text v-else class="meta-value">{{ user?.displayName || '个人发布' }}（个人）</text>
-            </view>
+              <UiIcon v-else name="picture" :size="18" />
+            </button>
           </view>
-        </view>
-
-        <text v-if="uploadStatus" class="upload-progress">{{ uploadStatus }}</text>
+        </scroll-view>
       </view>
 
-      <!-- 底部发布主按钮 -->
-      <view class="studio-bottom-bar">
+      <input
+        id="story-title-input"
+        v-model="title"
+        class="studio-title"
+        :always-embed="true"
+        :cursor-spacing="96"
+        maxlength="100"
+        placeholder="添加作品标题（选填）"
+        placeholder-style="color: #879281; font-weight: 600;"
+        :disabled="busy"
+      />
+      <textarea
+        id="story-prompt-input"
+        v-model="promptText"
+        class="studio-body"
+        :cursor-spacing="96"
+        maxlength="500"
+        placeholder="写下照片背后的故事…"
+        placeholder-style="color: #879281;"
+        :disabled="busy"
+      />
+      <text class="pub-count studio-counter">{{ promptText.length }} / 500</text>
+
+      <view class="studio-option" @tap="chooseLocation">
+        <UiIcon name="location" :size="16" />
+        <text>标记地点</text>
+        <text class="studio-value">{{ displayLocation || '添加位置' }}</text>
         <button
-          id="story-publish-btn"
-          class="studio-publish-btn"
-          :loading="busy"
-          :disabled="!canPublish"
-          @tap="save(true)"
-        >
-          立即发布
-        </button>
+          v-if="displayLocation" class="location-clear" :disabled="busy"
+          aria-label="移除位置" @tap.stop="clearLocation"
+        >×</button>
+        <UiIcon v-else name="right" :size="12" />
       </view>
-    </template>
+
+      <text v-if="storeId && customImages.length" class="pub-note studio-warning">
+        门店草稿不保存本地上传的图片，下次编辑时需重新选择。
+      </text>
+      <view class="pub-footer">
+        <text v-if="actionError" class="pub-error">{{ actionError }}</text>
+        <text v-if="uploadStatus" class="studio-progress">{{ uploadStatus }}</text>
+        <button
+          id="save-story-draft" class="pub-secondary"
+          :disabled="busy || loading || choosingPhoto || !hasContent"
+          @tap="persistDraft(false)"
+        >存草稿</button>
+        <button
+          id="story-publish-btn" class="pub-primary"
+          :loading="busy" :disabled="!canPublish" @tap="save(true)"
+        >发布图文</button>
+      </view>
+    </view>
   </view>
 </template>
 
+<style scoped src="../story-editor.css"></style>
 <style scoped>
-.article-studio {
-  min-height: 100vh;
-  background: #ffffff;
-  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
-}
-.studio-top-bar {
-  position: sticky;
-  top: 0;
-  z-index: 30;
-  padding-top: var(--tab-start, 44px);
-  padding-right: var(--tab-clearance, 96px);
-  padding-left: 10px;
-  padding-bottom: 6px;
-  background: rgba(255, 255, 255, 0.98);
-  border-bottom: 1px solid var(--border);
-}
-.studio-top-inner {
+.ref-scroll { width: 100%; white-space: nowrap }
+.ref-strip, .archive-row, .archive-chips, .archive-pet {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: var(--tab-row-height, 40px);
-}
-.studio-back-btn {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-}
-.studio-press { opacity: 0.65; }
-.studio-back-chevron {
-  width: 10px;
-  height: 10px;
-  margin-left: 4px;
-  border-left: 2px solid var(--ink);
-  border-bottom: 2px solid var(--ink);
-  transform: rotate(45deg);
-}
-.studio-top-title {
-  flex: 1;
-  color: #221f1a;
-  font-size: 16px;
-  font-weight: 800;
-}
-.studio-draft-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid #e6e3dc;
-  border-radius: 999px;
-  background: #ffffff;
-  color: #36332d;
-  font-size: 12.5px;
-  font-weight: 700;
-}
-.studio-draft-btn.disabled {
-  color: #bcb7ae;
-  border-color: var(--border);
-}
-.studio-state { padding: 12px 16px 0; }
-.studio-body { padding: 16px 16px 24px; }
-
-/* 1. 参考图与宠物档案选择 */
-.ref-section {
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--border);
-}
-.ref-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 11px;
-}
-.ref-label {
-  color: #221f1a;
-  font-size: 14.5px;
-  font-weight: 800;
-}
-.ref-tip {
-  color: #9e978b;
-  font-size: 11.5px;
-}
-.ref-strip-scroll {
-  width: 100%;
-  white-space: nowrap;
-}
-.ref-strip {
-  display: inline-flex;
   align-items: center;
   gap: 10px;
 }
-.ref-tile,
-.ref-add-tile {
+.ref-tile, .pet-photo {
   position: relative;
-  flex: none;
-  width: 92px;
-  height: 92px;
-  border-radius: 14px;
-  overflow: hidden;
-}
-.ref-tile {
-  background: var(--accent-wash);
-}
-.ref-tile-img {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-.ref-tile-loading {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  color: #9e978b;
-  font-size: 11px;
-}
-.ref-tile-tag {
-  position: absolute;
-  left: 6px;
-  bottom: 6px;
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: rgba(180, 207, 149, 0.92);
-  color: var(--ink);
-  font-size: 9.5px;
-  font-weight: 800;
-}
-.ref-tile-tag.custom {
-  background: rgba(38, 51, 36, 0.62);
-  color: #ffffff;
-}
-.ref-tile-del {
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.56);
-  color: #ffffff;
-  font-size: 13px;
-  line-height: 1;
-}
-.ref-add-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  background: #f6f5f2;
-  border: 1px dashed #dfdad0;
-}
-.ref-add-plus {
-  color: #8c8577;
-  font-size: 26px;
-  font-weight: 300;
-  line-height: 1;
-}
-.ref-add-label {
-  color: #8c8577;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.pet-archive-block {
-  margin-top: 14px;
-}
-.pet-archive-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-}
-.pet-archive-label {
-  color: #6b6457;
-  font-size: 12px;
-  font-weight: 650;
-}
-.pet-archive-add {
-  color: var(--accent-ink);
-  font-size: 12px;
-  font-weight: 700;
-}
-.pet-chip-scroll {
-  width: 100%;
-  white-space: nowrap;
-}
-.pet-chip-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.pet-chip {
-  display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 11px 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--accent-wash);
-}
-.pet-chip.active {
-  border-color: var(--accent-strong);
-  background: var(--accent-soft);
-}
-.pet-chip.disabled {
-  opacity: 0.48;
-  background: #f4f3ef;
-}
-.pet-chip-thumb {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--accent-edge);
-}
-.pet-chip-dot {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--accent-edge);
-}
-.pet-chip-name {
-  color: var(--ink);
-  font-size: 12.5px;
-  font-weight: 700;
-}
-.pet-chip-empty {
-  color: #9e978b;
-  font-size: 10.5px;
-}
-.pet-subphotos-scroll {
-  width: 100%;
-  margin-top: 9px;
-  white-space: nowrap;
-}
-.pet-subphotos-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-.pet-subphoto {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  overflow: hidden;
-  border: 2px solid transparent;
-  border-radius: 9px;
-  background: var(--accent-wash);
-}
-.pet-subphoto.active {
-  border-color: var(--accent-strong);
-}
-.pet-subphoto-img,
-.pet-subphoto-placeholder {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-/* 2. 标题与提示词 */
-.prompt-section {
-  position: relative;
-  padding: 14px 0 10px;
-}
-.title-input {
-  width: 100%;
-  min-height: 34px;
-  padding: 0 0 10px;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  background: transparent;
-  color: #201e1b;
-  font-size: 17px;
-  font-weight: 750;
-}
-.prompt-textarea {
-  width: 100%;
-  min-height: 136px;
-  margin-top: 12px;
+  justify-content: center;
+  width: 25vw;
+  max-width: 100px;
+  height: 25vw;
+  max-height: 100px;
   padding: 0;
   border: 0;
-  background: transparent;
-  color: #2a2722;
-  font-size: 15px;
-  line-height: 1.7;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--accent-wash);
 }
-.prompt-count {
-  display: block;
-  margin-top: 4px;
-  color: #c0bbb2;
-  font-size: 11px;
-  text-align: right;
+.ref-tile-img { width: 100%; height: 100%; display: block }
+.ref-tag {
+  position: absolute;
+  bottom: 4px;
+  left: 4px;
+  padding: 2px 6px;
+  background: rgba(30, 50, 23, .75);
+  border-radius: 7px;
+  color: white;
+  font-size: 10px;
 }
-
-/* 3. 定位与发布主体 */
-.meta-rows {
-  margin-top: 8px;
-  border-top: 1px solid var(--border);
-}
-.meta-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 52px;
-  border-bottom: 1px solid var(--border);
-}
-.meta-icon {
-  display: flex;
+.ref-remove, .location-clear {
   flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+  font-size: 16px;
+  line-height: 25px;
 }
-.meta-label {
+.ref-remove { position: absolute; right: 4px; top: 4px; background: rgba(0, 0, 0, .55); color: white }
+.ref-more { flex-direction: column; gap: 5px; color: var(--accent-ink); font-size: 12px }
+.archive-row { justify-content: space-between; margin-top: 12px }
+.archive-scroll { width: 0; flex: 1; white-space: nowrap }
+.archive-chips { gap: 8px }
+.archive-pet {
   flex: none;
-  color: var(--ink);
-  font-size: 14.5px;
+  gap: 6px;
+  height: 36px;
+  padding: 0 11px 0 6px;
+  border-radius: 20px;
+  border: 1px solid transparent;
+  background: #f5f7f3;
+  font-size: 13px;
   font-weight: 600;
 }
-.meta-right {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  min-width: 0;
-}
-.meta-value {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: #2c2821;
-  font-size: 13.5px;
-  font-weight: 650;
-}
-.meta-value.placeholder {
-  color: #a6a095;
-  font-weight: 500;
-}
-.meta-clear {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-  font-size: 12px;
-  line-height: 1;
-}
-.upload-progress {
-  display: block;
-  margin-top: 12px;
-  color: var(--accent-ink);
-  font-size: 12px;
-  font-weight: 700;
-  text-align: center;
-}
-
-/* 底部发布按钮 */
-.studio-bottom-bar {
-  position: fixed;
-  z-index: 40;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px));
-  background: rgba(255, 255, 255, 0.98);
-}
-.studio-publish-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 46px;
-  min-height: 46px;
-  border: 0;
-  border-radius: 999px;
-  background: linear-gradient(180deg, var(--accent-header) 0%, var(--accent) 100%);
-  color: var(--ink);
-  font-size: 15.5px;
-  font-weight: 800;
-  line-height: 1;
-}
+.pet-avatar { width: 24px; height: 24px; border-radius: 50% }
+.pet-name { max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.inactive { color: var(--muted); font-weight: 400; font-size: 12px }
+.archive-photos { padding-top: 10px }
+.pet-photo { width: 48px; height: 48px; border: 2px solid transparent; border-radius: 11px }
+.selected { border-color: var(--accent-strong); background: var(--accent-soft); color: var(--accent-ink) }
 </style>

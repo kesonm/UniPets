@@ -2,9 +2,12 @@ import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
 import { HttpError } from './errors.js'
 
 // Only passed internally. Never derive this value from an HTTP request.
-export type PaymentPhase = 'quote' | { verifiedCents: number }
+export type PaymentPhase = {
+  verifiedCents: 'quote' | number
+  checkStore: (storeNumber: string | null) => void
+}
 export function requirePayment(cents: number, phase?: PaymentPhase) {
-  if (phase === 'quote') return
+  if (phase?.verifiedCents === 'quote') return
   if (phase && (cents <= 0 || cents !== phase.verifiedCents)) throw new HttpError(409, '金额有变化，请重新确认')
   if (!phase && cents > 0) throw new HttpError(402, '请在小程序中完成微信支付后再提交')
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onHide, onShow, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import type { Listing, StorySummary } from '../../../../src/h5/business'
 import type { ServicePost } from '../../../../src/h5/types'
@@ -15,24 +15,24 @@ import FeedSection from '../../components/FeedSection.vue'
 import ShopShelf from '../../components/ShopShelf.vue'
 import UiIcon from '../../components/UiIcon.vue'
 
-type Entry = { id: string; label: string; page: string; params?: Record<string,string> }
-const entries: Entry[] = [
-  {id:'services',label:'养护服务',page:'services'},
-  {id:'shop',label:'线上超市',page:'directory',params:{module:'shop'}},
-  {id:'medical',label:'医疗医药',page:'directory',params:{module:'medical'}},
-  {id:'travel',label:'旅游出行',page:'travel'},
-  {id:'logistics',label:'宠物物流',page:'travel-list',params:{category:'places',channel:'logistics'}},
-  {id:'activities',label:'活动交友',page:'activities'},
-  {id:'feed',label:'种草科普',page:'feed'},
-  {id:'performances',label:'演出比赛',page:'performances'},
-  {id:'education',label:'升学教育',page:'education'},
-  {id:'charity',label:'公益慈善',page:'charity'},
-  {id:'immortality',label:'数字永生',page:'stories'},
-  {id:'care',label:'临终关怀',page:'immortality'},
-  {id:'jobs',label:'求职招聘',page:'jobs'},
-  {id:'franchise',label:'招商加盟',page:'partner',params:{type:'franchise'}},
-  {id:'creator',label:'达人入驻',page:'partner',params:{type:'creator'}},
-]
+import { defaultHomeLayout,homeEntries,type HomeLayout } from '../../../../shared/home-layout.mjs'
+
+const layout = ref(defaultHomeLayout())
+const sections = computed(() => layout.value.blocks.filter(item=>item.enabled))
+const entries = computed(() => layout.value.entries.flatMap(item=>{
+  const route=homeEntries.find(entry=>entry.id===item.id)
+  return item.enabled && route ? [{...route,label:item.label}] : []
+}))
+let latest=0
+async function readLayout(){
+  const seq=++latest
+  try {
+    const {layout:next}=await api<{layout:HomeLayout}>('/h5/home-settings')
+    if(seq===latest && Array.isArray(next?.entries) && Array.isArray(next.blocks)) layout.value=next
+  } catch {
+    // Retain the most recent valid layout if the settings service is temporarily unavailable.
+  }
+}
 type SearchKind = (typeof homeSearchKinds)[number]['id']
 
 const tabLayout = useTabPage('pages/home/index')
@@ -50,6 +50,7 @@ const retry = ref(0)
 let checkedLocation = false
 onShow(() => {
   active.value = true
+  void readLayout()
   if (checkedLocation) return
   checkedLocation = true
   if (selectedLocation.value === undefined) void locateIfAuthorized()
@@ -132,7 +133,8 @@ onShareTimeline(share.timeline)
     </view>
 
     <template v-if="!query">
-      <view class="directory">
+      <view v-for="section in sections" :key="section.id" class="market-section">
+      <view v-if="section.id==='directory'" class="directory">
         <view class="section-heading"><text class="section-title">全部服务</text></view>
         <view class="market-entrances" aria-label="宠物服务入口">
           <button v-for="entry in entries" :key="entry.id" :id="'entry-' + entry.id" class="market-entry"
@@ -143,12 +145,13 @@ onShareTimeline(share.timeline)
         </view>
       </view>
 
-      <view class="home-offers">
-        <HomeOfferCarousel :active="active" />
+      <view v-else-if="section.id==='offers'" class="home-offers">
+        <HomeOfferCarousel :active="active" :lanes="layout.lanes" />
       </view>
 
-      <view class="home-partner">
+      <view v-else-if="section.id==='partner'" class="home-partner">
         <HomePartnerCarousel :active="active" />
+      </view>
       </view>
     </template>
 
@@ -215,7 +218,8 @@ onShareTimeline(share.timeline)
 .market-search button { padding: 5px 15px; border: 0; border-radius: 9px; color: #fffdf5; background: #284b3b; font-size: 12px; }
 
 .home-offers { margin: 0 16px; }
-.home-partner { margin: 12px 16px 4px; }
+.home-partner { margin: 0 16px 4px; }
+.market-section + .market-section { margin-top: 12px; }
 
 .directory {
   margin: 0 16px 14px;

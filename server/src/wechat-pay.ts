@@ -1,13 +1,5 @@
-import {
-  type KeyObject,
-  createDecipheriv,
-  createPrivateKey,
-  createPublicKey,
-  randomBytes,
-  sign,
-  verify,
-} from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { createDecipheriv, randomBytes, sign, verify } from 'node:crypto'
+import { loadWechatPayConfig } from './wechat-pay-config.js'
 import { config } from './config.js'
 import { HttpError } from './errors.js'
 
@@ -17,33 +9,13 @@ const unavailable = () => new HttpError(503, '微信支付暂未配置完成，�
 const invalid = () => new HttpError(502, '无法确认微信支付结果，请稍后再试')
 
 export function wechatPay() {
-  const appid = config.wechatAppId
-  const env = process.env
-  const mchid = env.WECHAT_PAY_MCH_ID?.trim()
-  const serial = env.WECHAT_PAY_SERIAL_NO?.trim()
-  const publicId = env.WECHAT_PAY_PUBLIC_KEY_ID?.trim()
-  const notify = env.WECHAT_PAY_NOTIFY_URL?.trim()
-  const key = Buffer.from(env.WECHAT_PAY_API_V3_KEY || '')
-  if (
-    !appid ||
-    !mchid ||
-    !/^\d+$/.test(mchid) ||
-    !serial ||
-    !/^[A-F0-9]+$/i.test(serial) ||
-    !publicId ||
-    !notify ||
-    !/^https:\/\/[^?#\s]+\/api\/wechat-pay\/notify$/.test(notify) ||
-    key.length !== 32
-  )
-    throw unavailable()
-  let merchantKey: KeyObject, platformKey: KeyObject
+  let credentials
   try {
-    merchantKey = createPrivateKey(readFileSync(env.WECHAT_PAY_PRIVATE_KEY_PATH || ''))
-    platformKey = createPublicKey(readFileSync(env.WECHAT_PAY_PUBLIC_KEY_PATH || ''))
-    if (merchantKey.asymmetricKeyType !== 'rsa' || platformKey.asymmetricKeyType !== 'rsa') throw unavailable()
+    credentials = loadWechatPayConfig(config.wechatAppId, process.env)
   } catch {
     throw unavailable()
   }
+  const { appid, mchid, serial, publicId, notify, key, merchantKey, platformKey } = credentials
 
   const signature = (...fields: string[]) =>
     sign('RSA-SHA256', Buffer.from(fields.join('\n') + '\n'), merchantKey).toString('base64')
@@ -98,12 +70,14 @@ export function wechatPay() {
           'Content-Type': 'application/json',
           Accept: 'application/json',
           'User-Agent': 'UniPets/1.0',
-          'Wechatpay-Serial': publicId!,
+          'Wechatpay-Serial': publicId,
         },
       })
     } catch {
       throw invalid()
     }
+    const requestId = response.headers.get('request-id')
+    if (requestId) console.info('微信支付 API', response.status, 'Request-ID', requestId)
     const body = await response.text()
     verifyMessage((k) => response.headers.get(k), body)
     const result = body ? JSON.parse(body) : {}

@@ -1,4 +1,4 @@
-import { requirePayment, queueRefund, type PaymentPhase } from './checkout.js'
+import { requirePayment, type PaymentPhase } from './checkout.js'
 import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise'
@@ -7,6 +7,7 @@ import { requireAuth } from './auth.js'
 import { catalogProvider, catalogStore, catalogVisible } from './catalog.js'
 import { rows, transaction } from './db.js'
 import { HttpError } from './errors.js'
+import { storePublicId } from './store-identity.js'
 
 export const h5OrdersRouter = Router()
 const uuid = z.string().uuid()
@@ -74,13 +75,14 @@ h5OrdersRouter.get('/orders', requireAuth, async (req, res) => {
   const orders = await rows<Ticket>(
     `SELECT o.id,o.status,o.total_cents AS totalCents,o.points_spent AS pointsSpent,
     o.discount_percent AS discountPercent,o.created_at AS createdAt,
+    EXISTS(SELECT 1 FROM h5_wechat_receipts w WHERE w.kind='cart' AND w.business_id=o.id AND w.user_id=o.user_id) AS wechatPaid,
     (SELECT w.refund_state FROM h5_wechat_receipts w WHERE w.kind='cart' AND w.business_id=o.id AND w.user_id=o.user_id LIMIT 1) AS refundState,
-    s.message AS supportMessage,s.resolved AS supportResolved
+    s.message AS supportMessage,s.resolved AS supportResolved,s.refund_review AS refundReview,s.refund_reason AS refundReason
     FROM h5_orders o LEFT JOIN h5_order_support s ON s.order_id=o.id WHERE o.user_id=?
     ORDER BY o.created_at DESC,o.id LIMIT 100`,
     [req.user.id],
   )
-  res.json({ orders: await withOrderItems(orders) })
+  res.json({ orders: await withOrderItems(orders.map(order => ({ ...order, wechatPaid: !!order.wechatPaid }))) })
 })
 
 h5OrdersRouter.post('/orders', requireAuth, async (req, res) => {
@@ -98,7 +100,7 @@ export async function checkoutCart(conn: PoolConnection, userId: string, input: 
     [userId, requestKey],
   )
   if (previous) {
-    if (phase && phase !== 'quote') throw new HttpError(409, '已结算过这组商品')
+    if (phase && phase.verifiedCents !== 'quote') throw new HttpError(409, '已结算过这组商品')
     const [lines] = await conn.execute<OrderLine[]>(`SELECT ${lineFields} FROM h5_order_items WHERE order_id=?`, [
       previous.id,
     ])
@@ -125,11 +127,12 @@ export async function checkoutCart(conn: PoolConnection, userId: string, input: 
   > = []
   for (const item of sorted) {
     const [[product]] = await conn.execute<RowDataPacket[]>(
-      `SELECT i.title,${catalogProvider} AS provider,i.price_cents AS unitCents,i.stock,i.reward_points AS points
+      `SELECT i.title,${storePublicId('store.public_number')} AS storeNumber,${catalogProvider} AS provider,i.price_cents AS unitCents,i.stock,i.reward_points AS points
       FROM h5_catalog_items i ${catalogStore} WHERE i.id=? AND ${catalogVisible} AND i.kind='product' FOR UPDATE OF i`,
       [item.itemId],
     )
     if (!product) throw new HttpError(409, '购物车内有商品已下架，请重新选择')
+    phase?.checkStore(product.storeNumber)
     if (points && product.points !== points) throw new HttpError(409, '所需积分已更新，请重新确认兑换')
 
     let resolvedSkuId: string | null = item.skuId ?? null
@@ -189,7 +192,7 @@ export async function checkoutCart(conn: PoolConnection, userId: string, input: 
     throw new HttpError(400, '购物车有重复商品规格')
   }
   if (!points && totalCents < 1) throw new HttpError(409, '商品结算金额异常')
-  if (phase === 'quote')
+  if (phase?.verifiedCents === 'quote')
     return { priceCents: totalCents, description: snapshots[0].title + (snapshots.length > 1 ? '等商品' : '') }
   requirePayment(totalCents, phase)
   if (points) {
@@ -237,9 +240,19 @@ export async function checkoutCart(conn: PoolConnection, userId: string, input: 
   return { id: orderId, totalCents, status: 'submitted' }
 }
 
+// The caller holds the order lock. Even an older client must not cancel a paid order.
+async function cartReceipts(conn: PoolConnection, id: string, userId: string) {
+  const [records] = await conn.execute<RowDataPacket[]>(
+    `SELECT total_cents AS cents,refund_state AS state FROM h5_wechat_receipts
+     WHERE kind='cart' AND business_id=? AND user_id=? FOR UPDATE`,
+    [id, userId],
+  )
+  return records
+}
+
 h5OrdersRouter.post('/orders/:id/cancel', requireAuth, async (req, res) => {
   const id = uuid.parse(req.params.id)
-  const refund = await transaction(async (conn) => {
+  await transaction(async (conn) => {
     await conn.execute('SELECT id FROM users WHERE id=? FOR UPDATE', [req.user.id])
     const [[order]] = await conn.execute<Ticket[]>(
       'SELECT status,points_spent AS pointsSpent FROM h5_orders WHERE id=? AND user_id=? FOR UPDATE',
@@ -248,6 +261,8 @@ h5OrdersRouter.post('/orders/:id/cancel', requireAuth, async (req, res) => {
     if (!order) throw new HttpError(404, '订单不存在')
     if (order.status === 'cancelled') return
     if (order.status !== 'submitted') throw new HttpError(409, '请通过售后申请处理这笔订单')
+    if ((await cartReceipts(conn, id, req.user.id)).length)
+      throw new HttpError(409, '订单已付款，请在售后中申请退款，等待管理员审核')
     const [lines] = await conn.execute<OrderLine[]>(
       `SELECT ${lineFields} FROM h5_order_items WHERE order_id=? ORDER BY item_id, sku_key`,
       [id],
@@ -268,28 +283,42 @@ h5OrdersRouter.post('/orders/:id/cancel', requireAuth, async (req, res) => {
         [randomUUID(), req.user.id, order.pointsSpent],
       )
     }
-    return queueRefund(conn, 'cart', id, req.user.id)
   })
-  res.json({ ok: true, refund: !!refund })
+  res.json({ ok: true, refund: false })
 })
 
 h5OrdersRouter.put('/orders/:id/support', requireAuth, async (req, res) => {
   const id = uuid.parse(req.params.id)
-  const { message } = z
-    .object({ message: z.string().trim().min(1, '请填写售后诉求').max(500) })
+  const { message, type } = z
+    .object({
+      type: z.enum(['service', 'refund']).default('service'),
+      message: z.string().trim().min(1, '请填写售后诉求').max(500),
+    })
     .strict()
     .parse(req.body)
   await transaction(async (conn) => {
-    const [[order]] = await conn.execute<Ticket[]>('SELECT status FROM h5_orders WHERE id=? AND user_id=? FOR UPDATE', [
-      id,
-      req.user.id,
-    ])
+    const [[order]] = await conn.execute<Ticket[]>(
+      'SELECT status,total_cents AS totalCents,points_spent AS points FROM h5_orders WHERE id=? AND user_id=? FOR UPDATE',
+      [id, req.user.id],
+    )
     if (!order) throw new HttpError(404, '订单不存在')
     if (order.status === 'cancelled') throw new HttpError(409, '这笔订单已取消')
+    const [[ticket]] = await conn.execute<RowDataPacket[]>(
+      'SELECT refund_review AS review FROM h5_order_support WHERE order_id=? FOR UPDATE', [id],
+    )
+    if (ticket?.review === 'pending') throw new HttpError(409, '退款申请正在审核，请勿重复提交')
+    if (type === 'refund') {
+      const receipts = await cartReceipts(conn, id, req.user.id)
+      if (order.points || receipts.length !== 1 || receipts[0].state ||
+          receipts[0].cents !== order.totalCents || order.totalCents < 1)
+        throw new HttpError(409, '当前订单无法申请微信退款，请联系客服核实')
+    }
+    const review = type === 'refund' ? 'pending' : null
     await conn.execute(
-      `INSERT INTO h5_order_support (order_id,message) VALUES (?,?)
-      ON DUPLICATE KEY UPDATE message=?,resolved=FALSE,created_at=UTC_TIMESTAMP(3)`,
-      [id, message, message],
+      `INSERT INTO h5_order_support (order_id,message,refund_review) VALUES (?,?,?)
+      ON DUPLICATE KEY UPDATE message=?,resolved=FALSE,refund_review=?,refund_reason=NULL,
+        created_at=GREATEST(UTC_TIMESTAMP(3),created_at + INTERVAL 1000 MICROSECOND)`,
+      [id, message, review, message, review],
     )
   })
   res.json({ ok: true })

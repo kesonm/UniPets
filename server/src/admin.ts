@@ -1,3 +1,11 @@
+import {homeSettingsRouter} from './admin-home.js'
+import { membersRouter,publicUserIdSql } from './admin-members.js'
+import { commerceRouter } from './admin-commerce.js'
+import { checkAdmin,adminSystem } from './admin-system.js'
+import { event as recordDecision } from './review-core.js'
+import { reviewAdmin,legacyDecision } from './admin-reviews.js'
+import { resolvePublication } from './store-permissions.js'
+import { institutionContent } from '../../shared/institutions.mjs'
 import { adminPermissionRouter } from './permission-routes.js'
 import { logStoreEvent,refreshStoreGrants } from './store-permissions.js'
 import { randomBytes } from 'node:crypto'
@@ -62,11 +70,13 @@ async function update(sql: string, values: Array<string|number|boolean|Date|null
 }
 
 adminRouter.post('/login',authLimiter,adminLogin)
-adminRouter.use(requireAuth,(req,_res,next) => {
-  if (!req.isAdmin) throw new HttpError(403,'当前账号没有管理员权限')
-  next()
-})
-adminRouter.get('/me',(req,res) => res.json({user:req.user}))
+adminRouter.use(requireAuth,checkAdmin)
+adminRouter.get('/me',(req,res) => res.json({user:req.user,role:res.locals.level}))
+adminRouter.use(adminSystem)
+adminRouter.use('/home-settings',homeSettingsRouter)
+adminRouter.use('/reviews',reviewAdmin)
+adminRouter.use('/commerce',commerceRouter)
+adminRouter.use('/members',membersRouter)
 adminRouter.use(adminPermissionRouter)
 adminRouter.use('/support', adminSupportRouter)
 adminRouter.use('/home-promotions', managePromotions)
@@ -76,10 +86,10 @@ adminRouter.get('/recommendation-labels',async (_req,res) => res.json(await getR
 adminRouter.put('/recommendation-labels',async (req,res) => res.json(await updateRecommendationLabelSettings(req.body)))
 
 adminRouter.get('/users',list({
-  select:`u.id,u.username,u.display_name AS displayName,u.created_at AS createdAt,u.is_admin AS isAdmin,
+  select:`u.id,u.username,${publicUserIdSql("u.public_number")} AS publicId,u.display_name AS displayName,u.created_at AS createdAt,u.is_admin AS isAdmin,
     (u.wechat_appid IS NOT NULL) AS wechat,(u.disabled_at IS NULL) AS enabled,
     (SELECT COUNT(*) FROM pets p WHERE p.user_id=u.id) AS petCount`,
-  from:'users u', search:'u.username,u.display_name,u.id', order:'u.created_at DESC,u.id DESC',
+  from:'users u', search:`u.username,u.display_name,u.id,${publicUserIdSql('u.public_number')}`, order:'u.created_at DESC,u.id DESC',
   states:{enabled:'u.disabled_at IS NULL',disabled:'u.disabled_at IS NOT NULL'},
 }))
 adminRouter.patch('/users/:id',async (req,res) => {
@@ -102,9 +112,9 @@ adminRouter.patch('/users/:id',async (req,res) => {
 })
 
 const storeList: ListQuery = {
-  select:`id,${storePublicId('public_number')} AS publicId,name,area,district_code AS districtCode,city_code AS cityCode,
-    address,phone,enabled,(owner_user_id IS NOT NULL) AS bound,created_at AS createdAt`,
-  from:'h5_stores', search:`name,address,phone,id,${storePublicId('public_number')}`, order:'created_at DESC,id DESC',
+  select:`s.id,${storePublicId('s.public_number')} AS publicId,u.display_name AS ownerName,${publicUserIdSql('u.public_number')} AS ownerCode,s.name,s.area,district_code AS districtCode,city_code AS cityCode,
+    address,phone,enabled,(owner_user_id IS NOT NULL) AS bound,s.created_at AS createdAt`,
+  from:'h5_stores s LEFT JOIN users u ON s.owner_user_id=u.id', search:`s.name,s.address,s.phone,s.id,u.display_name,${publicUserIdSql('u.public_number')},${storePublicId('s.public_number')}`, order:'s.created_at DESC,s.id DESC',
   states:{enabled:'enabled=TRUE',disabled:'enabled=FALSE',bound:'owner_user_id IS NOT NULL',unbound:'owner_user_id IS NULL'},
 }
 adminRouter.get('/stores',list(storeList))
@@ -117,8 +127,10 @@ adminRouter.get('/stores/jobs/:id/images/:position', async (req,res) => {
   res.type('webp').send(await getStoreJobImage(req.params.id,req.params.position))
 })
 adminRouter.patch('/stores/jobs/:id',async (req,res) => {
-  const {status} = z.object({status:z.enum(['published','rejected','closed'])}).strict().parse(req.body)
-  await reviewStoreJob(uuid.parse(req.params.id),status)
+  const {status,reason} = z.object({status:z.enum(['published','rejected','closed']),reason:z.string().trim().max(500).default('')}).strict().parse(req.body)
+  const id=uuid.parse(req.params.id)
+  if(!await legacyDecision('job',id,status==='published'?'approved':status==='closed'?'blocked':'rejected',req.user.id,reason))
+    await reviewStoreJob(id,status)
   res.json({ok:true})
 })
 adminRouter.patch('/stores/:id',async (req,res) => {
@@ -195,7 +207,22 @@ for (const section of catalogSections) {
     if ((item.kind === 'product') !== isProduct || item.kind === 'group') throw new HttpError(400,'项目类型不匹配')
     if (!isProduct && item.module==='services') throw new HttpError(400,'请由门店绑定账号在小程序发布周边服务帖')
     await checkStore(item.storeId)
-    res.status(201).json({id:await createCatalogItem(item)})
+    const id=await transaction(async conn=>{
+      if(!item.storeId) return createCatalogItem(item,conn)
+      const [[store]]=await conn.execute<RowDataPacket[]>('SELECT owner_user_id AS owner FROM h5_stores WHERE id=? FOR UPDATE',[item.storeId])
+      const candidates=Object.entries(institutionContent).filter(([,t])=>t.module===item.module&&t.kind===item.kind&&t.category===item.category)
+      const action=isProduct?'goods':candidates.length===1?candidates[0][0]:null
+      if(!action||!store?.owner)throw new HttpError(400,'无法确定授权类型，请由店主在小程序提交')
+      const {qualificationId}=await resolvePublication(conn,store.owner,action,{storeId:item.storeId})
+      if(['medical','charity','immortality'].includes(item.module))throw new HttpError(400,'该类业务请由门店在小程序提交')
+      const id=await createCatalogItem({...item,publisherId:store.owner},conn)
+      await conn.execute('UPDATE h5_catalog_items SET institution_application_id=?,original_qualification_id=?,institution_content=? WHERE id=?',[qualificationId,qualificationId,isProduct?null:action,id])
+      const [created]=await conn.execute<ResultSetHeader>("INSERT INTO publication_reviews(kind,source_id,action,user_id,store_id,title,state,reviewer_id,reviewed_at,rule_note) VALUES('catalog',?,?,?,?,?,?,?,UTC_TIMESTAMP(3),'后台录入')",
+        [id,action,store.owner,item.storeId,item.title,item.published?'approved':'blocked',req.user.id])
+      await recordDecision(conn,created.insertId,req.user.id,item.published?'approved':'blocked','后台录入')
+      return id
+    })
+    res.status(201).json({id})
   })
   adminRouter.put(detail,async (req,res) => {
     const id = uuid.parse(req.params.id)
@@ -204,19 +231,34 @@ for (const section of catalogSections) {
     if (!isProduct && item.module==='services') await checkServiceCategory(item.category)
     await checkStore(item.storeId, !isProduct && item.module==='services' && item.published)
     const keepStore = isProduct ? '' : "AND IF(i.module='services', ?='services' AND i.store_id<=>?, ?<>'services')"
-    await update(`UPDATE h5_catalog_items i SET module=?,category=?,kind=?,title=?,provider=?,description=?,area=?,
-      venue=?,starts_at=?,closes_at=?,price_cents=?,stock=?,external_url=?,published=?,store_id=?
-      WHERE id=? AND updated_at=? AND stock<=>? AND ${section.scope} ${keepStore}
-        AND (i.institution_application_id IS NULL OR
-          (i.module=? AND i.kind=? AND i.category=? AND i.store_id<=>? AND i.provider=? AND i.venue<=>?))`,
-    [...catalogValues(item),id,new Date(item.updatedAt),item.expectedStock,
-      ...(isProduct ? [] : [item.module,item.storeId,item.module]),
-      item.module,item.kind,item.category,item.storeId,item.provider,item.venue],'记录已变化，或修改了机构认证限定的类型、署名或地点',409)
+    await transaction(async conn=>{
+      const [[review]]=await conn.execute<RowDataPacket[]>(
+        "SELECT id FROM publication_reviews WHERE kind='catalog' AND source_id=? FOR UPDATE",[id])
+      const [result] = await conn.execute<ResultSetHeader>(`UPDATE h5_catalog_items i SET module=?,category=?,kind=?,title=?,provider=?,description=?,area=?,
+        venue=?,starts_at=?,closes_at=?,price_cents=?,stock=?,external_url=?,published=?,store_id=?
+        WHERE id=? AND updated_at=? AND stock<=>? AND ${section.scope} ${keepStore}
+          AND i.published=? AND i.store_id<=>?
+          AND NOT EXISTS (SELECT 1 FROM publication_reviews pr WHERE pr.kind='catalog' AND pr.source_id=i.id AND pr.state<>'approved')
+          AND (i.institution_application_id IS NULL OR
+            (i.module=? AND i.kind=? AND i.category=? AND i.store_id<=>? AND i.provider=? AND i.venue<=>?))`,
+      [...catalogValues(item),id,new Date(item.updatedAt),item.expectedStock,
+        ...(isProduct ? [] : [item.module,item.storeId,item.module]),
+        item.published,item.storeId,item.module,item.kind,item.category,item.storeId,item.provider,item.venue])
+      if (!result.affectedRows) throw new HttpError(409,'记录已变化，或修改了机构认证限定的类型、署名或地点')
+      if (review) {
+        await conn.execute("UPDATE publication_reviews SET title=?,revision=revision+1,reviewer_id=?,reviewed_at=UTC_TIMESTAMP(3) WHERE id=?",[item.title,req.user.id,review.id])
+        await recordDecision(conn,review.id,req.user.id,'approved','后台编辑已上架内容')
+      }
+    })
     res.json({ok:true})
   })
   adminRouter.patch(detail,async (req,res) => {
-    const {published} = publishedInput.parse(req.body)
     const id = uuid.parse(req.params.id)
+    const {published,reason}=publishedInput.extend({reason:z.string().trim().max(500).default('')}).parse(req.body)
+    const [actual]=await rows(`SELECT id,store_id FROM h5_catalog_items i WHERE i.id=? AND ${section.scope}`,[id])
+    if(!actual)throw new HttpError(404,'项目不存在')
+    if(await legacyDecision('catalog',id,published?'pending':'blocked',req.user.id,reason))return res.json({ok:true})
+    if(actual.store_id)throw new HttpError(409,'商品资料尚未提交审核')
     if (!isProduct && published) {
       const [item] = await rows<{ module:string; storeId:string|null }>(
         `SELECT i.module,i.store_id AS storeId FROM h5_catalog_items i WHERE i.id=? AND ${section.scope}`, [id])
@@ -279,7 +321,8 @@ for (const section of contentSections) {
     res.type('webp').send(await photoThumbnail(image?.fileKey,960))
   })
   adminRouter.patch(path,async (req,res) => {
-    const {hidden} = hiddenInput.parse(req.body)
+    const {hidden,reason}=hiddenInput.extend({reason:z.string().trim().max(500).default('')}).parse(req.body)
+    if(await legacyDecision(section.table==='h5_posts'?'post':'story',uuid.parse(req.params.id),hidden?'blocked':'pending',req.user.id,reason))return res.json({ok:true})
     await update(`UPDATE ${section.table} c SET hidden_at=IF(?,COALESCE(hidden_at,UTC_TIMESTAMP(3)),NULL)
       WHERE id=? AND (${section.scope})`, [hidden,uuid.parse(req.params.id)],section.name+'不存在或尚未发布')
     res.json({ok:true})

@@ -1,3 +1,4 @@
+import { approveFixture, clearReviewFixtures } from './review-fixture.js'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -105,6 +106,8 @@ test('one account owns one store with eight independently reviewed qualification
       const posted=await request(publication,owner.cookie,'POST',{...draft,type:chosen,...extra})
       assert.equal(posted.status,201,type+': '+posted.data.error)
       items.push(posted.data.id);assert.equal(posted.data.module,institutionContent[chosen].module)
+      assert.equal((await request('/h5/catalog/'+posted.data.id)).status,404)
+      await approveFixture(origin,admin,'catalog',posted.data.id)
       const list=(await request('/h5/catalog?qualificationId='+id)).data.listings
       assert.deepEqual(list.map((r:{id:string})=>r.id),[posted.data.id])
       assert.equal(list[0].qualificationId,id)
@@ -143,6 +146,7 @@ test('one account owns one store with eight independently reviewed qualification
     assert.equal((await request(hub+'/'+ids.get('rescue'))).status,404)
     assert.equal((await request('/h5/posts',owner.cookie,'POST',{title:'个人仍可发布'})).status,201)
   } finally {
+    await clearReviewFixtures(users)
     server.close();server.closeAllConnections()
     for(const id of items) await db.execute('DELETE FROM h5_catalog_items WHERE id=?',[id])
     for(const id of users) {

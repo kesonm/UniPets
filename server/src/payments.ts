@@ -11,6 +11,7 @@ import { checkoutActivity } from './h5-activities.js'
 import { checkoutCourse } from './h5-education.js'
 import { checkoutCart } from './h5-orders.js'
 import { wechatPay } from './wechat-pay.js'
+import { selfOperatedStore } from './wechat-pay-config.js'
 
 const tradeKey = z.string().regex(/^pc[a-f0-9]{30}$/)
 const inputSchema = z
@@ -22,13 +23,22 @@ const inputSchema = z
   })
   .strict()
 type Checkout = z.infer<typeof inputSchema>
-type Context = Checkout & { openid: string; description: string }
+type Context = Checkout & { openid: string; description: string; storeNumber: string }
 type Cache = { trade: string; userId: string; context: Context; expires: Date }
 const cacheFields = 'trade_no AS trade,user_id AS userId,context,expires_at AS expires'
 const receiptFields =
   'user_id AS userId,transaction_id AS transactionId,total_cents AS amount,result,refund_state AS refund'
 const notFound = () => new HttpError(404, '本次支付已失效，请重新确认')
 type Merchant = ReturnType<typeof wechatPay>
+
+function directPayment(storeNumber: string, verifiedCents: PaymentPhase['verifiedCents']): PaymentPhase {
+  return {
+    verifiedCents,
+    checkStore(actual) {
+      if (!actual || actual !== storeNumber) throw new HttpError(409, '当前仅支持自营门店在线支付，请单独结算自营商品或项目')
+    },
+  }
+}
 
 async function checkout(conn: PoolConnection, uid: string, data: Checkout, phase: PaymentPhase) {
   if (data.kind === 'cart') return checkoutCart(conn, uid, data.input, phase)
@@ -41,6 +51,12 @@ async function checkout(conn: PoolConnection, uid: string, data: Checkout, phase
 export const paymentsRouter = Router()
 paymentsRouter.post('/prepare', requireAuth, async (req, res) => {
   const pay = wechatPay()
+  let storeNumber: string
+  try {
+    storeNumber = selfOperatedStore(process.env)
+  } catch {
+    throw new HttpError(503, '微信支付暂未开放，请稍后再试')
+  }
   const data = inputSchema.parse(req.body)
   const uid = req.user.id
   // Serialize retries per owner. The temporary data is also needed when the app is killed during payment.
@@ -50,14 +66,14 @@ paymentsRouter.post('/prepare', requireAuth, async (req, res) => {
       [uid, pay.appid],
     )
     if (!account?.openid) throw new HttpError(403, '请使用当前小程序的微信账号登录后支付')
-    const quote = await checkout(conn, uid, data, 'quote')
+    const quote = await checkout(conn, uid, data, directPayment(storeNumber, 'quote'))
     if (quote.id) return { existing: quote }
     if (quote.priceCents !== data.amount) throw new HttpError(409, '价格有变化，请刷新后重新确认')
     const scope =
       data.kind === 'cart'
         ? 'cart:' + data.input.requestKey
         : data.kind + ':' + data.targetId + ('subjectKey' in quote ? ':' + quote.subjectKey : '')
-    const context: Context = { ...data, openid: account.openid, description: quote.description! }
+    const context: Context = { ...data, openid: account.openid, description: quote.description!, storeNumber }
     const [[prev]] = await conn.execute<(RowDataPacket & Cache)[]>(
       'SELECT ' + cacheFields + ' FROM h5_checkout_cache WHERE user_id=? AND scope_key=? FOR UPDATE',
       [uid, scope],
@@ -135,7 +151,8 @@ async function settle(pay: Merchant, raw: unknown) {
     let result
     await conn.query('SAVEPOINT fulfillment')
     try {
-      result = await checkout(conn, userId, context, { verifiedCents: data.amount.total })
+      // Recheck the seller against the original server-side quote, even if new sales have been paused.
+      result = await checkout(conn, userId, context, directPayment(context.storeNumber, data.amount.total))
       if (!result.id) throw new Error('未生成业务记录')
     } catch (error) {
       // Payment succeeded, but a final seat, SKU, or course may no longer be available.
@@ -216,7 +233,13 @@ export async function notifyWechatPay(req: Request, res: Response) {
 
 async function processRefund(pay: Merchant, row: RowDataPacket) {
   const info = await pay.refund(row.trade, row.total, row.refund === 'processing')
-  if (info.out_refund_no !== row.trade || info.out_trade_no !== row.trade || info.amount?.refund !== row.total)
+  if (
+    info.out_refund_no !== row.trade ||
+    info.out_trade_no !== row.trade ||
+    info.transaction_id !== row.transactionId ||
+    info.amount?.total !== row.total ||
+    info.amount?.refund !== row.total
+  )
     throw new Error('退款结果不匹配')
   const status = info.status === 'SUCCESS' ? 'refunded' : info.status === 'PROCESSING' ? 'processing' : 'exception'
   if (status === 'exception') console.error('微信原路退款需要人工复核', row.trade)
@@ -240,7 +263,7 @@ export async function recoverPayments(owner?: string) {
     args,
   )
   const refunds = await rows(
-    'SELECT trade_no AS trade,total_cents AS total,refund_state AS refund FROM h5_wechat_receipts WHERE check_after<=UTC_TIMESTAMP(3)' +
+    'SELECT trade_no AS trade,transaction_id AS transactionId,total_cents AS total,refund_state AS refund FROM h5_wechat_receipts WHERE check_after<=UTC_TIMESTAMP(3)' +
       scope +
       ' ORDER BY check_after LIMIT 20',
     args,

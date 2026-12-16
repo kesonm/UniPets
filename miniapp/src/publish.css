@@ -1,0 +1,125 @@
+/* Shared by the store and personal editors. Keep these rules off browsing pages. */
+.pub-page {
+  --pub-gap: 18px;
+  --pub-fill: #f5f7f3;
+  --pub-line: #e9eee5;
+  --pub-green: #385d33;
+  min-height: 100vh;
+  padding: 0 var(--pub-gap) calc(100px + env(safe-area-inset-bottom, 0px));
+  background: white;
+  color: var(--ink);
+  box-sizing: border-box;
+  display: flow-root;
+}
+.pub-byline, .pub-row, .pub-head, .pub-pick, .pub-footer, .pub-tags {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pub-byline {
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: #eff5e9;
+  color: #33562f;
+}
+.pub-name, .pub-col { min-width: 0; flex: 1 }
+.pub-name {
+  font-size: 14px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pub-section { padding: 18px 0; border-bottom: 1px solid var(--pub-line, #e9eee5) }
+.pub-head { justify-content: space-between; gap: 8px; margin-bottom: 12px }
+.pub-title {
+  position: relative;
+  display: block;
+  padding-left: 11px;
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 750;
+  color: #22371e;
+}
+.pub-title::before {
+  position: absolute;
+  left: 0;
+  top: .27em;
+  width: 4px;
+  height: .86em;
+  border-radius: 3px;
+  content: '';
+  background: #79a05a;
+}
+.pub-label { display: block; font-size: 13px; font-weight: 650; margin: 14px 0 6px; color: #35452e }
+.pub-head + .pub-label { margin-top: 0 }
+.pub-note, .pub-count { font-size: 12px; line-height: 1.5; font-weight: 400; color: #697666 }
+.pub-count { flex: none; font-size: 11px; font-variant-numeric: tabular-nums }
+.pub-detail { margin-top: 10px; background: var(--pub-fill); border-radius: 12px }
+.pub-detail .pub-count { display: block; text-align: right; padding: 0 12px 8px }
+.pub-input, .pub-area, .pub-pick {
+  width: 100%;
+  min-width: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--pub-fill, #f5f7f3);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+.pub-input { height: 44px; min-height: 44px; line-height: 22px }
+.pub-area { height: 114px; padding: 11px 12px; line-height: 1.65 }
+.pub-input:focus, .pub-area:focus { background: #f1f6ec }
+.pub-pick { min-height: 44px; justify-content: space-between; padding: 9px 12px }
+.pub-tags { flex-wrap: wrap; gap: 8px }
+button.pub-chip {
+  min-height: 35px;
+  margin: 0;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 20px;
+  color: #536050;
+  background: var(--pub-fill, #f5f7f3);
+  font-weight: 500;
+  font-size: 13px;
+  line-height: 1.55;
+}
+button.pub-chip.selected { background: #e1efd5; color: #315627; font-weight: 700 }
+.pub-error { display: block; margin: 10px 0; color: #a23e31; font-size: 13px }
+.pub-footer {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  padding: 10px var(--pub-gap, 18px) calc(10px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--pub-line, #e9eee5);
+  background: #fff;
+  flex-wrap: wrap;
+}
+.pub-footer .pub-error { margin: 0; flex-basis: 100% }
+button.pub-primary, button.pub-secondary {
+  flex: 2;
+  margin: 0;
+  border: 0;
+  border-radius: 22px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 8px;
+  line-height: 24px;
+  font-size: 15px;
+  font-weight: 700;
+  background: var(--pub-green, #385d33);
+  color: white;
+}
+button.pub-secondary { flex: 1; color: #3c5a33; background: #edf3e6; font-size: 14px }
+button.pub-primary[disabled], button.pub-secondary[disabled] { color: #788472; background: #edf1e9; opacity: 1 }
+button.pub-primary[disabled] { background: #dfead5; color: #64765a }
+@media (max-width: 345px) {
+  .pub-page { --pub-gap: 14px }
+  button.pub-chip { padding: 7px 11px }
+}

@@ -9,6 +9,7 @@ import { requireStorePublisher } from '../../lib/stores'
 import { usePublicationKey } from '../../lib/publication-key'
 import type { StorePublisher } from '../../lib/qualification-home'
 import LoadState from '../../components/LoadState.vue'
+import UiIcon from '../../components/UiIcon.vue'
 import LoginCard from '../../components/LoginCard.vue'
 
 const storeId = ref('')
@@ -94,7 +95,7 @@ function submit() {
     if (cleanSteps.length < 2) throw new Error('请至少填写 2 项有效教学任务')
     const coverImage = coverPath.value ? await readPhoto(coverPath.value, postPhotoLimitMb) : null
     if (owner !== user.value?.id || !publisher.value) return
-    const { id } = await createEducationTask({
+    const { id,reviewStatus } = await createEducationTask({
       storeId: publisher.value.storeId,
       requestKey: requestKey(),
       track: track.value,
@@ -108,6 +109,10 @@ function submit() {
       steps: cleanSteps,
       coverImage,
     })
+    if (reviewStatus && reviewStatus!=='approved') {
+      uni.redirectTo({url:'/pages/my-content/index?tab=reviews'})
+      return
+    }
     toast('课程与教学任务已发布')
     uni.redirectTo({
       url: '/pkg-channels/education-task/index?id=' + encodeURIComponent(id),
@@ -118,116 +123,146 @@ function submit() {
 </script>
 
 <template>
-  <view class="screen edit-screen">
+  <view class="pub-page">
     <LoginCard v-if="!user" />
     <LoadState v-else-if="!publisher || loadError" :loading="loading" :error="loadError" @retry="refresh" />
     <template v-else>
-      <view class="card">
-        <text class="heading">{{ track === 'pet' ? '发布宠物升学训练任务' : '发布主人学习打卡任务' }}</text>
-        <text class="line">发布到 · {{ publisher.storeName }}</text>
-        <text class="sub">设置阶梯式练习或学习步骤，宠主按步打卡完成后自动点亮结业徽章。</text>
+      <view class="pub-byline">
+        <UiIcon name="channel-education" :size="24" />
+        <text class="pub-name">{{ publisher.storeName }}</text>
+        <text class="pub-note">{{ track === 'pet' ? '宠物升学' : '主人学习' }}</text>
+      </view>
 
-        <text class="label">适用阶段</text>
-        <view class="stage-row">
-          <button
-            v-for="item in stageChoices"
-            :key="item.id"
-            class="stage-opt"
-            :class="{ active: stage === item.id }"
-            @tap="stage = item.id"
-          >{{ item.label }}</button>
+      <view class="pub-section">
+        <view class="pub-head">
+          <text class="pub-title">课程封面</text>
+          <text class="pub-note">选填，最多 {{ postPhotoLimitMb }} MB</text>
         </view>
-
-        <text class="label">任务封面（选填，最多 {{ postPhotoLimitMb }} MB）</text>
-        <button class="cover-box" @tap="pickCover">
+        <button class="cover-box" :disabled="busy" @tap="pickCover">
           <image v-if="coverPath" class="cover-preview" :src="coverPath" mode="aspectFill" />
-          <text v-else class="cover-placeholder">+ 上传任务封面图</text>
+          <text v-if="coverPath" class="cover-change">更换封面</text>
+          <template v-else>
+            <UiIcon name="picture" :size="24" />
+            <text>上传封面</text>
+          </template>
         </button>
-
-        <text class="label">课程标题 *</text>
-        <input v-model="title" :always-embed="true" maxlength="120" placeholder="如：14天幼犬定点如厕与社会化启蒙" />
-
-        <text class="label">课程简介</text>
-        <textarea v-model="summary" class="edit-textarea" maxlength="500" placeholder="简要说明适用对象、教学目标与注意事项" />
-
-        <text class="label">课程学费（元，填 0 为免费公开课）</text>
-        <input v-model="priceYuan" type="digit" :always-embed="true" maxlength="8" placeholder="如：298" />
-
-        <text class="label">课程时长</text>
-        <input v-model="durationLabel" :always-embed="true" maxlength="40" placeholder="如：14天 · 共8课时" />
-
-        <text class="label">结业证书名称（报名前供学员预览）</text>
-        <input v-model="certificateTitle" :always-embed="true" maxlength="80" placeholder="如：《幼宠行为启蒙结业证书》" />
-
-        <text class="label">结业徽章名称 *</text>
-        <input v-model="badgeName" :always-embed="true" maxlength="60" placeholder="如：定点如厕小标兵 / 科学养猫入门认证" />
       </view>
 
-      <view class="card">
-        <view class="spread">
-          <text class="heading">任务步骤（{{ steps.length }}/10）</text>
-          <button v-if="steps.length < 10" class="text-button" @tap="addStep">+ 添加步骤</button>
+      <view class="pub-section">
+        <view class="pub-head">
+          <text class="pub-title">课程信息</text>
+          <text class="pub-note">学费填 0 表示免费</text>
         </view>
-
-        <view v-for="(step, idx) in steps" :key="idx" class="step-box">
-          <view class="spread">
-            <text class="step-idx">第 {{ idx + 1 }} 步</text>
-            <button v-if="steps.length > 2" class="text-button step-del" @tap="removeStep(idx)">删除</button>
+        <text class="pub-label">适用阶段</text>
+        <view class="pub-tags stages">
+          <button v-for="item in stageChoices" :key="item.id" class="pub-chip"
+            :class="{ selected: stage === item.id }" :aria-pressed="stage === item.id"
+            @tap="stage = item.id">{{ item.label }}</button>
+        </view>
+        <text class="pub-label">课程标题</text>
+        <input v-model="title" class="pub-input" :always-embed="true" maxlength="120"
+          :placeholder="track === 'pet' ? '例如 14 天幼犬社会化训练' : '例如 新手养猫入门课'" />
+        <text class="pub-label">课程简介 <text class="pub-note">选填</text></text>
+        <textarea v-model="summary" class="pub-area" maxlength="500" :cursor-spacing="96" placeholder="介绍适用对象、教学目标和注意事项" />
+        <text class="pub-count field-count">{{ summary.length }} / 500</text>
+        <view class="pub-row">
+          <view class="pub-col">
+            <text class="pub-label">学费（元）</text>
+            <input v-model="priceYuan" class="pub-input" type="digit" :always-embed="true" maxlength="8" placeholder="0" />
           </view>
-          <input v-model="step.title" :always-embed="true" maxlength="80" placeholder="步骤标题（如：准备固定如厕区并引导嗅闻）" />
-          <textarea v-model="step.tip" class="step-tip-input" maxlength="260" placeholder="实操要点与提示（选填）" />
+          <view class="pub-col">
+            <text class="pub-label">课程时长 <text class="pub-note">选填</text></text>
+            <input v-model="durationLabel" class="pub-input" :always-embed="true" maxlength="40" placeholder="14 天 · 8 课时" />
+          </view>
         </view>
       </view>
 
-      <text v-if="error" class="error">{{ error }}</text>
-      <button class="primary submit-btn" :disabled="busy || loading" :loading="busy" @tap="submit">发布学习任务</button>
+      <view class="pub-section">
+        <view class="pub-head">
+          <text class="pub-title">打卡步骤</text>
+          <text class="pub-note">至少 2 步 · {{ steps.length }} / 10</text>
+        </view>
+        <view v-for="(step, idx) in steps" :key="idx" class="step-box">
+          <view class="pub-row">
+            <text class="step-number">{{ idx + 1 }}</text>
+            <input v-model="step.title" class="pub-input pub-col" :always-embed="true" maxlength="80" :cursor-spacing="96"
+              :aria-label="'第 ' + (idx + 1) + ' 步标题'" placeholder="步骤标题，至少 2 个字" />
+            <button v-if="steps.length > 2" class="text-button step-del" :aria-label="'删除第 ' + (idx + 1) + ' 步'" @tap="removeStep(idx)">删除</button>
+          </view>
+          <textarea v-model="step.tip" class="pub-area step-tip" :cursor-spacing="96" maxlength="260" placeholder="实操要点与提示（选填）" />
+        </view>
+        <button v-if="steps.length < 10" class="text-button step-add" @tap="addStep">＋ 添加步骤</button>
+      </view>
+
+      <view class="pub-section">
+        <view class="pub-head"><text class="pub-title">结业奖励</text></view>
+        <text class="pub-note">学员完成全部打卡步骤后，自动点亮徽章。</text>
+        <text class="pub-label">徽章名称</text>
+        <input v-model="badgeName" class="pub-input" :always-embed="true" maxlength="60" :cursor-spacing="96"
+          :placeholder="track === 'pet' ? '例如 社交小明星' : '例如 养猫小能手'" />
+        <text class="pub-label">证书名称 <text class="pub-note">选填</text></text>
+        <input v-model="certificateTitle" class="pub-input" :always-embed="true" maxlength="80" :cursor-spacing="96"
+          :placeholder="track === 'pet' ? '例如 幼犬行为启蒙结业证书' : '例如 科学养猫入门结业证书'" />
+      </view>
+
+      <view class="pub-footer">
+        <text v-if="error" class="pub-error">{{ error }}</text>
+        <button class="pub-primary" :disabled="busy || loading" :loading="busy" @tap="submit">发布学习任务</button>
+      </view>
     </template>
   </view>
 </template>
 
 <style scoped>
-.edit-screen { padding-top: 12px; padding-bottom: 36px; gap: 12px; }
-.stage-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
-.stage-opt {
-  min-height: 32px;
-  margin: 0;
-  padding: 5px 14px;
-  border: 1px solid #dcd8ce;
-  border-radius: 999px;
-  background: #faf9f5;
-  color: #555;
-  font-size: 12px;
-  font-weight: 600;
-}
-.stage-opt.active { border-color: #213c63; background: #213c63; color: #fff; }
+.field-count { display: block; text-align: right; margin-top: 4px }
 .cover-box {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-direction: column;
+  gap: 5px;
   width: 100%;
-  height: 140px;
-  margin: 6px 0 0;
+  height: 116px;
   padding: 0;
   overflow: hidden;
-  border: 1px dashed #d6cfc0;
-  border-radius: 12px;
-  background: #faf8f2;
+  border: 0;
+  border-radius: 14px;
+  background: var(--accent-wash);
+  font-size: 12px;
+  color: var(--accent-ink);
 }
-.cover-preview { width: 100%; height: 100%; }
-.cover-placeholder { color: #8c7d66; font-size: 13px; font-weight: 600; }
-.edit-textarea { height: 76px; }
-.step-box {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 10px;
-  padding: 11px;
-  border: 1px solid #ece8de;
-  border-radius: 12px;
-  background: #fcfbf8;
+.cover-preview { width: 100%; height: 100% }
+.cover-change {
+  position: absolute;
+  right: 9px;
+  bottom: 9px;
+  padding: 5px 11px;
+  border-radius: 16px;
+  background: rgba(30, 46, 24, .74);
+  color: #fff;
 }
-.step-idx { color: #213c63; font-size: 12px; font-weight: 750; }
-.step-del { color: #b54236; font-size: 12px; }
-.step-tip-input { height: 56px; }
-.submit-btn { width: 100%; }
+.stages .pub-chip { flex: 1; padding-left: 3px; padding-right: 3px }
+.step-box { position: relative; padding-bottom: 14px }
+.step-number {
+  width: 24px;
+  line-height: 24px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 750;
+}
+.step-box::before {
+  content: '';
+  position: absolute;
+  left: 12px;
+  top: 42px;
+  bottom: 0;
+  border-left: 1px dashed var(--accent-edge);
+}
+.step-box .step-del { font-size: 12px; color: #925348 }
+.step-box .step-tip { margin: 7px 0 0 34px; height: 66px; width: calc(100% - 34px) }
+button.step-add { display: flex; width: 100%; min-height: 40px; background: var(--accent-wash); border-radius: 16px }
 </style>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import type { H5Order } from '../../../../src/h5/business'
+import { orderSupportInfo, supportOptions, type H5Order, type OrderSupportType } from '../../../../src/h5/business'
 import { api, confirm, toast, user } from '../../lib/client'
 import { money, statusName } from '../../lib/cart'
 import { matchesOrderFilter, orderFilters, type OrderFilter } from '../../lib/orders'
@@ -13,12 +13,19 @@ import UiIcon from '../../components/UiIcon.vue'
 const filter = ref<OrderFilter>('all')
 const orders = ref<H5Order[]>([])
 const editing = ref('')
-const supportMessage = ref('')
+const supportType = ref<OrderSupportType>('service')
+const drafts = ref({ refund: '', service: '' })
+const supportMessage = computed({
+  get: () => drafts.value[supportType.value],
+  set: (value: string) => { drafts.value[supportType.value] = value },
+})
 const { run, busy, error: actionError } = submitAction()
-const visibleOrders = computed(() => orders.value.filter(order => matchesOrderFilter(order, filter.value)))
+const visibleOrders = computed(() => orders.value
+  .filter(order => matchesOrderFilter(order, filter.value))
+  .map(order => ({ ...order, support: orderSupportInfo(order) })))
 const emptyLabel = computed(() => {
   if (filter.value === 'all') return '暂无订单'
-  if (filter.value === 'support') return '暂无售后记录'
+  if (filter.value === 'support') return '暂无可申请退款的订单或售后记录'
   return '暂无' + statusName[filter.value] + '订单'
 })
 
@@ -28,7 +35,7 @@ onLoad(options => {
 
 function closeEditor() {
   editing.value = ''
-  supportMessage.value = ''
+  drafts.value = { refund: '', service: '' }
 }
 function selectFilter(next: OrderFilter) {
   if (filter.value === next) return
@@ -43,34 +50,52 @@ const { refresh, loading, error } = pageLoad(async () => {
   const owner = user.value?.id
   if (!owner) return
   const result = await api<{ orders: H5Order[] }>('/h5/orders')
-  if (request === latestRequest && user.value?.id === owner) orders.value = result.orders
+  if (request === latestRequest && user.value?.id === owner) {
+    orders.value = result.orders
+    if (editing.value && !visibleOrders.value.some(order => order.id === editing.value && order.support.canApply)) closeEditor()
+  }
 }, () => {
   orders.value = []
   closeEditor()
   actionError.value = ''
 })
 
-function cancelOrder(id: string) {
+function cancelOrder(order: H5Order) {
   return run(async () => {
     const owner = user.value?.id
-    if (!owner || !(await confirm('取消订单', '确认取消这笔订单？')) || user.value?.id !== owner) return
-    const { refund } = await api<{ refund: boolean }>('/h5/orders/' + id + '/cancel', 'POST')
-    if (refund) toast('订单已取消，已申请原路退款')
-    if (editing.value === id) closeEditor()
+    if (!owner || !orderSupportInfo(order).canCancel || !(await confirm('取消订单', '确认取消这笔订单？')) || user.value?.id !== owner) return
+    await api('/h5/orders/' + order.id + '/cancel', 'POST')
+    if (user.value?.id !== owner) return
+    toast('订单已取消')
     await refresh()
   })
 }
 function editSupport(order: H5Order) {
+  const support = orderSupportInfo(order)
+  if (busy.value || !support.canApply) return
+  actionError.value = ''
   editing.value = order.id
-  supportMessage.value = order.supportMessage ?? ''
+  supportType.value = support.initialType
+  drafts.value = { refund: '', service: order.supportResolved ? '' : order.supportMessage ?? '' }
 }
-function submitSupport(id: string) {
+function submitSupport(order: H5Order) {
   return run(async () => {
+    const owner = user.value?.id
+    const type = supportType.value
+    const info = orderSupportInfo(order)
     const message = supportMessage.value.trim()
-    if (!message || id !== editing.value) return
-    await api('/h5/orders/' + id + '/support', 'PUT', { message })
+    if (!owner || !message || order.id !== editing.value || !info.canApply || (type === 'refund' && !info.canRefund)) return
+    await api('/h5/orders/' + order.id + '/support', 'PUT', { message, type })
+    if (owner !== user.value?.id) return
+    const submitted = orders.value.find(item => item.id === order.id)
+    if (submitted && type === 'refund') {
+      submitted.refundReview = 'pending'
+      submitted.refundReason = null
+      submitted.supportMessage = message
+      submitted.supportResolved = false
+    }
     closeEditor()
-    toast('已提交售后')
+    toast(type === 'refund' ? '已提交，待管理员审核' : '已提交售后')
     await refresh()
   })
 }
@@ -106,18 +131,32 @@ function orderTime(iso: string) {
           <view class="order-units"><text>{{ money(line.unitCents) }}</text><text class="sub">× {{ line.quantity }}</text></view>
         </view>
         <view class="order-total"><text>{{ order.pointsSpent ? '兑换' : order.discountPercent && order.discountPercent<100 ? '主理人 '+order.discountPercent/10+' 折' : '合计' }}</text><text class="order-amount">{{ order.pointsSpent ? order.pointsSpent+' 积分' : money(order.totalCents) }}</text></view>
-        <text v-if="order.refundState" class="order-support-note">{{ order.refundState === 'refunded' ? '微信已原路退款' : order.refundState === 'exception' ? '退款异常，请联系客服' : '微信原路退款处理中' }}</text>
-        <text v-if="order.supportMessage" class="order-support-note">售后{{ order.supportResolved ? '已处理' : '处理中' }} · {{ order.supportMessage }}</text>
-        <view v-if="order.status !== 'cancelled' && editing !== order.id" class="actions order-actions">
-          <button v-if="order.status === 'submitted'" class="small order-cancel" :disabled="busy" @tap="cancelOrder(order.id)">取消订单</button>
-          <button class="small order-support" :disabled="busy" @tap="editSupport(order)">{{ order.supportMessage ? '更新售后' : '申请售后' }}</button>
+        <view v-if="order.support.label" class="order-support-note">
+          <view class="spread">
+            <text class="order-state" :class="{ declined: order.refundReview === 'rejected' || order.refundState === 'exception' }">{{ order.support.label }}</text>
+            <button v-if="order.support.waiting" class="text-button" :disabled="loading || busy" @tap="refresh">刷新进度</button>
+          </view>
+          <text v-if="order.refundReason" class="sub">审核说明 · {{ order.refundReason }}</text>
+          <text v-if="order.supportMessage" class="sub">{{ order.refundReview ? '申请原因' : '售后诉求' }} · {{ order.supportMessage }}</text>
         </view>
-        <view v-if="editing === order.id && order.status !== 'cancelled'">
-          <text class="label">售后诉求</text>
-          <textarea v-model="supportMessage" maxlength="500" placeholder="请填写需要处理的问题" />
+        <view v-if="order.support.canApply && editing !== order.id" class="actions order-actions">
+          <button v-if="order.support.canCancel" class="small order-cancel" :disabled="busy" @tap="cancelOrder(order)">取消订单</button>
+          <button class="small order-support" :disabled="busy" @tap="editSupport(order)">{{ order.support.action }}</button>
+        </view>
+        <view v-if="editing === order.id && order.support.canApply" class="order-editor">
+          <view v-if="order.support.canRefund" class="row">
+            <button v-for="option in supportOptions" :key="option.id" :aria-pressed="supportType === option.id"
+              class="small grow" :class="{ selected: supportType === option.id }" :disabled="busy" @tap="supportType = option.id">{{ option.label }}</button>
+          </view>
+          <view v-if="supportType === 'refund'" class="order-support-note">
+            <view class="spread"><text>整单退款</text><text class="order-amount">{{ money(order.totalCents) }}</text></view>
+            <text class="sub">管理员审核通过后，实付金额将由微信原路退回。</text>
+          </view>
+          <text class="label">{{ supportType === 'refund' ? '退款原因' : '售后诉求' }}</text>
+          <textarea v-model="supportMessage" maxlength="500" :disabled="busy" :placeholder="supportType === 'refund' ? '请说明申请退款的原因' : '请填写需要处理的问题'" />
           <view class="actions order-actions">
             <button class="small" :disabled="busy" @tap="closeEditor">收起</button>
-            <button class="small primary order-support-submit" :disabled="busy || !supportMessage.trim()" @tap="submitSupport(order.id)">提交售后</button>
+            <button class="small primary order-support-submit" :disabled="busy || !supportMessage.trim()" @tap="submitSupport(order)">{{ supportType === 'refund' ? '提交退款申请' : '提交售后' }}</button>
           </view>
         </view>
       </view>
@@ -157,4 +196,8 @@ function orderTime(iso: string) {
 .order-total { align-items: baseline; gap: 6px; margin-top: 10px; font-size: 12px; }
 .order-amount { font-size: 17px; }
 .order-support-note { display: block; margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--accent-wash); }
+.order-support-note .sub { display: block; margin-top: 4px; }
+.order-state.declined { color: #973b2e; }
+.order-editor { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.order-editor .selected { color: var(--accent-ink); background: var(--accent-soft); border-color: var(--accent-strong); }
 </style>

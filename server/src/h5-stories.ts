@@ -1,3 +1,5 @@
+import { communityVisible, reviewStory, submitCommunityText, withdrawDiscussion } from './community-review.js'
+import { withdrawReview } from './review-core.js'
 import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import type { Request } from 'express'
@@ -32,7 +34,7 @@ const storyFields = `s.id,s.title,s.category,s.media_type AS mediaType,
   JSON_LENGTH(s.scenes) AS sceneCount,
   (SELECT COUNT(*) FROM h5_story_reactions r WHERE r.story_id=s.id AND kind='like') AS likes,
   (SELECT COUNT(*) FROM h5_story_reactions r WHERE r.story_id=s.id AND kind='favorite') AS favorites,
-  (SELECT COUNT(*) FROM h5_story_comments c WHERE c.story_id=s.id) AS commentCount`
+  (SELECT COUNT(*) FROM h5_story_comments c WHERE c.story_id=s.id AND ${communityVisible('storyComment','c.id')}) AS commentCount`
 
 const storyFrom = `FROM h5_stories s LEFT JOIN pets p ON p.id=s.pet_id AND p.user_id=s.user_id
   JOIN users u ON u.id=s.user_id LEFT JOIN assets a ON a.id=s.cover_asset_id
@@ -243,7 +245,7 @@ h5StoriesRouter.get('/stories/:id/author-avatar', async (req, res) => {
     [id],
   )
   if (!row?.image) throw new HttpError(404, '创作者头像不存在')
-  res.setHeader('Cache-Control', 'public, max-age=3600')
+  res.setHeader('Cache-Control', 'private, no-store')
   res.type('webp').send(row.image)
 })
 
@@ -258,7 +260,7 @@ h5StoriesRouter.get('/stories/:id/video', optionalAuth, async (req, res) => {
   if (!story?.videoKey) throw new HttpError(404, '视频不存在或已撤回')
   res.setHeader('Content-Type', 'video/mp4')
   res.setHeader('Accept-Ranges', 'bytes')
-  res.setHeader('Cache-Control', 'public, max-age=3600')
+  res.setHeader('Cache-Control', 'private, no-store')
   res.sendFile(storagePath(story.videoKey), err => {
     if (err && !res.headersSent) res.status(404).json({ error: '视频文件不存在' })
   })
@@ -306,6 +308,7 @@ h5StoriesRouter.post('/stories/:id/video', requireAuth, async (req, res) => {
          WHERE id=? AND user_id=?`,
         [newKey, duration, videoBytes.length, id, req.user.id],
       )
+      await reviewStory(conn,id)
     })
   } catch (err) {
     await removeFile(newKey)
@@ -346,6 +349,7 @@ h5StoriesRouter.put('/stories/:id/scenes/:position/image', requireAuth, async (r
        ON DUPLICATE KEY UPDATE image=VALUES(image)`,
       [id, position, buffer],
     )
+    await reviewStory(conn,id)
   })
   res.json({ ok: true })
 })
@@ -360,6 +364,7 @@ h5StoriesRouter.delete('/stories/:id/scenes/:position/image', requireAuth, async
     )
     if (!story) throw new HttpError(404, '作品不存在')
     await conn.execute('DELETE FROM h5_story_scene_images WHERE story_id=? AND position=?', [id, position])
+    await reviewStory(conn,id)
   })
   res.sendStatus(204)
 })
@@ -374,6 +379,7 @@ h5StoriesRouter.delete('/stories/:id/scenes/images', requireAuth, async (req, re
     )
     if (!story) throw new HttpError(404, '作品不存在')
     await conn.execute('DELETE FROM h5_story_scene_images WHERE story_id=? AND position>=?', [id, fromPosition])
+    await reviewStory(conn,id)
   })
   res.sendStatus(204)
 })
@@ -429,7 +435,7 @@ h5StoriesRouter.post('/stories', requireAuth, async (req, res) => {
   if (petId) await ownedPet(userId, petId)
   await assertPetPhoto(userId, petId, coverAssetId)
   const id = randomUUID()
-  await transaction(async connection => {
+  const reviewStatus = await transaction(async connection => {
     if (storeId) await requirePublishingStore(connection, storeId, userId)
     await connection.execute(
       `INSERT INTO h5_stories (id,pet_id,user_id,title,category,media_type,video_duration,scenes,cover_asset_id,store_id,location_label,published_at)
@@ -449,14 +455,15 @@ h5StoriesRouter.post('/stories', requireAuth, async (req, res) => {
         publish,
       ],
     )
+    if (publish) return reviewStory(connection,id)
   })
-  res.status(201).json({ id })
+  res.status(201).json({ id, reviewStatus, ...(reviewStatus && reviewStatus!=='approved' ? {hidden:true} : {}) })
 })
 
 h5StoriesRouter.put('/stories/:id', requireAuth, async (req, res) => {
   const id = uuid.parse(req.params.id)
   const input = storyInput.parse(req.body)
-  await transaction(async connection => {
+  const reviewStatus = await transaction(async connection => {
     const [[story]] = await connection.execute<RowDataPacket[]>(
       'SELECT pet_id AS petId,store_id AS storeId FROM h5_stories WHERE id=? AND user_id=? FOR UPDATE',[id,req.user.id])
     if (!story) throw new HttpError(404,'作品不存在')
@@ -489,12 +496,14 @@ h5StoriesRouter.put('/stories/:id', requireAuth, async (req, res) => {
         req.user.id,
       ],
     )
+    if (input.publish) return reviewStory(connection,id)
+    await withdrawReview(connection,'story',id)
   })
   const [saved] = await rows<{ hidden: number }>(
     'SELECT hidden_at IS NOT NULL AS hidden FROM h5_stories WHERE id=? AND user_id=?',
     [id, req.user.id],
   )
-  res.json({ id, hidden: Boolean(saved?.hidden) })
+  res.json({ id, reviewStatus, hidden: Boolean(saved?.hidden) })
 })
 
 h5StoriesRouter.delete('/stories/:id', requireAuth, async (req, res) => {
@@ -507,6 +516,7 @@ h5StoriesRouter.delete('/stories/:id', requireAuth, async (req, res) => {
     )
     if (!existing) return false
     oldVideoKey = existing.videoKey
+    await withdrawDiscussion(conn,'story',id)
     const [result] = await conn.execute<ResultSetHeader>(
       'DELETE FROM h5_stories WHERE id=? AND user_id=?',
       [id, req.user.id],
@@ -560,7 +570,7 @@ h5StoriesRouter.get('/stories/:id/comments', async (req, res) => {
     `SELECT c.id, c.user_id AS userId, u.display_name AS author, c.body, c.created_at AS createdAt
      FROM h5_story_comments c
      JOIN users u ON u.id=c.user_id
-     WHERE c.story_id=?
+     WHERE c.story_id=? AND ${communityVisible('storyComment','c.id')}
      ORDER BY c.created_at DESC, c.id DESC
      LIMIT 100`,
     [id],
@@ -576,17 +586,16 @@ h5StoriesRouter.get('/stories/:id/comments', async (req, res) => {
 h5StoriesRouter.post('/stories/:id/comments', requireAuth, async (req, res) => {
   const id = uuid.parse(req.params.id)
   const { body } = z.object({ body: z.string().trim().min(1, '请填写评论内容').max(500) }).strict().parse(req.body)
-  const [story] = await rows<{ id: string }>(
-    'SELECT id FROM h5_stories WHERE id=? AND published_at IS NOT NULL AND hidden_at IS NULL',
-    [id],
-  )
-  if (!story) throw new HttpError(404, '作品未发布或已撤回')
   const commentId = randomUUID()
-  await transaction(async conn => {
+  const reviewStatus = await transaction(async conn => {
+    const [[visible]] = await conn.execute<RowDataPacket[]>(
+      'SELECT id FROM h5_stories WHERE id=? AND published_at IS NOT NULL AND hidden_at IS NULL FOR SHARE',[id])
+    if (!visible) throw new HttpError(404,'作品未发布或已撤回')
     await conn.execute(
       'INSERT INTO h5_story_comments (id, story_id, user_id, body) VALUES (?, ?, ?, ?)',
       [commentId, id, req.user.id, body],
     )
+    return submitCommunityText(conn,'storyComment',commentId,req.user.id,body)
   })
   const [created] = await rows<{ id: string; userId: string; author: string; body: string; createdAt: Date }>(
     `SELECT c.id, c.user_id AS userId, u.display_name AS author, c.body, c.created_at AS createdAt
@@ -594,7 +603,7 @@ h5StoriesRouter.post('/stories/:id/comments', requireAuth, async (req, res) => {
     [commentId],
   )
   res.status(201).json({
-    comment: created
+    reviewStatus, comment: created
       ? { ...created, createdAt: created.createdAt instanceof Date ? created.createdAt.toISOString() : String(created.createdAt) }
       : null,
   })
@@ -608,6 +617,7 @@ h5StoriesRouter.delete('/stories/:id/comments/:commentId', requireAuth, async (r
       'DELETE FROM h5_story_comments WHERE id=? AND story_id=? AND user_id=?',
       [commentId, id, req.user.id],
     )
+    if (result.affectedRows) await withdrawReview(conn,'storyComment',commentId)
     return result.affectedRows > 0
   })
   if (!deleted) throw new HttpError(404, '评论不存在或无权删除')

@@ -1,3 +1,4 @@
+import { submitCatalog, reviewStatus } from './review-core.js'
 import { Router, type RequestHandler } from 'express'
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { z } from 'zod'
@@ -235,9 +236,10 @@ export const submitPublication: RequestHandler = async (req, res) => {
         [id, index + 1, image]
       )
     }
+    await submitCatalog(conn,id,req.user.id,images.length>0)
     return id
   })
-  res.status(201).json({ id: itemId, module: template.module })
+  res.status(201).json({ id: itemId, module: template.module,reviewStatus:await reviewStatus('catalog',itemId) })
 }
 
 institutionsRouter.post('/applications/:id/publications', requireAuth, submitPublication)

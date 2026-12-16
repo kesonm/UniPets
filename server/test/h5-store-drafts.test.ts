@@ -1,3 +1,4 @@
+import { approveFixture, clearReviewFixtures } from './review-fixture.js'
 import { approveStoreFixture, clearStoreFixtureQualifications } from './store-qualification.js'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -9,9 +10,13 @@ import { config } from '../src/config.js'
 import { db } from '../src/db.js'
 import { paidCartFixture } from './cart-fixture.js'
 
-test('multi-SKU products, 1-5 main / 1-10 detail images, good/bad reviews, and multi-slot cloud drafts', { timeout: 30_000 }, async () => {
+test('multi-SKU products, 1-5 main / 1-10 detail images, good/bad reviews, and multi-slot cloud drafts', { timeout: 30_000 }, async t => {
   const server = createApp().listen(0, '127.0.0.1')
   await once(server, 'listening')
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    await db.end()
+  })
   const address = server.address()
   assert.ok(address && typeof address === 'object')
   const origin = 'http://127.0.0.1:' + address.port + '/api'
@@ -57,6 +62,8 @@ test('multi-SKU products, 1-5 main / 1-10 detail images, good/bad reviews, and m
   try {
     const owner = await register('draft_owner')
     const buyer = await register('draft_buyer')
+    const admin = await register('draft_admin')
+    await db.execute('UPDATE users SET is_admin=TRUE WHERE id=?',[admin.id])
     const storeId = randomUUID()
     await db.execute(
       'INSERT INTO h5_stores (id, name, owner_user_id, city_code, address, phone) VALUES (?, ?, ?, ?, ?, ?)',
@@ -131,7 +138,15 @@ test('multi-SKU products, 1-5 main / 1-10 detail images, good/bad reviews, and m
       (await request(`/h5/catalog/store-products/${productId}/skus/${skuIds[1]}/image`, { image: sampleDataUrl }, owner.cookie, 'PUT')).status,
       200,
     )
-    assert.equal((await request(`/h5/catalog/store-products/${productId}/publish`, {}, owner.cookie)).status, 200)
+    const submitted = await request(`/h5/catalog/store-products/${productId}/publish`, {}, owner.cookie)
+    assert.equal(submitted.status, 200)
+    assert.equal(submitted.data.published, false)
+    assert.equal(submitted.data.reviewStatus, 'pending')
+    assert.equal((await create()).data.published, false)
+    assert.equal((await request(`/h5/catalog/${productId}`)).status, 404)
+    assert.equal((await fetch(origin + `/h5/catalog/${productId}/cover`)).status, 404)
+    assert.equal((await request(`/h5/catalog/store-products/${productId}/images/main/1`, { image: sampleDataUrl }, owner.cookie, 'PUT')).status, 409)
+    await approveFixture(origin, admin, 'catalog', productId, 'goods')
     assert.equal((await create()).data.published, true)
 
     // Verify detail payload has SKUs (with optional hasImage), media counts, salesCount, reviewSummary
@@ -175,6 +190,9 @@ test('multi-SKU products, 1-5 main / 1-10 detail images, good/bad reviews, and m
     )
     assert.equal(uncatProduct.status, 201)
     products.push(uncatProduct.data.id)
+    assert.equal(uncatProduct.data.reviewStatus, 'pending')
+    assert.equal((await request(`/h5/catalog/store-products/${uncatProduct.data.id}/category`, { category:'toys' }, owner.cookie, 'PUT')).status, 409)
+    await approveFixture(origin, admin, 'catalog', uncatProduct.data.id, 'goods')
 
     const sfAll = await request(`/h5/catalog/storefront/${storeId}?kind=product&page=1`)
     assert.equal(sfAll.status, 200)
@@ -349,6 +367,7 @@ test('multi-SKU products, 1-5 main / 1-10 detail images, good/bad reviews, and m
 
     assert.equal((await request(`/h5/catalog/store-drafts/${draftId}`, {}, owner.cookie, 'DELETE')).status, 204)
   } finally {
+    await clearReviewFixtures(users)
     if (orders.length) {
       await db.execute(`DELETE FROM h5_orders WHERE id IN (${orders.map(() => '?').join(',')})`, orders)
     }
@@ -362,7 +381,5 @@ test('multi-SKU products, 1-5 main / 1-10 detail images, good/bad reviews, and m
     if (users.length) {
       await db.execute(`DELETE FROM users WHERE id IN (${users.map(() => '?').join(',')})`, users)
     }
-    await new Promise<void>(resolve => server.close(() => resolve()))
-    await db.end()
   }
 })

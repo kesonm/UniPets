@@ -8,6 +8,7 @@ import { createApp } from '../src/app.js'
 import { additionalRecommendationPosts } from '../src/h5-recommendations.js'
 import { config } from '../src/config.js'
 import { db } from '../src/db.js'
+import { approveFixture, clearReviewFixtures } from './review-fixture.js'
 
 // Exercises real HTTP handlers and MySQL, including competing review decisions and both public entry points.
 test(
@@ -63,6 +64,12 @@ test(
         other = await member('other'),
         admin = await member('admin')
       await db.execute('UPDATE users SET is_admin=TRUE WHERE id=?', [admin.id])
+      async function approveListing(data: { id: string; reviewStatus: string }) {
+        listings.push(data.id)
+        assert.equal(data.reviewStatus, 'pending')
+        assert.equal((await request('/h5/catalog/' + data.id)).status, 404)
+        await approveFixture(origin, admin, 'catalog', data.id)
+      }
       async function makeStore(userId: string) {
         const id = randomUUID()
         stores.push(id)
@@ -144,7 +151,7 @@ test(
       const published = await request(publish, owner.cookie, draft)
       assert.equal(published.status, 201, JSON.stringify(published.data))
       const itemId = published.data.id
-      listings.push(itemId)
+      await approveListing(published.data)
       assert.equal((await request(publish, owner.cookie, draft)).data.id, itemId)
       const directory = '/h5/catalog?module=education&category=online&q=' + prefix,
         detail = '/h5/catalog/' + itemId
@@ -172,7 +179,7 @@ test(
         }
       )
       assert.equal(petClass.status, 201)
-      listings.push(petClass.data.id)
+      await approveListing(petClass.data)
       assert.equal(
         (await request('/h5/catalog/' + petClass.data.id + '/participation', other.cookie, {})).status,
         400
@@ -213,7 +220,7 @@ test(
         description: '领养条件',
       })
       assert.equal(social.status, 201)
-      listings.push(social.data.id)
+      await approveListing(social.data)
       assert.ok(
         (await request('/h5/catalog?module=charity&q=' + prefix)).data.listings.some(
           (i: any) => i.id === social.data.id
@@ -229,7 +236,7 @@ test(
         adoption:{petName:'小橘',petType:'cat',city:'南昌市',requirements:'封窗，接受回访'},
       })
       assert.equal(adoption.status,201,JSON.stringify(adoption.data))
-      listings.push(adoption.data.id)
+      await approveListing(adoption.data)
       const url = adoptionUrl(adoption.data.id)
       const apply = {phone:'0791-12345678',note:'可以封窗和回访'}
       assert.equal((await request(url)).data.requirements,'封窗，接受回访')
@@ -290,7 +297,7 @@ test(
       const outing = await request(root+'/applications/'+serviceId+'/publications',owner.cookie,
         {...draft,type:'outing',title:'周末带宠出游',requestKey:randomUUID()})
       assert.equal(outing.status,201)
-      listings.push(outing.data.id)
+      await approveListing(outing.data)
       const feedPath = '/h5/posts/recommendations?scope=all'
       const newFeed = await request(feedPath+'&catalog=1&interest=course')
       assert.equal(newFeed.status,200,JSON.stringify(newFeed.data))
@@ -303,7 +310,7 @@ test(
       assert(!(await eligible()).includes(outing.data.id))
       const service = await request('/h5/catalog/service-posts', owner.cookie, servicePayload)
       assert.equal(service.status, 201, JSON.stringify(service.data))
-      listings.push(service.data.id)
+      await approveListing(service.data)
       const serviceRoute = root + '/applications/' + serviceId + '/publications'
       assert.equal((await request(serviceRoute, owner.cookie, draft)).data.id, itemId)
       assert.equal((await request(serviceRoute, owner.cookie, {...draft, storeId:foreign})).status, 403)
@@ -387,7 +394,7 @@ test(
         shopForm
       )
       assert.equal(goods.status, 201, JSON.stringify(goods.data))
-      listings.push(goods.data.id)
+      await approveListing(goods.data)
       assert.ok(
         (await request('/h5/catalog?kind=product&q=' + prefix)).data.listings.some(
           (i: any) => i.id === goods.data.id
@@ -415,7 +422,7 @@ test(
       }
       const care = await request(clinicPublish, owner.cookie, clinical)
       assert.equal(care.status, 201)
-      listings.push(care.data.id)
+      await approveListing(care.data)
       assert.ok(
         (await request('/h5/catalog?module=immortality&q=' + prefix)).data.listings.some(
           (i: any) => i.id === care.data.id
@@ -443,7 +450,7 @@ test(
         if (t === 'petClinic') assert.equal(routed.status, 403)
         else {
           assert.equal(routed.status, 201)
-          listings.push(routed.data.id)
+          await approveListing(routed.data)
           assert.equal((await request('/h5/catalog/' + routed.data.id)).data.listing.qualificationId, again.data.id)
         }
       }
@@ -486,6 +493,7 @@ test(
     } finally {
       server.close()
       server.closeAllConnections()
+      await clearReviewFixtures(users)
       for (const id of listings) {
         await db.execute('DELETE FROM h5_engagements WHERE item_id=?', [id])
         await db.execute('DELETE FROM h5_catalog_items WHERE id=?', [id])

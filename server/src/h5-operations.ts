@@ -31,7 +31,7 @@ h5OperationsRouter.post('/catalog',async (req,res)=>{
 })
 h5OperationsRouter.patch('/catalog/:id',async (req,res)=>{
   const {published}=z.object({published:z.boolean()}).strict().parse(req.body)
-  const [result]=await db.execute<ResultSetHeader>('UPDATE h5_catalog_items SET published=? WHERE id=?',
+  const [result]=await db.execute<ResultSetHeader>("UPDATE h5_catalog_items SET published=? WHERE id=? AND store_id IS NULL AND NOT EXISTS(SELECT 1 FROM publication_reviews r WHERE r.kind='catalog' AND r.source_id=h5_catalog_items.id)",
     [published,uuid.parse(req.params.id)])
   if (!result.affectedRows) throw new HttpError(404,'项目不存在')
   res.json({ok:true})
@@ -67,7 +67,7 @@ h5OperationsRouter.patch('/engagements/:id',async (req,res)=>{
 h5OperationsRouter.get('/orders',async (_req,res)=>{
   const orders=await rows<{id:string}>(`SELECT o.id,o.status,o.total_cents AS totalCents,o.points_spent AS pointsSpent,
     o.discount_percent AS discountPercent,o.created_at AS createdAt,
-    s.message AS supportMessage,s.resolved AS supportResolved
+    s.message AS supportMessage,s.resolved AS supportResolved,s.refund_review AS refundReview
     FROM h5_orders o LEFT JOIN h5_order_support s ON s.order_id=o.id
     WHERE o.status IN ('submitted','confirmed') OR s.resolved=FALSE ORDER BY o.created_at DESC,o.id LIMIT 100`)
   res.json({orders:await withOrderItems(orders)})
@@ -75,10 +75,13 @@ h5OperationsRouter.get('/orders',async (_req,res)=>{
 h5OperationsRouter.patch('/orders/:id',async (req,res)=>{
   const id=uuid.parse(req.params.id)
   const {action}=z.object({action:z.enum(['confirm','complete','resolve-support'])}).strict().parse(req.body)
-  const sql=action==='resolve-support'?'UPDATE h5_order_support SET resolved=TRUE WHERE order_id=? AND resolved=FALSE':
-    action==='confirm'?"UPDATE h5_orders SET status='confirmed' WHERE id=? AND status='submitted'":
-    "UPDATE h5_orders SET status='completed' WHERE id=? AND status='confirmed'"
-  const [result]=await db.execute<ResultSetHeader>(sql,[id])
+  const [result]=action==='resolve-support'
+    ? await db.execute<ResultSetHeader>(
+      'UPDATE h5_order_support SET resolved=TRUE WHERE order_id=? AND resolved=FALSE AND refund_review IS NULL',[id])
+    : await db.execute<ResultSetHeader>(
+      `UPDATE h5_orders o SET status=? WHERE id=? AND status=? AND NOT EXISTS
+        (SELECT 1 FROM h5_order_support s WHERE s.order_id=o.id AND s.refund_review='pending')`,
+      [action==='confirm'?'confirmed':'completed',id,action==='confirm'?'submitted':'confirmed'])
   if (!result.affectedRows) throw new HttpError(409,'这条记录的状态已变化')
   res.json({ok:true})
 })

@@ -1,3 +1,4 @@
+import { communityVisible } from './community-review.js'
 import { z } from 'zod'
 import { catalogProvider, catalogStore, catalogVenue, catalogVisible } from './catalog.js'
 import { rows } from './db.js'
@@ -50,7 +51,7 @@ export async function participationHistory(owner: string, query: unknown) {
     section(all, `
       SELECT m.id,m.title,m.venue,m.starts_at AS startsAt,m.owner_id=? AS isOwner
       FROM h5_pet_meetups m
-      WHERE m.owner_id=? OR EXISTS (SELECT 1 FROM h5_pet_meetup_members j WHERE j.meetup_id=m.id AND j.user_id=?)
+      WHERE ${communityVisible('meetup','m.id')} AND (m.owner_id=? OR EXISTS (SELECT 1 FROM h5_pet_meetup_members j WHERE j.meetup_id=m.id AND j.user_id=?))
       ORDER BY m.starts_at<UTC_TIMESTAMP(3),IF(m.starts_at>=UTC_TIMESTAMP(3),m.starts_at,NULL),m.starts_at DESC,m.id`,
       [owner, owner, owner]),
     section(all, `

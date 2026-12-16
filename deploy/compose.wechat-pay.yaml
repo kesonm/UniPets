@@ -1,0 +1,18 @@
+# Optional overlay. Only the API container can read the dedicated payment directory.
+services:
+  api:
+    env_file:
+      - path: ${WECHAT_PAY_CONFIG_DIR:-/srv/petcloud/config/wechat-pay}/wechat-pay.env
+        format: raw
+    environment:
+      WECHAT_PAY_PRIVATE_KEY_PATH: /run/secrets/wechat-pay/apiclient_key.pem
+      WECHAT_PAY_CERT_PATH: /run/secrets/wechat-pay/apiclient_cert.pem
+      WECHAT_PAY_PUBLIC_KEY_PATH: /run/secrets/wechat-pay/pub_key.pem
+      WECHAT_PAY_API_V3_KEY_PATH: /run/secrets/wechat-pay/apiv3.key
+    volumes:
+      - type: bind
+        source: ${WECHAT_PAY_CONFIG_DIR:-/srv/petcloud/config/wechat-pay}
+        target: /run/secrets/wechat-pay
+        read_only: true
+        bind:
+          create_host_path: false

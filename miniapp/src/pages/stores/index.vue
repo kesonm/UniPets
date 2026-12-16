@@ -10,6 +10,7 @@ import { deleteStoreDraft, getStoreDraft, restoreDraftImages, saveStoreDraft } f
 import { pageLoad, submitAction } from '../../lib/page'
 import { postPhotoLimitMb, readPhoto } from '../../lib/photo'
 import ChoiceField from '../../components/ChoiceField.vue'
+import UiIcon from '../../components/UiIcon.vue'
 import LoadState from '../../components/LoadState.vue'
 import LoginCard from '../../components/LoginCard.vue'
 import PostPhotoPicker from '../../components/PostPhotoPicker.vue'
@@ -127,7 +128,7 @@ function publish() {
     }
     const images = await Promise.all(photos.value.map(path => readPhoto(path, postPhotoLimitMb)))
     if (!owner || user.value?.id !== owner) return
-    const {id} = await api<{id:string}>('/h5/catalog/service-posts','POST',{
+    const {id,reviewStatus} = await api<{id:string;reviewStatus?:string}>('/h5/catalog/service-posts','POST',{
       requestKey: requestKey(),
       storeId:storeId.value,category:category.value,title:title.value,description:description.value,
       priceCents:amount ? Math.round(Number(amount)*100) : null,
@@ -135,6 +136,10 @@ function publish() {
     },35000)
     if (owner !== user.value?.id) return
     if (draftId.value) await deleteStoreDraft(draftId.value).catch(() => {})
+    if (reviewStatus && reviewStatus!=='approved') {
+      uni.redirectTo({url:'/pages/my-content/index?tab=reviews'})
+      return
+    }
     toast('服务帖已发布')
     const showDetail = () => uni.redirectTo({ url: '/pages/services/index?id=' + encodeURIComponent(id) })
     const pages = getCurrentPages<{ options?: { id?: string } }>()
@@ -149,27 +154,55 @@ function publish() {
 </script>
 
 <template>
-  <view class="screen">
+  <view class="pub-page">
     <LoginCard v-if="!user" />
     <template v-else>
       <LoadState :loading="loading" :error="error" @retry="refresh" />
       <template v-if="selected?.enabled && selected.ready && !error">
-        <view class="card">
-          <text class="heading">{{ selected.name }}</text>
-          <text class="label">分类</text>
-          <ChoiceField v-model="category" :options="categories" :disabled="busy" placeholder="选择服务分类" />
-          <text class="label">服务名称</text>
-          <input id="service-publish-title" v-model="title" :disabled="busy" :always-embed="true" maxlength="120" placeholder="例如宠物洗护" />
-          <text class="label">服务详情</text>
-          <textarea id="service-publish-description" v-model="description" :disabled="busy" maxlength="5000" placeholder="填写服务内容" />
-          <text class="label">价格（元，选填）</text>
-          <input v-model="price" :disabled="busy" :always-embed="true" type="digit" maxlength="9" placeholder="填写价格" />
-          <PostPhotoPicker v-model="photos" v-model:choosing="choosingPhoto" label="服务配图" :disabled="busy || loading" />
-          <text v-if="actionError" class="error">{{ actionError }}</text>
-          <view class="actions service-submit-row">
-            <button id="save-service-draft" class="service-draft-btn" :disabled="busy || loading || choosingPhoto || !hasServiceDraft" @tap="saveServiceDraft">存草稿</button>
-            <button id="publish-service-post" class="primary service-publish-btn" :disabled="busy || loading || choosingPhoto || !category || !title.trim() || !description.trim()" @tap="publish">发布服务帖</button>
+        <view class="pub-byline">
+          <UiIcon name="entry-shop" :size="17" />
+          <text class="pub-name">{{ selected.name }}</text>
+          <text class="pub-note">{{ draftId ? '编辑草稿' : '门店服务' }}</text>
+        </view>
+        <view class="pub-section">
+          <PostPhotoPicker v-model="photos" v-model:choosing="choosingPhoto" label="服务配图"
+            appearance="publish" :disabled="busy || loading" />
+        </view>
+        <view class="pub-section">
+          <view class="pub-head"><text class="pub-title">服务内容</text><text class="pub-note">必填</text></view>
+          <input id="service-publish-title" v-model="title" class="pub-input"
+            aria-label="服务名称" :disabled="busy" :always-embed="true" maxlength="120" placeholder="服务名称，如猫咪全身洗护" />
+          <view class="pub-detail">
+            <textarea id="service-publish-description" v-model="description" class="pub-area"
+              aria-label="服务详情" :disabled="busy" maxlength="5000" :cursor-spacing="90"
+              placeholder="介绍服务项目、预计时长、适用宠物和预约须知" />
+            <text class="pub-count">{{ description.length }} / 5000</text>
           </view>
+        </view>
+        <view class="pub-section">
+          <view class="pub-head"><text class="pub-title">服务分类</text></view>
+          <view v-if="categories.length <= 8" class="pub-tags" :class="{ 'service-categories': categories.length > 4 }">
+            <button v-for="item in categories" :key="item.id" class="pub-chip"
+              :class="{ selected: category === item.id }" :disabled="busy"
+              @tap="category = item.id">{{ item.label }}</button>
+          </view>
+          <ChoiceField v-else v-model="category" appearance="publish" :options="categories" :disabled="busy" placeholder="选择服务分类" />
+          <text v-if="!loading && !categories.length" class="pub-note">还没有可用的服务分类</text>
+          <view class="price-row pub-row">
+            <text>服务价格</text>
+            <view class="price-field pub-row">
+              <text>¥</text>
+              <input v-model="price" class="pub-input pub-col" :disabled="busy" :always-embed="true"
+                :cursor-spacing="90" type="digit" maxlength="9" aria-label="服务价格（元）" placeholder="选填" />
+            </view>
+          </view>
+        </view>
+        <view class="pub-footer">
+          <text v-if="actionError" class="pub-error">{{ actionError }}</text>
+          <button id="save-service-draft" class="pub-secondary"
+            :disabled="busy || loading || choosingPhoto || !hasServiceDraft" @tap="saveServiceDraft">存草稿</button>
+          <button id="publish-service-post" class="pub-primary"
+            :disabled="busy || loading || choosingPhoto || !category || !title.trim() || !description.trim()" @tap="publish">发布服务帖</button>
         </view>
       </template>
       <view v-else-if="!loading && !error" class="card empty-card">请先完善门店所在城市和联系电话</view>
@@ -178,7 +211,9 @@ function publish() {
 </template>
 
 <style scoped>
-.service-submit-row { flex-wrap: nowrap; gap: 10px; margin-top: 14px; }
-.service-draft-btn { flex: 1; min-height: 44px; border-radius: 12px; }
-.service-publish-btn { flex: 1.8; min-height: 44px; border-radius: 12px; }
+.service-categories { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)) }
+.service-categories .pub-chip { width: 100%; padding: 7px 3px }
+.price-row { margin-top: 18px; justify-content: space-between; font-weight: 650 }
+.price-field { width: 48%; background: var(--pub-fill); border-radius: 12px; padding-left: 12px }
+.price-field input { text-align: right; padding-left: 0 }
 </style>

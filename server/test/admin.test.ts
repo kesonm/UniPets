@@ -1,3 +1,5 @@
+import { approveStoreFixture, clearStoreFixtureQualifications } from './store-qualification.js'
+import { approveFixture, clearReviewFixtures } from './review-fixture.js'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -10,9 +12,13 @@ import { config } from '../src/config.js'
 import { db, rows } from '../src/db.js'
 import { paidCartFixture } from './cart-fixture.js'
 
-test('admin management updates the same records used by the customer APIs', {timeout:30_000}, async () => {
+test('admin management updates the same records used by the customer APIs', {timeout:30_000}, async t => {
   const server = createApp().listen(0,'127.0.0.1')
-  await once(server,'listening')
+  await once(server, 'listening')
+  t.after(async () => {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    await db.end()
+  })
   const address = server.address()
   assert.ok(address && typeof address==='object')
   const base = 'http://127.0.0.1:'+address.port+'/api'
@@ -86,7 +92,10 @@ test('admin management updates the same records used by the customer APIs', {tim
     assert.equal(users.items.length,2)
     assert.equal(users.hasMore,false)
     assert.deepEqual(Object.keys(users.items[0]).sort(),
-      ['createdAt','displayName','enabled','id','isAdmin','petCount','username','wechat'])
+      ['createdAt','displayName','enabled','id','isAdmin','petCount','publicId','username','wechat'])
+    const publicId = users.items[0].publicId
+    assert.match(publicId,/^[A-Z]{3}[0-9]{3}$/)
+    assert.equal((await admin('/users?q='+publicId)).data.items[0].id,users.items[0].id)
     assert.equal((await admin('/users/'+member.id,'PATCH',{isAdmin:true})).status,400)
     assert.equal((await admin('/users/'+manager.id,'PATCH',{enabled:false})).status,409)
     assert.equal((await admin('/users/'+member.id,'PATCH',{displayName:'测试宠友'})).status,200)
@@ -135,6 +144,11 @@ test('admin management updates the same records used by the customer APIs', {tim
     const listing = {module:'shop',kind:'product',category:'food',title:'测试商品 '+suffix,provider:'',
       description:'测试详情',area:null,venue:null,startsAt:null,closesAt:null,priceCents:2590,
       stock:3,externalUrl:null,published:true,storeId}
+    assert.equal((await admin('/products','POST',listing)).status,400)
+    const owner = await signup('store_owner')
+    await db.execute('UPDATE h5_stores SET owner_user_id=? WHERE id=?',[owner.id,storeId])
+    assert.equal((await admin('/products','POST',listing)).status,403)
+    await approveStoreFixture(storeId,'petStore')
     const product = await admin('/products','POST',listing)
     assert.equal(product.status,201)
     const productId = product.data.id
@@ -144,15 +158,21 @@ test('admin management updates the same records used by the customer APIs', {tim
     const offer = {...listing,module:'education',kind:'appointment',category:'training',title:'预约服务 '+suffix,
       startsAt:new Date(Date.now()+3600_000).toISOString(),stock:2,priceCents:null}
     assert.equal((await admin('/services','POST',{...offer,module:'services',category:'grooming'})).status,400)
-    const service = await admin('/services','POST',offer)
+    assert.equal((await admin('/services','POST',offer)).status,400)
+    const course = {...offer,kind:'enrollment'}
+    assert.equal((await admin('/services','POST',course)).status,403)
+    await db.execute(`INSERT INTO h5_institution_applications(id,institution_id,type,store_id,phone,reference_no,notes,status)
+      SELECT ?,id,'petSchool',site_key,?,'','','approved' FROM h5_institutions WHERE site_key=?`,[randomUUID(),newStore.phone,storeId])
+    const service = await admin('/services','POST',course)
     assert.equal(service.status,201)
     const serviceId = service.data.id
     entries.push(serviceId)
     assert.deepEqual((await admin('/services?q='+suffix)).data.items.map((item:{id:string}) => item.id),[serviceId])
     const serviceRecord = (await admin('/services?q='+suffix)).data.items[0]
     assert.equal((await admin('/services/'+serviceId,'PUT',{
-      ...offer,title:'修改预约 '+suffix,updatedAt:serviceRecord.updatedAt,expectedStock:serviceRecord.stock,
+      ...course,title:'修改预约 '+suffix,updatedAt:serviceRecord.updatedAt,expectedStock:serviceRecord.stock,
     })).status,200)
+    assert.equal((await admin('/reviews?q='+serviceId)).data.items[0].title,'修改预约 '+suffix)
     assert.equal((await admin('/services/'+productId,'PATCH',{published:false})).status,404)
     const booking = '/h5/catalog/'+serviceId+'/participation'
     assert.equal((await request(booking,'POST',{petId},member.cookie)).status,200)
@@ -176,25 +196,32 @@ test('admin management updates the same records used by the customer APIs', {tim
     assert.equal((await request('/h5/engagements','GET',undefined,member.cookie)).data.engagements.length,1)
     assert.equal((await admin('/stores/'+storeId,'PATCH',{enabled:true})).status,200)
     assert.equal((await request('/h5/catalog/'+productId)).status,200)
-    assert.equal((await admin('/products/'+productId,'PATCH',{published:false})).status,200)
+    assert.equal((await admin('/products/'+productId,'PATCH',{published:false})).status,400)
+    assert.equal((await admin('/products/'+productId,'PATCH',{published:false,reason:'资料需要补充'})).status,200)
     assert.equal((await request('/h5/catalog/'+productId)).status,404)
 
     const post = await request('/h5/posts','POST',{petId,assetId,title:'测试动态 '+suffix,body:'日常记录'},member.cookie)
     assert.equal(post.status,201)
     const postId = post.data.post.id
     const publicPost = '/h5/posts/'+postId
+    assert.equal((await request(publicPost)).status,404)
+    assert.equal((await request(publicPost+'/image')).status,404)
+    await approveFixture(base,login,'post',postId,'post')
     assert.equal((await request(publicPost+'/comments','POST',{body:'测试评论'},member.cookie)).status,201)
     assert.equal((await admin('/posts?q='+suffix)).data.items[0].commentCount,1)
     assert.equal((await admin('/posts/'+postId)).data.record.body,'日常记录')
     assert.equal((await admin('/posts/'+postId+'/image')).status,200)
-    assert.equal((await admin('/posts/'+postId,'PATCH',{hidden:true})).status,200)
+    assert.equal((await admin('/posts/'+postId,'PATCH',{hidden:true})).status,400)
+    assert.equal((await admin('/posts/'+postId,'PATCH',{hidden:true,reason:'需要复核'})).status,200)
     assert.equal((await request('/h5/posts?q='+suffix)).data.posts.length,0)
     assert.equal((await request(publicPost)).status,404)
     assert.equal((await request(publicPost+'/image')).status,404)
     assert.deepEqual((await request(publicPost+'/comments')).data.comments,[])
     assert.equal((await request(publicPost+'/comments','POST',{body:'不可评论'},member.cookie)).status,404)
     assert.equal((await request('/h5/me','GET',undefined,member.cookie)).data.published[0].hidden,1)
-    assert.equal((await admin('/posts/'+postId,'PATCH',{hidden:false})).status,200)
+    assert.equal((await admin('/posts/'+postId,'PATCH',{hidden:false,reason:'复核申请'})).status,200)
+    assert.equal((await request('/h5/posts/'+postId)).status,404)
+    await approveFixture(base,login,'post',postId,'post')
     assert.equal((await request(publicPost+'/comments')).data.comments[0].body,'测试评论')
 
     const story = {title:'测试创作 '+suffix,scenes:['第一幕','第二幕'],coverAssetId:assetId,publish:true}
@@ -202,12 +229,17 @@ test('admin management updates the same records used by the customer APIs', {tim
     assert.equal((await admin('/stories?q='+suffix+'&state=draft')).data.items[0].id,draftId)
     assert.equal((await admin('/stories/'+draftId)).status,404)
     const storyId = (await request('/h5/stories','POST',{...story,petId},member.cookie)).data.id
+    assert.equal((await request('/h5/stories/'+storyId)).status,404)
+    await approveFixture(base,login,'story',storyId,'story')
     assert.deepEqual((await admin('/stories/'+storyId)).data.record.scenes,story.scenes)
-    assert.equal((await admin('/stories/'+storyId,'PATCH',{hidden:true})).status,200)
+    assert.equal((await admin('/stories/'+storyId,'PATCH',{hidden:true})).status,400)
+    assert.equal((await admin('/stories/'+storyId,'PATCH',{hidden:true,reason:'需要复核'})).status,200)
     assert.equal((await request('/h5/stories/'+storyId+'/cover')).status,404)
-    assert.equal((await request('/h5/stories/'+storyId,'PUT',story,member.cookie)).data.hidden,true)
+    assert.equal((await request('/h5/stories/'+storyId,'PUT',story,member.cookie)).status,409)
     assert.equal((await request('/h5/stories?q='+suffix)).data.stories.length,0)
-    assert.equal((await admin('/stories/'+storyId,'PATCH',{hidden:false})).status,200)
+    assert.equal((await admin('/stories/'+storyId,'PATCH',{hidden:false,reason:'复核申请'})).status,200)
+    assert.equal((await request('/h5/stories/'+storyId)).status,404)
+    await approveFixture(base,login,'story',storyId,'story')
     assert.equal((await request('/h5/stories/'+storyId)).status,200)
 
     assert.equal((await admin('/users/'+member.id,'PATCH',{enabled:false})).status,200)
@@ -217,14 +249,18 @@ test('admin management updates the same records used by the customer APIs', {tim
     assert.equal((await request('/auth/me','GET',undefined,member.cookie)).status,401)
     assert.equal((await request('/auth/login','POST',{username:member.username,password})).status,200)
   } finally {
-    await new Promise<void>(resolve => server.close(() => resolve()))
+    await clearReviewFixtures(accounts)
     if (changedLabels && previousLabels) await db.execute('UPDATE h5_recommendation_label_settings SET labels=?,revision=? WHERE id=1',
       [JSON.stringify(previousLabels.labels),previousLabels.revision])
     else if (changedLabels) await db.execute('DELETE FROM h5_recommendation_label_settings WHERE id=1')
-    for (const id of accounts) await db.execute('DELETE FROM users WHERE id=?',[id])
+    for (const id of accounts) {
+      await db.execute('DELETE FROM h5_orders WHERE user_id=?',[id])
+      await db.execute('DELETE FROM h5_engagements WHERE user_id=?',[id])
+    }
     for (const id of entries) await db.execute('DELETE FROM h5_catalog_items WHERE id=?',[id])
+    await clearStoreFixtureQualifications(stores)
+    for (const id of accounts) await db.execute('DELETE FROM users WHERE id=?',[id])
     for (const id of stores) await db.execute('DELETE FROM h5_stores WHERE id=?',[id])
     await Promise.all(files.map(file => removeFile(file)))
-    await db.end()
   }
 })

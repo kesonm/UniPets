@@ -1,3 +1,4 @@
+import { submitCatalog, reviewStatus as currentReview } from './review-core.js'
 import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
@@ -15,6 +16,8 @@ import { hasStoreContact, type StoreContact } from './h5-store-binding.js'
 import { postImagePosition, postImagesInput, readPostImage } from './post-images.js'
 import { checkServiceCategory, getServiceCategories, serviceCategoryColumn, serviceCategoryId, serviceCategoryJoin, serviceCategoryLabel } from './service-categories.js'
 
+import { communityVisible, submitCommunityText } from './community-review.js'
+
 export const h5ServicePostsRouter = Router()
 const uuid = z.string().uuid()
 const pageSize = 16
@@ -28,7 +31,7 @@ const fields = `i.id,store.id AS storeId,(${catalogInstitutionId}) AS institutio
   i.price_cents AS priceCents,i.updated_at AS updatedAt,
   (SELECT COUNT(*) FROM h5_service_post_images image WHERE image.item_id=i.id) AS imageCount,
   (SELECT COUNT(*) FROM h5_service_likes l WHERE l.item_id=i.id) AS likes,
-  (SELECT COUNT(*) FROM h5_service_comments c WHERE c.item_id=i.id) AS commentCount,
+  (SELECT COUNT(*) FROM h5_service_comments c WHERE c.item_id=i.id AND ${communityVisible('serviceComment','c.id')}) AS commentCount,
   EXISTS(SELECT 1 FROM h5_service_likes l WHERE l.item_id=i.id AND l.user_id=?) AS liked`
 
 export interface ServiceRecord {
@@ -150,9 +153,10 @@ h5ServicePostsRouter.post(route, requireAuth, async (req,res) => {
     for (const [index,image] of images.entries()) {
       await conn.execute('INSERT INTO h5_service_post_images (item_id,position,image) VALUES (?,?,?)',[itemId,index+1,image])
     }
+    await submitCatalog(conn,itemId,req.user.id,images.length>0)
     return itemId
   })
-  res.status(201).json({id})
+  res.status(201).json({id,reviewStatus:await currentReview('catalog',id)})
 })
 h5ServicePostsRouter.post(route + '/search', optionalAuth, async (req, res) => {
   const filter = filters.extend({ location: coordinatesInput.optional() }).strict().parse(req.body)
@@ -201,7 +205,7 @@ h5ServicePostsRouter.get(route + '/:id/comments', async (req, res) => {
   if (!post) throw new HttpError(404, '服务帖未发布或已下架')
   const comments = await rows(`SELECT ${commentFields} ${from}
     JOIN h5_service_comments c ON c.item_id=i.id JOIN users u ON u.id=c.user_id
-    WHERE i.id=? AND ${visible} ORDER BY c.created_at DESC,c.id DESC LIMIT 60`, [id])
+    WHERE i.id=? AND ${visible} AND ${communityVisible('serviceComment','c.id')} ORDER BY c.created_at DESC,c.id DESC LIMIT 60`, [id])
   res.json({ comments })
 })
 
@@ -209,10 +213,13 @@ h5ServicePostsRouter.post(route + '/:id/comments', requireAuth, async (req, res)
   const itemId = uuid.parse(req.params.id)
   const { body } = z.object({ body: z.string().trim().min(1, '请输入评论').max(500) }).strict().parse(req.body)
   const id = randomUUID()
-  const [result] = await db.execute<ResultSetHeader>(`INSERT INTO h5_service_comments (id,item_id,user_id,body)
-    SELECT ?,i.id,?,? ${from} WHERE i.id=? AND ${visible}`, [id, req.user.id, body, itemId])
-  if (!result.affectedRows) throw new HttpError(404, '服务帖未发布或已下架')
+  const reviewStatus = await transaction(async conn => {
+    const [result] = await conn.execute<ResultSetHeader>(`INSERT INTO h5_service_comments (id,item_id,user_id,body)
+      SELECT ?,i.id,?,? ${from} WHERE i.id=? AND ${visible}`, [id, req.user.id, body, itemId])
+    if (!result.affectedRows) throw new HttpError(404, '服务帖未发布或已下架')
+    return submitCommunityText(conn,'serviceComment',id,req.user.id,body)
+  })
   const [comment] = await rows(`SELECT ${commentFields} FROM h5_service_comments c
     JOIN users u ON u.id=c.user_id WHERE c.id=?`, [id])
-  res.status(201).json({ comment })
+  res.status(201).json({ comment,reviewStatus })
 })

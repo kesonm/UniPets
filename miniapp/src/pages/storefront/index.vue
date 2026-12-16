@@ -1,13 +1,11 @@
 <script setup lang="ts">
 import { publicShare } from '../../lib/public-share'
-import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref, watch } from 'vue'
 import { onLoad, onReachBottom, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { jobCityLabel } from '../../../../shared/h5-jobs.mjs'
 import { servicePhone } from '../../../../shared/h5-discovery.mjs'
 import {
   storeSections,
-  storeSectionGroups,
   storeSectionsOrder,
   type StoreChannel,
   type StoreSection,
@@ -18,6 +16,7 @@ import { api, go, storeLogo, toast } from '../../lib/client'
 import { listStoreDrafts } from '../../lib/drafts'
 import { loadStorePermissions } from '../../lib/stores'
 import { pageLoad, submitAction } from '../../lib/page'
+import { channelIcons } from '../../lib/publication-channels'
 import { isStoreSection } from '../../lib/store-publication'
 import { useStorefrontOwner } from '../../lib/storefront-owner'
 import UiIcon from '../../components/UiIcon.vue'
@@ -28,6 +27,7 @@ import StorefrontSettings from '../../components/StorefrontSettings.vue'
 import StoreHomeDisplay from '../../components/StoreHomeDisplay.vue'
 import StorePublications from '../../components/StorePublications.vue'
 import StorePublicationCard from '../../components/StorePublicationCard.vue'
+import StoreBusinessNav from '../../components/StoreBusinessNav.vue'
 import StorePublishMenu from '../../components/StorePublishMenu.vue'
 import PublisherOverview from '../../components/PublisherOverview.vue'
 
@@ -62,11 +62,16 @@ const counts = computed(() => {
 const available = computed(() =>
   storeSectionsOrder.filter((k) => counts.value[k] || (owner.value && permitted.value.includes(k))),
 )
-const visibleGroups = computed(() =>
-  storeSectionGroups
-    .map((g) => ({ ...g, sections: g.sections.filter((k) => available.value.includes(k)) }))
-    .filter((g) => g.sections.length),
-)
+const home = computed(() => tab.value === 'home' && !panel.value)
+const business = computed(() => tab.value === 'business' && !panel.value)
+const businessCount = computed(() => storeSectionsOrder.reduce((n, key) => n + (counts.value[key] || 0), 0))
+const showArrivals = computed(() => {
+  const featured = overview.value?.featured
+  return businessCount.value > (featured && isStoreSection(featured.section) ? 1 : 0)
+})
+const showList = computed(() => business.value || tab.value === 'content' || (panel.value === 'published' && owner.value))
+const logoFailed = ref(false)
+watch(() => [store.value?.id, store.value?.logoVersion], () => { logoFailed.value = false })
 const quick = computed(() => {
   if (!owner.value) return overview.value?.quickSections || []
   return [
@@ -226,6 +231,13 @@ function switchTab(next: Tab) {
 function drill(group: StoreSection) {
   go('storefront', { id: id.value, tab: 'business', section: group })
 }
+function selectSection(next?: StoreSection) {
+  section.value = next
+  initialType.value = ''
+  legacyKind.value = ''
+  actionError.value = ''
+  uni.pageScrollTo({ scrollTop: 0, duration: 0 })
+}
 function openPanel(value: Panel) {
   go('storefront', {
     id: id.value,
@@ -234,8 +246,13 @@ function openPanel(value: Panel) {
   })
 }
 function search() {
-  query.value = input.value.trim().slice(0, 80)
-  if (!query.value) input.value = ''
+  const term = input.value.trim().slice(0, 80)
+  if (home.value) {
+    switchTab('business')
+  } else if (business.value) {
+    uni.pageScrollTo({ scrollTop: 0, duration: 0 })
+  }
+  input.value = query.value = term
 }
 function openMap() {
   const s = store.value
@@ -294,11 +311,10 @@ onShareTimeline(share.timeline)
 </script>
 
 <template>
-  <view class="storefront">
+  <view class="storefront" :class="{ 'shop-home': home }">
     <LoadState :error="error" :loading="loading && !loaded" @retry="refresh" />
 
     <LoadState v-if="owner && permissionError" :error="permissionError" @retry="refresh" />
-    <TimelineShare v-if="store && !error && loaded && tab !== 'manage'" />
     <template v-if="store && !error && loaded">
       <template v-if="panel === 'info'">
         <view class="block"
@@ -351,59 +367,86 @@ onShareTimeline(share.timeline)
           @display="openPanel('display')"
         />
       </template>
-      <template v-else-if="tab === 'home' && overview">
-        <view class="identity">
-          <view class="identity-line">
-            <image
-              v-if="store.logoVersion"
-              class="logo"
-              :src="storeLogo(store.id, store.logoVersion)"
-              mode="aspectFill"
-            />
-            <view v-else class="logo fallback"><UiIcon name="entry-shop" :size="28" /></view>
-            <view class="identity-copy"
-              ><text class="store-title">{{ store.name }}</text
-              ><text v-if="city" class="muted">{{ city }}</text></view
-            >
+      <view v-else-if="home && overview" class="shop-head">
+        <view class="identity-line">
+          <image
+            v-if="store.logoVersion && !logoFailed"
+            class="logo" :src="storeLogo(store.id, store.logoVersion)" mode="aspectFill"
+            @error="logoFailed = true"
+          />
+          <view v-else class="logo fallback"><UiIcon name="channel-shop" :size="34" /></view>
+          <view class="identity-copy">
+            <text class="store-title">{{ store.name }}</text>
+            <view class="trust">
+              <view class="status"><view class="dot" />营业中</view>
+              <button v-if="grants.length" class="qual" @tap="openPanel('qualifications')">
+                {{ grants.length }} 项资质已认证 <UiIcon name="right" :size="10" />
+              </button>
+            </view>
           </view>
-          <view class="trust"
-            ><text class="status">营业中</text>
-            <button v-if="grants.length" class="qual" @tap="openPanel('qualifications')">
-              {{ grants.length }} 项资质已认证 ›
-            </button>
-          </view>
-          <view class="contact">
-            <button id="store-visit-info" class="address" @tap="openPanel('info')">
-              <UiIcon name="location" :size="14" />
-              <text>{{ store.address || city || store.name }}</text>
-              <text class="info-link">到店信息</text><UiIcon name="right" :size="10" />
-            </button>
-          </view>
+          <button v-if="servicePhone(store.phone)" class="call" @tap="callStore">联系门店</button>
         </view>
-        <StoreReviews :store-id="id" :owner="owner" />
-        <view v-if="quick.length" class="block shortcut-block">
-          <view class="section-head"><text class="heading">常用业务</text></view>
-          <view class="quick-grid">
-            <button v-for="key in quick" :key="key" :id="'quick-' + key" @tap="drill(key)">
-              <view class="icon-pad" :class="'tone-' + key"><UiIcon :name="storeSections[key].icon" :size="21" /></view>
-              <text>{{ key === 'goods' ? '选购商品' : storeSections[key].label }}</text>
-            </button>
-            <button id="quick-all" @tap="switchTab('business')">
-              <view class="icon-pad"><view class="all-icon"><view/><view/><view/><view/></view></view>
-              <text>全部业务</text>
-            </button>
-          </view>
+        <button id="store-visit-info" class="address" @tap="openPanel('info')">
+          <UiIcon name="location" :size="14" />
+          <text>{{ store.address || city || '到店信息' }}</text>
+          <UiIcon name="right" :size="11" />
+        </button>
+      </view>
+
+      <view v-if="overview && (showList || (home && businessCount))" :class="{ 'catalog-bar': business }">
+        <view class="search">
+          <UiIcon name="search" :size="15" />
+          <input
+            v-model="input"
+            :always-embed="true"
+            maxlength="80"
+            :placeholder="panel === 'published' ? '搜索已发布内容'
+              : tab === 'content' ? '搜索动态或创作'
+              : section ? '搜索' + storeSections[section].label : '搜索店内商品、服务和其他业务'"
+            confirm-type="search"
+            @confirm="search"
+          />
+          <button v-if="input || query" class="clear" aria-label="清除搜索" @tap="clearSearch">×</button>
+          <button id="store-search-submit" @tap="search">{{ home ? '搜本店' : '搜索' }}</button>
         </view>
-        <view v-if="overview.featured" class="section"
-          ><view class="section-head"><text class="heading">本店推荐</text></view
-          ><StorePublicationCard :item="overview.featured" featured
-        /></view>
-        <view v-if="overview.recent" class="section"
-          ><view class="section-head"
-            ><text class="heading">最近动态</text
-            ><button @tap="switchTab('content')">全部内容 ›</button></view
-          ><StorePublicationCard :item="overview.recent"
-        /></view>
+        <StoreBusinessNav
+          v-if="business && available.length"
+          :sections="available" :selected="section" :counts="counts"
+          @select="selectSection"
+        />
+      </view>
+
+      <template v-if="home && overview">
+        <view v-if="quick.length" class="quick-grid">
+          <button v-for="key in quick" :key="key" :id="'quick-' + key" @tap="drill(key)">
+            <UiIcon :name="channelIcons[key]" :size="37" />
+            <text>{{ storeSections[key].label }}</text>
+          </button>
+          <button id="quick-all" @tap="switchTab('business')">
+            <view class="all-icon"><view/><view/><view/><view/></view>
+            <text>全部业务</text>
+          </button>
+        </view>
+        <view v-if="overview.featured" class="spotlight">
+          <StorePublicationCard :item="overview.featured" featured />
+        </view>
+        <view v-if="showArrivals" class="section">
+          <view class="section-head">
+            <text class="heading">店铺上新</text>
+            <button @tap="switchTab('business')">查看全部 <UiIcon name="right" :size="11" /></button>
+          </view>
+          <StorePublications
+            :store-id="store.id" :facets="overview.facets" :featured="overview.featured"
+            :refresh-key="refreshKey" preview storefront-grid
+          />
+        </view>
+        <view v-if="overview.recent" class="section">
+          <view class="section-head">
+            <text class="heading">门店动态</text>
+            <button @tap="switchTab('content')">全部内容 <UiIcon name="right" :size="11" /></button>
+          </view>
+          <StorePublicationCard :item="overview.recent" />
+        </view>
         <button
           v-if="!quick.length && !overview.recent && !overview.featured"
           class="block first-content"
@@ -411,56 +454,13 @@ onShareTimeline(share.timeline)
         >
           {{ canCreateContent ? '发布第一条门店内容' : '查看门店内容' }} ›
         </button>
+        <StoreReviews :store-id="id" :owner="owner" />
       </template>
-      <template
-        v-if="
-          (tab === 'business' || tab === 'content' || panel === 'published') &&
-          overview &&
-          (panel !== 'published' || owner)
-        "
-      >
-        <view class="search">
-          <UiIcon name="search" :size="15" /><input
-            v-model="input"
-            :always-embed="true"
-            maxlength="80"
-            :placeholder="
-              panel === 'published'
-                ? '搜索已发布内容'
-                : section
-                  ? '在本栏目搜索'
-                  : tab === 'content'
-                    ? '搜索动态或创作'
-                    : '搜索本店业务'
-            "
-            confirm-type="search"
-            @confirm="search"
-          />
-          <button v-if="input || query" class="clear" @tap="clearSearch">清除</button
-          ><button id="store-search-submit" @tap="search">搜索</button>
-        </view>
-        <template v-if="tab === 'business' && !section && !query && !legacyKind">
-          <view v-for="group in visibleGroups" :key="group.label" class="section">
-            <view class="section-head"
-              ><text class="heading">{{ group.label }}</text></view
-            >
-            <view class="directory"
-              ><button v-for="key in group.sections" :key="key" :id="'business-' + key" @tap="drill(key)">
-                <view class="icon-pad" :class="'tone-' + key"
-                  ><UiIcon :name="storeSections[key].icon" :size="18"
-                /></view>
-                <view class="directory-copy"
-                  ><text>{{ storeSections[key].label }}</text
-                  ><text class="count">{{ counts[key] ? counts[key] + ' 条' : '待发布' }}</text></view
-                >
-                <UiIcon name="right" :size="9" /></button
-            ></view>
-          </view>
-          <view v-if="!visibleGroups.length" class="block muted">暂无已发布业务</view>
-        </template>
+      <template v-if="showList && overview">
         <StorePublications
           id="store-list"
-          v-else
+          :storefront-grid="business"
+          :total="section ? counts[section] || 0 : businessCount"
           ref="list"
           :store-id="store.id"
           :facets="overview.facets"
@@ -499,224 +499,150 @@ onShareTimeline(share.timeline)
 
 <style scoped>
 .storefront {
-  box-sizing: border-box;
+  --gutter: 14px;
   min-height: 100vh;
-  padding: 12px 14px calc(86px + env(safe-area-inset-bottom));
-  background: var(--page, #f5f7f1);
+  padding: 12px var(--gutter) calc(86px + env(safe-area-inset-bottom));
+  background: var(--canvas);
   color: var(--ink);
 }
-.identity,
-.block,
-.directory button {
-  background: #fff;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-}
-.identity {
-  padding: 16px 14px 0;
-  background: linear-gradient(125deg, #edf4e3 0%, #fff 85%);
+.shop-home {
+  background: linear-gradient(180deg, var(--accent-header), #dceacb 145px, var(--canvas) 305px);
 }
 .block {
   padding: 14px;
+  border-radius: 16px;
+  background: #fff;
+  border: 1px solid var(--border);
 }
-.identity-line,
-.trust,
-.contact,
-.address,
-.section-head,
-.search,
-.dock,
-.directory button {
+.identity-line, .trust, .status, .qual, .address, .quick-grid, .section-head,
+.section-head button, .search, .dock, .fallback {
   display: flex;
   align-items: center;
 }
-.identity-line {
-  gap: 12px;
-}
-.identity-copy,
-.address text,
-.directory-copy {
-  min-width: 0;
-  flex: 1;
-}
+.identity-line { gap: 11px }
+.identity-copy { min-width: 0; flex: 1 }
 .logo {
+  display: block;
   flex: none;
-  width: 54px;
-  height: 54px;
-  border-radius: 15px;
-}
-.fallback,
-.icon-pad {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--accent-soft);
-}
-.store-title {
-  display: block;
-  color: var(--ink);
-  font-size: 21px;
-  line-height: 1.35;
-  font-weight: 750;
-  overflow-wrap: anywhere;
-}
-.muted,
-.count {
-  display: block;
-  color: var(--muted);
-  font-size: 12px;
-}
-.identity-copy .muted {
-  margin-top: 4px;
-}
-.trust {
-  gap: 8px;
-  margin: 12px 0;
-}
-.status,
-.qual {
-  padding: 3px 8px;
-  border-radius: 12px;
-  background: var(--accent-wash);
-  color: var(--accent-ink);
-  font-size: 11px;
-  line-height: 1.5;
-}
-.qual,
-.contact button,
-.section-head button,
-.info-row,
-.quick-grid button,
-.search button,
-.dock button {
-  margin: 0;
-  border: 0;
-}
-.qual {
+  width: 55px;
+  height: 55px;
+  border: 2px solid white;
+  border-radius: 16px;
+  box-shadow: 0 3px 8px rgba(38, 61, 29, .08);
   background: white;
 }
-.contact {
-  gap: 7px;
-  min-height: 47px;
-  border-top: 1px solid var(--border);
-}
-.contact button,
-.section-head button,
-.search button {
-  padding: 6px 4px;
-  line-height: 1.5;
-  background: transparent;
-  color: var(--accent-ink);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.contact .address {
-  flex: 1;
-  gap: 5px;
-  text-align: left;
-  white-space: normal;
-  color: var(--ink);
-  font-weight: 450;
-}
-.address text {
+.fallback { display: flex; justify-content: center }
+.store-title {
+  display: block;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.3;
+  color: #1e341b;
   overflow-wrap: anywhere;
 }
-.address .info-link {
+.identity-copy .store-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.muted { display: block; font-size: 12px; color: var(--muted) }
+.trust {
+  gap: 8px;
+  margin-top: 3px;
+  color: #365632;
+  font-size: 11px;
+  flex-wrap: wrap;
+}
+.status { gap: 4px; white-space: nowrap }
+.dot { width: 6px; height: 6px; background: #3b824d; border-radius: 50% }
+.shop-head button, .section-head button, .quick-grid button, .search button, .dock button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  line-height: 1.4;
+  white-space: nowrap;
+  border-radius: 0;
+}
+.shop-head .qual {
+  gap: 2px;
+  padding: 3px 0 3px 8px;
+  border-left: 1px solid rgba(63, 93, 41, .22);
+  font-size: 11px;
+  color: #365632;
+  font-weight: 600;
+}
+.shop-head .call {
   flex: none;
-  color: var(--accent-ink);
-  font-weight: 650;
+  padding: 9px 14px;
+  border-radius: 22px;
+  color: white;
+  background: #335b34;
+  font-size: 12px;
 }
-.all-icon {
-  display: grid;
-  grid-template-columns: repeat(2, 6px);
-  grid-template-rows: repeat(2, 6px);
-  gap: 3px;
+.shop-head .address {
+  max-width: 100%;
+  padding: 11px 0 12px;
+  gap: 5px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 500;
+  color: #405438;
 }
-.all-icon view {
-  border: 1.5px solid var(--accent-ink);
-  border-radius: 2px;
-}
-.section,
-.shortcut-block,
-.first-content {
-  margin-top: 15px;
-}
-.section-head {
-  justify-content: space-between;
-  min-height: 26px;
-  margin-bottom: 7px;
-}
-.heading {
-  font-weight: 750;
-  font-size: 16px;
-}
+.address text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 .quick-grid {
-  display: flex;
-  gap: 6px;
+  padding: 10px 4px;
+  background: #fff;
+  border-radius: 18px;
+  box-shadow: 0 3px 12px rgba(56, 80, 38, .035);
 }
 .quick-grid button {
   display: flex;
   align-items: center;
   flex-direction: column;
-  gap: 7px;
+  gap: 5px;
   flex: 1;
+  padding: 3px 0;
   min-width: 0;
-  background: transparent;
-  padding: 6px 0;
-  font-size: 13px;
-  white-space: nowrap;
+  font-weight: 600;
+  font-size: 12px;
 }
-.icon-pad {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 11px;
-  background: #edf3e7;
-}
-.tone-goods,
-.tone-activity {
-  background: #fbf0df;
-}
-.tone-medical,
-.tone-services {
-  background: #e4f1e9;
-}
-.tone-education,
-.tone-jobs {
-  background: #ebe9f4;
-}
-.tone-charity,
-.tone-immortality {
-  background: #f7e9e8;
-}
-.directory {
+.all-icon {
+  width: 37px;
+  height: 37px;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  place-content: center;
+  grid-template-columns: repeat(2, 11px);
+  grid-template-rows: repeat(2, 11px);
+  gap: 3px;
 }
-.directory button {
-  width: 100%;
+.all-icon view {
+  border-radius: 4px;
+  background: linear-gradient(135deg, #b3cf90, #639155);
+}
+.all-icon view:last-child { border-radius: 50%; background: linear-gradient(135deg, #ffdd8b, #e89f4f) }
+.spotlight { margin-top: 12px }
+.section, .first-content { margin-top: 17px }
+.section-head {
+  justify-content: space-between;
+  margin: 0 2px 9px;
+}
+.heading {
   margin: 0;
-  text-align: left;
-  gap: 7px;
-  padding: 10px;
-  min-height: 62px;
-  font-size: 14px;
-  line-height: 1.45;
+  font-weight: 750;
+  font-size: 17px;
 }
-.directory-copy text {
-  display: block;
-  white-space: nowrap;
-}
-.directory .count {
-  font-size: 11px;
-  font-weight: 400;
-}
-.directory .icon-pad {
-  width: 30px;
-  height: 30px;
+.section-head button {
+  gap: 4px;
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 5px 0 5px 10px;
 }
 .info-row {
+  margin: 0;
+  border: 0;
   justify-content: space-between;
   gap: 12px;
   display: flex;
@@ -736,33 +662,47 @@ onShareTimeline(share.timeline)
 .block > .muted {
   margin: 5px 0 12px;
 }
+.catalog-bar {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  margin: -12px calc(0px - var(--gutter)) 0;
+  padding: 8px var(--gutter) 0;
+  background: linear-gradient(var(--accent-header) 0, #ebf2e1 55px, var(--canvas) 94px);
+}
 .search {
   gap: 7px;
-  padding: 3px 6px 3px 12px;
+  padding: 3px 4px 3px 13px;
   margin-bottom: 12px;
-  border: 1px solid var(--border);
-  border-radius: 22px;
-  background: white;
+  border-radius: 24px;
+  background: #fff;
 }
+.catalog-bar .search { margin-bottom: 4px }
 .search input {
   border: 0;
   border-radius: 0;
   padding: 0;
   background: transparent;
   min-width: 0;
+  min-height: 34px;
   flex: 1;
-  height: 36px;
-  font-size: 14px;
+  height: 34px;
+  line-height: 20px;
+  font-size: 13px;
 }
 .search button {
   border-radius: 18px;
-  background: var(--accent-wash);
-  padding: 6px 12px;
+  background: #385d33;
+  color: #fff;
+  font-size: 13px;
+  padding: 7px 15px;
 }
 .search .clear {
   background: transparent;
   color: var(--muted);
-  padding: 6px 3px;
+  font-size: 20px;
+  font-weight: 400;
+  padding: 0 4px;
 }
 .dock {
   position: fixed;
@@ -801,17 +741,11 @@ onShareTimeline(share.timeline)
   color: var(--accent-ink);
 }
 @media (max-width: 345px) {
-  .storefront {
-    padding-left: 10px;
-    padding-right: 10px;
-  }
-  .directory button {
-    padding: 8px;
-    gap: 5px;
-  }
-  .directory .icon-pad {
-    width: 25px;
-    height: 27px;
-  }
+  .storefront { --gutter: 10px }
+  .shop-head .call { padding: 8px 10px }
+  .identity-line { gap: 8px }
+  .identity-copy .store-title { font-size: 18px }
+  .trust { gap: 5px }
+  .quick-grid button { font-size: 11px }
 }
 </style>

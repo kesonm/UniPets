@@ -9,8 +9,10 @@ import UiIcon from '../../components/UiIcon.vue'
 const tabLayout = useTabPage('pages/orders/index')
 const selected = ref(new Set<string>())
 const coverErrors = ref(new Set<string>())
-const selectedItems = computed(() => cart.value.items.filter(item => selected.value.has(cartLineKey(item))))
-const allSelected = computed(() => cart.value.items.length > 0 && selectedItems.value.length === cart.value.items.length)
+const unavailable = ref(new Set<string>())
+const payable = computed(() => cart.value.items.filter(item => !unavailable.value.has(item.itemId)))
+const selectedItems = computed(() => payable.value.filter(item => selected.value.has(cartLineKey(item))))
+const allSelected = computed(() => payable.value.length > 0 && selectedItems.value.length === payable.value.length)
 const percent = ref(100)
 const {refresh:refreshDiscount} = pageLoad(async () => {
   if (!user.value) return
@@ -31,12 +33,13 @@ const groups = computed(() => {
     group.items.push(item)
   }
   return [...grouped.values()].map(group => {
-    const count = group.items.filter(item => selected.value.has(cartLineKey(item))).length
-    return {...group,checked:count === group.items.length,partial:count > 0 && count < group.items.length}
+    const eligible = group.items.filter(item => !unavailable.value.has(item.itemId))
+    const count = eligible.filter(item => selected.value.has(cartLineKey(item))).length
+    return {...group,eligible,checked:count > 0 && count === eligible.length,partial:count > 0 && count < eligible.length}
   })
 })
 
-watch(() => cart.value.items.map(item => cartLineKey(item)), keys => {
+watch(() => payable.value.map(item => cartLineKey(item)), keys => {
   selected.value = new Set(keys.filter(key => selected.value.has(key)))
 })
 
@@ -44,9 +47,16 @@ const { run, busy, error: actionError } = submitAction()
 watch(() => user.value?.id, () => {
   selected.value = new Set()
   coverErrors.value = new Set()
+  unavailable.value = new Set()
   actionError.value = ''
 }, { flush: 'sync' })
-onShow(() => { void refreshCartStores().catch(() => {}) })
+let revision = 0
+onShow(async () => {
+  const request = ++revision
+  // If metadata cannot be refreshed, the payment endpoint still validates every line.
+  const blocked = await refreshCartStores().catch(() => undefined)
+  if (blocked && request === revision) unavailable.value = blocked
+})
 function shop() { go('directory', { module: 'shop' }) }
 function product(id: string) { go('directory', { module: 'shop', id }) }
 function toggleSelected(id: string) {
@@ -54,10 +64,10 @@ function toggleSelected(id: string) {
   else selected.value.add(id)
 }
 function toggleAll() {
-  selected.value = new Set(allSelected.value ? [] : cart.value.items.map(item => cartLineKey(item)))
+  selected.value = new Set(allSelected.value ? [] : payable.value.map(item => cartLineKey(item)))
 }
-function toggleGroup(group: CartGroup & {checked:boolean}) {
-  for (const item of group.items) {
+function toggleGroup(group: CartGroup & {checked:boolean; eligible: CartLine[]}) {
+  for (const item of group.eligible) {
     const key = cartLineKey(item)
     if (group.checked) selected.value.delete(key)
     else selected.value.add(key)
@@ -100,16 +110,17 @@ function order() {
       <view v-for="group in groups" :key="group.storeId || 'other'" class="cart-list">
         <view class="cart-store">
           <button class="cart-checkbox cart-store-checkbox" :aria-label="'选择' + group.label + '的全部商品'"
-            :aria-pressed="group.checked" :disabled="busy" @tap="toggleGroup(group)">
+            :aria-pressed="group.checked" :disabled="busy || !group.eligible.length" @tap="toggleGroup(group)">
             <text :class="['cart-checkmark', {checked:group.checked,partial:group.partial}]">{{ group.checked ? '✓' : group.partial ? '−' : '' }}</text>
           </button>
           <button v-if="group.storeId" class="text-button cart-store-name" @tap="go('storefront',{id:group.storeId})">
             <UiIcon name="entry-shop" :size="15" /><text>{{ group.label }}</text><UiIcon name="right" :size="12" />
           </button>
           <text v-else class="cart-store-name">{{ group.label }}</text>
+          <text v-if="!group.eligible.length" class="cart-unavailable">暂不可在线结算</text>
         </view>
         <view v-for="i in group.items" :key="cartLineKey(i)" class="cart-item">
-          <button class="cart-checkbox" :aria-label="'勾选' + i.title" :aria-pressed="selected.has(cartLineKey(i))" :disabled="busy"
+          <button class="cart-checkbox" :aria-label="'勾选' + i.title" :aria-pressed="selected.has(cartLineKey(i))" :disabled="busy || unavailable.has(i.itemId)"
             @tap="toggleSelected(cartLineKey(i))">
             <text :class="['cart-checkmark', { checked: selected.has(cartLineKey(i)) }]">{{ selected.has(cartLineKey(i)) ? '✓' : '' }}</text>
           </button>
@@ -122,6 +133,7 @@ function order() {
           </button>
           <view class="cart-item-details">
             <text class="cart-item-title" @tap="product(i.itemId)">{{ i.title }}</text>
+            <text v-if="group.eligible.length && unavailable.has(i.itemId)" class="cart-unavailable">暂不可在线结算</text>
             <text v-if="i.skuName" class="cart-sku-tag">{{ i.skuName }}</text>
             <view class="cart-item-meta">
               <text class="cart-price">{{ money(i.unitCents) }}</text>
@@ -138,7 +150,7 @@ function order() {
       </view>
     </view>
     <view v-if="cart.items.length" class="cart-summary">
-      <button class="cart-checkbox cart-select-all" :aria-pressed="allSelected" :disabled="busy" @tap="toggleAll">
+      <button class="cart-checkbox cart-select-all" :aria-pressed="allSelected" :disabled="busy || !payable.length" @tap="toggleAll">
         <text :class="['cart-checkmark', { checked: allSelected }]">{{ allSelected ? '✓' : '' }}</text>
         <text>全选</text>
       </button>
@@ -162,6 +174,8 @@ function order() {
 }
 .cart-list + .cart-list { margin-top: 10px; }
 .cart-store { display:flex; align-items:center; gap:7px; padding:2px 10px 0 3px; }
+.cart-unavailable { flex:none; margin-left:auto; color:var(--muted); font-size:11px; }
+.cart-checkbox[disabled] { opacity:0.45; }
 .cart-store-name { display:flex; align-items:center; gap:6px; min-width:0; color:var(--ink); font-size:14px; font-weight:800; }
 button.cart-store-name { min-height:40px; padding:0; color:var(--ink); }
 .cart-store-name text { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

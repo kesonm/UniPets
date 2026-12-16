@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ContentReport from '../../components/ContentReport.vue'
 import { publicShare } from '../../lib/public-share'
 import TimelineShare from '../../components/TimelineShare.vue'
 import { computed, ref } from 'vue'
@@ -349,6 +350,7 @@ onShareTimeline(share.timeline)
         <text v-if="institutionStart" class="sub">开始时间 {{ institutionStart }}（北京时间）</text>
         <image v-for="url in institutionPhotos" :key="url" class="institution-photo" :src="url" mode="widthFix" @tap="previewPhoto(url)" />
         <text class="body">{{ event?.rules || item?.description }}</text>
+        <ContentReport v-if="item?.storeId && item.kind !== 'group'" kind="catalog" :source-id="item.id" />
         <text v-if="item?.priceCents" class="heading">{{ money(item.priceCents) }}</text>
         <button v-if="item?.institutionPhone" class="small" @tap="callInstitution">电话咨询</button>
         <button v-if="item?.externalUrl" class="small" @tap="copyLink">复制官方链接</button>
