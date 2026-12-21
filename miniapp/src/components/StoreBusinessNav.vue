@@ -12,7 +12,7 @@ const emit = defineEmits<{ select: [section?: StoreSection] }>()
 const expanded = ref(false)
 const labels: Record<StoreSection, string> = {
   goods: '商品', services: '服务', medical: '医疗', education: '课程', charity: '公益',
-  travel: '出行', immortality: '纪念', jobs: '招聘', activity: '活动',
+  travel: '出行', logistics: '物流', immortality: '纪念', jobs: '招聘', activity: '活动',
 }
 // Keep a shared category in view even when its last item has just been taken down.
 const categories = computed(() => props.selected && !props.sections.includes(props.selected)

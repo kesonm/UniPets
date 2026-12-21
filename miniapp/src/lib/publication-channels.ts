@@ -4,7 +4,7 @@ import type { ContentType } from '../../../shared/institutions.mjs'
 export const channelIcons: Record<StoreChannel, string> = {
   content: 'channel-feed',
   services: 'channel-services', goods: 'channel-shop', medical: 'channel-medical',
-  travel: 'channel-travel', charity: 'channel-charity', education: 'channel-education',
+  travel: 'channel-travel', logistics: 'channel-logistics', charity: 'channel-charity', education: 'channel-education',
   immortality: 'channel-immortality', activity: 'channel-activities', jobs: 'channel-jobs',
 }
 
@@ -46,6 +46,12 @@ export const publicationChannels = {
       { id: 'outing', description: '安排带宠出游并开放报名' },
       { id: 'guide', description: '分享路线、行前准备和出行经验' },
       { id: 'hotel', description: '发布可携宠入住的房型、地址与入住条件' },
+    ],
+  },
+  logistics: {
+    button: '发布物流专线',
+    types: [
+      { id: 'place', description: '发布宠物托运线路和起讫城市' },
     ],
   },
   education: {

@@ -6,6 +6,7 @@ export const storeSections = {
   medical: { label: '医疗照护', icon: 'entry-medical' },
   education: { label: '课程学习', icon: 'entry-education' },
   travel: { label: '带宠出行', icon: 'entry-travel' },
+  logistics: { label: '宠物物流', icon: 'channel-logistics' },
   charity: { label: '公益领养', icon: 'entry-charity' },
   immortality: { label: '告别纪念', icon: 'entry-immortality' },
   activity: { label: '同城活动', icon: 'account-appointments' },
@@ -13,7 +14,7 @@ export const storeSections = {
 }
 export const storeSectionGroups = [
   { label: '日常照护', sections: ['services', 'goods', 'medical'] },
-  { label: '学习与出行', sections: ['education', 'travel'] },
+  { label: '学习与出行', sections: ['education', 'travel', 'logistics'] },
   { label: '公益与纪念', sections: ['charity', 'immortality'] },
   { label: '活动与招聘', sections: ['activity', 'jobs'] },
 ]
@@ -32,6 +33,7 @@ export const storeSubtypeLabels = {
 export function storeActionSection(action) {
   if (action === 'nearby') return 'services'
   if (action === 'goods') return 'goods'
+  if (action === 'place') return 'logistics'
   if (action === 'job') return 'jobs'
   if (action === 'offlineActivity') return 'activity'
   if (['petTask','ownerTask','eduTask'].includes(action)) return 'education'

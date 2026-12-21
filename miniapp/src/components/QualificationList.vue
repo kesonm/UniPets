@@ -100,6 +100,7 @@ function apply(row: (typeof rows.value)[number]) {
   background: var(--accent-soft);
 }
 .entry-services, .entry-medical { background: #e5f2ec; }
+.channel-logistics { background: #e3f2f4; }
 .entry-friends, .entry-charity { background: #fae9e5; }
 .qualification-copy { flex: 1; min-width: 0; }
 .qualification-name { display: block; font-size: 15px; font-weight: 700; }

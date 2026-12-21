@@ -83,7 +83,8 @@ const sources: Record<ContentKind, Source> = {
   },
   catalog: {
     ...catalogFields,
-    section: "CASE i.module WHEN 'friends' THEN 'activity' WHEN 'shop' THEN 'goods' ELSE i.module END",
+    section:
+      "CASE WHEN i.institution_content='place' OR (i.module='travel' AND i.category='places') THEN 'logistics' WHEN i.module='friends' THEN 'activity' WHEN i.module='shop' THEN 'goods' ELSE i.module END",
     subtype: 'COALESCE(i.institution_content,i.category)',
     category: 'i.category',
     qualificationType:
@@ -217,6 +218,7 @@ const sectionKinds: Record<StoreChannel, readonly ContentKind[]> = {
   medical: ['catalog'],
   charity: ['catalog'],
   travel: ['catalog'],
+  logistics: ['catalog'],
   immortality: ['catalog'],
   activity: ['activity', 'catalog'],
   content: ['post', 'story'],

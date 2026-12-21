@@ -230,7 +230,7 @@ onShareTimeline(share.timeline)
       <button v-if="isRouteList && (routeFilter.from || routeFilter.to || keyword)" class="tlist-retry" @tap="clearRouteFilter">查看全部专线</button>
       <button v-else-if="!isRouteList && location" class="tlist-retry" @tap="location = null; refresh()">查看全国</button>
     </view>
-    <ChannelPublisher id="travel-publisher" channel="travel" :publisher="publisher" />
+    <ChannelPublisher id="travel-publisher" :channel="isRouteList ? 'logistics' : 'travel'" :publisher="publisher" />
   </view>
 </template>
 

@@ -13,6 +13,13 @@ export const qualifications = {
     reference: '经营或合作证明编号',
     site: true,
   },
+  petLogistics: {
+    label: '宠物物流',
+    icon: 'channel-logistics',
+    section: '活体托运线路、资质与服务范围',
+    reference: '道路运输经营许可证或营业执照编号',
+    site: true,
+  },
   petHospital: {
     label: '宠物医院',
     icon: 'entry-medical',
@@ -106,7 +113,8 @@ export const institutionContent = {
 }
 export const institutionPermissions = {
   petStore: ['goods'],
-  serviceAgency: ['place', 'hotel', 'outing', 'guide', 'farewell', 'storage', 'blessing'],
+  serviceAgency: ['hotel', 'outing', 'guide', 'farewell', 'storage', 'blessing'],
+  petLogistics: ['place'],
   petHospital: ['clinic', 'specialty', 'senior', 'hospice'],
   petClinic: ['clinic', 'sessions', 'senior'],
   petSchool: ['petClass', 'admission'],

@@ -1,5 +1,5 @@
 export type QualificationType =
-  'petStore' | 'serviceAgency' | 'petHospital' | 'petClinic' | 'rescue' | 'charity' | 'petSchool' | 'training'
+  'petStore' | 'serviceAgency' | 'petLogistics' | 'petHospital' | 'petClinic' | 'rescue' | 'charity' | 'petSchool' | 'training'
 export type InstitutionType = QualificationType
 export const qualifications: Readonly<
   Record<

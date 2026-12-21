@@ -27,6 +27,7 @@ export function qualificationLogo(id: string, version?: string | null) {
 export const qualificationColors: Record<QualificationType, { tint: string; ink: string }> = {
   petStore: { tint: '#fff0d8', ink: '#845322' },
   serviceAgency: { tint: '#def1eb', ink: '#30645c' },
+  petLogistics: { tint: '#dff0f3', ink: '#25606e' },
   petHospital: { tint: '#dcefe6', ink: '#35624a' },
   petClinic: { tint: '#e0eef7', ink: '#375c78' },
   rescue: { tint: '#fbe8df', ink: '#884d39' },

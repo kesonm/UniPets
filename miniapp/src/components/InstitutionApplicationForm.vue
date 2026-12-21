@@ -42,7 +42,7 @@ const place = ref<QualificationPlace>({
   cityCode: props.storeProfile?.cityCode || '',
 })
 const locating = ref(false)
-const commercial = computed(() => props.selectedType === 'petStore' || props.selectedType === 'serviceAgency')
+const commercial = computed(() => props.selectedType === 'petStore' || props.selectedType === 'serviceAgency' || props.selectedType === 'petLogistics')
 const locationRequired = computed(() => qualifications[props.selectedType].site && !props.store && !props.storeProfile)
 const locationError = computed(() => locationRequired.value && (!place.value.location || !place.value.address.trim()) ? '请选择地图位置并填写详细地址'
   : commercial.value && !props.store && !place.value.cityCode ? '请选择经营城市' : '')

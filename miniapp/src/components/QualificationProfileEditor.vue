@@ -15,7 +15,7 @@ const original = props.profile
 const owner = user.value?.id
 const name = ref(original.name), photo = ref(''), locating = ref(false)
 const place = ref<QualificationPlace>({address:original.address ?? '',location:original.location,cityCode:original.cityCode ?? ''})
-const commercial = original.type === 'petStore' || original.type === 'serviceAgency'
+const commercial = original.type === 'petStore' || original.type === 'serviceAgency' || original.type === 'petLogistics'
 const moved = computed(() => place.value.address.trim() !== (original.address || '') ||
   place.value.location?.latitude !== original.location?.latitude || place.value.location?.longitude !== original.location?.longitude)
 const logoSrc = computed(() => photo.value || qualificationLogo(original.id,original.logoVersion))

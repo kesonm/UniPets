@@ -1,7 +1,7 @@
 import type { QualificationType, ContentType } from './institutions.mjs'
 
 export type StoreSection =
-  'services' | 'goods' | 'medical' | 'education' | 'travel' | 'charity' | 'immortality' | 'activity' | 'jobs'
+  'services' | 'goods' | 'medical' | 'education' | 'travel' | 'logistics' | 'charity' | 'immortality' | 'activity' | 'jobs'
 export type StoreChannel = StoreSection | 'content'
 export const storeSections: Readonly<Record<StoreSection, { label: string; icon: string }>>
 export const storeSectionGroups: readonly { label: string; sections: readonly StoreSection[] }[]

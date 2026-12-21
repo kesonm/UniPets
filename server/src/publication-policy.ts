@@ -43,7 +43,9 @@ export const initialPermissions = businessActions.flatMap(({ id: action }) =>
           ? 'training'
           : action === 'petTask'
             ? 'petSchool'
-            : ''
+            : action === 'place'
+              ? 'petLogistics'
+              : ''
     return [{ action, type, enabled, priority: preferred === type ? 1 : i + 2 }]
   }),
 )

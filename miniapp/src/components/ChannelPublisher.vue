@@ -52,6 +52,7 @@ function choose(action: ChannelPostType) {
 .theme-charity { --publish-ink: #994331; }
 .theme-medical { --publish-ink: #1b7653; }
 .theme-travel { --publish-ink: #28624c; }
+.theme-logistics { --publish-ink: #1f6f50; }
 .theme-education { --publish-ink: #263f64; }
 .publish-button {
   position: fixed;
