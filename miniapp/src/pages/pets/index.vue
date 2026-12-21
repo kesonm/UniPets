@@ -17,7 +17,6 @@ import LoginCard from '../../components/LoginCard.vue'
 import LoadState from '../../components/LoadState.vue'
 import PetImage from '../../components/PetImage.vue'
 import PetIdentityCodes from '../../components/PetIdentityCodes.vue'
-import UiIcon from '../../components/UiIcon.vue'
 
 const tabLayout = useTabPage('pages/pets/index')
 const pets = ref<Pet[]>([])
@@ -64,7 +63,6 @@ const otherEngagements = computed(() =>
 )
 const travelCount = computed(() => travelBookings.value.length + travelEngagements.value.length)
 
-// 临期行程：仅当存在待受理 / 已受理 / 运输中或入住中的行程时浮现
 const upcomingTrip = computed(() =>
   travelBookings.value.find(tk => ['requested', 'accepted', 'started'].includes(tk.status)) ?? null,
 )
@@ -88,7 +86,7 @@ const latestTravelSummary = computed(() => {
 
 const albumSummary = computed(() => {
   const p = selected.value
-  if (!p) return '上传照片与成长日记'
+  if (!p) return '记录照片与成长日记'
   const photos = p.assetCount ?? 0
   const memories = p.memoryCount ?? 0
   if (!photos && !memories) return '记录照片与成长日记'
@@ -217,7 +215,7 @@ function enroll() {
       </view>
 
       <template v-if="selected">
-        <!-- 1. 顶部多宠横滑切换栏（像翻卡包一样丝滑切换） -->
+        <!-- 1. 顶部多宠横滑头像切换条 -->
         <view class="pet-switcher-bar">
           <scroll-view class="pet-switcher-scroll" scroll-x :show-scrollbar="false">
             <view class="pet-switcher-row">
@@ -242,65 +240,67 @@ function enroll() {
           </scroll-view>
         </view>
 
-        <!-- 2. 精装实体质感「宠物身份证主卡」 -->
+        <!-- 2. 暖阳香槟特种艺术纸实体质感「宠物身份证主卡」 -->
         <view class="id-card">
-          <view class="id-glow-gold" aria-hidden="true" />
-          <view class="id-glow-sage" aria-hidden="true" />
-          <view class="id-seal" aria-hidden="true">✦</view>
+          <image class="id-bg" src="/static/pet-id-card-bg.webp" mode="aspectFill" aria-hidden="true" />
+          <view class="id-veil" aria-hidden="true" />
+          <view class="id-inset-frame" aria-hidden="true" />
 
-          <view class="id-head">
-            <view class="id-brand">
-              <view class="id-crest"><text>✦</text></view>
-              <text class="id-brand-text">拼宠宠 · 宠物身份证</text>
+          <view class="id-inner">
+            <view class="id-head">
+              <view class="id-brand">
+                <view class="id-crest"><text>✦</text></view>
+                <text class="id-brand-text">拼宠宠 · 宠物身份证</text>
+              </view>
+              <text :class="['id-status', registration]">
+                {{ registration === 'issued' ? '鼻纹已认证' : registration === 'available' ? '待登记鼻纹' : '电子档案' }}
+              </text>
             </view>
-            <text :class="['id-status', registration]">
-              {{ registration === 'issued' ? '鼻纹已认证' : registration === 'available' ? '待登记鼻纹' : '电子档案' }}
-            </text>
-          </view>
 
-          <view class="id-body">
-            <view class="id-portrait" @tap="openArchive('资料')">
-              <PetImage :key="selected.id" :asset-id="selected.avatarAssetId" :size="82" :previewable="false" />
-            </view>
-            <view class="id-info">
-              <view class="id-name-line">
-                <text class="id-name">{{ selected.name }}</text>
-                <text v-if="selected.gender !== 'unknown' || ageLabel" class="id-sub-meta">
-                  {{ [selected.gender !== 'unknown' ? genderNames[selected.gender] : '', ageLabel].filter(Boolean).join(' · ') }}
+            <view class="id-body">
+              <view class="id-portrait" @tap="openArchive('资料')">
+                <PetImage :key="selected.id" :asset-id="selected.avatarAssetId" :size="82" :previewable="false" />
+              </view>
+              <view class="id-info">
+                <view class="id-name-line">
+                  <text class="id-name">{{ selected.name }}</text>
+                  <text v-if="selected.gender !== 'unknown' || ageLabel" class="id-sub-meta">
+                    {{ [selected.gender !== 'unknown' ? genderNames[selected.gender] : '', ageLabel].filter(Boolean).join(' · ') }}
+                  </text>
+                </view>
+                <text class="id-breed">
+                  {{ speciesNames[selected.species] }}{{ selected.breed ? ' · ' + selected.breed : '' }}{{ selected.birthday ? ' · ' + selected.birthday + '生' : '' }}
+                </text>
+
+                <button
+                  v-if="selected.identityNumber"
+                  id="copy-pet-number"
+                  class="id-number-chip"
+                  aria-label="复制宠物身份证号"
+                  @tap="copyNumber"
+                >
+                  <text class="id-number-prefix">NO.</text>
+                  <text class="id-number-val" user-select>{{ selected.identityNumber }}</text>
+                  <text class="id-number-copy">复制</text>
+                </button>
+                <text v-else class="id-number-empty">
+                  {{ registration === 'available' ? '登记鼻纹后生成专属防伪证号' : '当前宠物品类使用电子档案号管理' }}
                 </text>
               </view>
-              <text class="id-breed">
-                {{ speciesNames[selected.species] }}{{ selected.breed ? ' · ' + selected.breed : '' }}{{ selected.birthday ? ' · ' + selected.birthday + '生' : '' }}
-              </text>
-
-              <button
-                v-if="selected.identityNumber"
-                id="copy-pet-number"
-                class="id-number-chip"
-                aria-label="复制宠物身份证号"
-                @tap="copyNumber"
-              >
-                <text class="id-number-prefix">NO.</text>
-                <text class="id-number-val" user-select>{{ selected.identityNumber }}</text>
-                <text class="id-number-copy">复制</text>
-              </button>
-              <text v-else class="id-number-empty">
-                {{ registration === 'available' ? '登记鼻纹后生成专属防伪证号' : '当前宠物品类使用电子档案号管理' }}
-              </text>
             </view>
-          </view>
 
-          <text v-if="enrollmentError && scanTarget === selected.id" class="id-error" role="alert">{{ enrollmentError }}</text>
+            <text v-if="enrollmentError && scanTarget === selected.id" class="id-error" role="alert">{{ enrollmentError }}</text>
 
-          <view class="id-foot">
-            <text class="id-foot-note">就医 · 托运 · 携宠酒店通用核验</text>
-            <button v-if="registration === 'issued'" id="show-pet-pass" class="id-pass-btn" @tap="sheet = 'codes'">
-              出示亮证码 ›
-            </button>
-            <button v-else-if="registration === 'available'" id="scan-nose" class="id-pass-btn" :disabled="busy" @tap="enroll">
-              {{ busy ? '识别中…' : '扫描鼻纹认证 ›' }}
-            </button>
-            <button v-else class="id-pass-btn" @tap="openArchive('资料')">查看资料 ›</button>
+            <view class="id-foot">
+              <text class="id-foot-note">就医 · 托运 · 携宠酒店通用核验</text>
+              <button v-if="registration === 'issued'" id="show-pet-pass" class="id-pass-btn" @tap="sheet = 'codes'">
+                出示亮证码 ›
+              </button>
+              <button v-else-if="registration === 'available'" id="scan-nose" class="id-pass-btn" :disabled="busy" @tap="enroll">
+                {{ busy ? '识别中…' : '扫描鼻纹认证 ›' }}
+              </button>
+              <button v-else class="id-pass-btn" @tap="openArchive('资料')">查看资料 ›</button>
+            </view>
           </view>
         </view>
 
@@ -318,11 +318,11 @@ function enroll() {
           <text class="next-trip-go">票夹 ›</text>
         </button>
 
-        <!-- 4. 精炼 2x2 专项电子档案入口宫格（一级看摘要，点击进二级看完整记录） -->
+        <!-- 4. 首页同款柔和 3D 立体图标 2x2 专项档案宫格 -->
         <view class="archive-grid">
-          <button class="archive-tile" hover-class="card-pressed" @tap="openArchive('病历诊断')">
+          <button class="archive-tile med" hover-class="card-pressed" @tap="openArchive('病历诊断')">
             <view class="tile-top">
-              <view class="tile-icon med"><UiIcon name="entry-medical" :size="19" /></view>
+              <image class="tile-art" src="/static/icons/channel-medical.png" mode="aspectFit" aria-hidden="true" />
               <text class="tile-count med">{{ medicalList.length }} 份 ›</text>
             </view>
             <view class="tile-copy">
@@ -331,9 +331,9 @@ function enroll() {
             </view>
           </button>
 
-          <button class="archive-tile" hover-class="card-pressed" @tap="openArchive('出行票夹')">
+          <button class="archive-tile travel" hover-class="card-pressed" @tap="openArchive('出行票夹')">
             <view class="tile-top">
-              <view class="tile-icon travel"><UiIcon name="entry-travel" :size="19" /></view>
+              <image class="tile-art" src="/static/icons/channel-travel.png" mode="aspectFit" aria-hidden="true" />
               <text class="tile-count travel">{{ travelCount }} 张 ›</text>
             </view>
             <view class="tile-copy">
@@ -342,9 +342,9 @@ function enroll() {
             </view>
           </button>
 
-          <button class="archive-tile" hover-class="card-pressed" @tap="openArchive('相册')">
+          <button class="archive-tile album" hover-class="card-pressed" @tap="openArchive('相册')">
             <view class="tile-top">
-              <view class="tile-icon album"><UiIcon name="picture" :size="19" /></view>
+              <image class="tile-art" src="/static/icons/channel-creator.png" mode="aspectFit" aria-hidden="true" />
               <text class="tile-count album">{{ selected.assetCount ?? 0 }} 张 ›</text>
             </view>
             <view class="tile-copy">
@@ -353,9 +353,9 @@ function enroll() {
             </view>
           </button>
 
-          <button class="archive-tile" hover-class="card-pressed" @tap="openArchive(otherEngagements.length ? '预约活动' : '资料')">
+          <button class="archive-tile more" hover-class="card-pressed" @tap="openArchive(otherEngagements.length ? '预约活动' : '资料')">
             <view class="tile-top">
-              <view class="tile-icon more"><UiIcon name="account-pets" :size="19" /></view>
+              <image class="tile-art" src="/static/icons/channel-education.png" mode="aspectFit" aria-hidden="true" />
               <text class="tile-count more">{{ otherEngagements.length ? otherEngagements.length + ' 项 ›' : '完整 ›' }}</text>
             </view>
             <view class="tile-copy">
@@ -366,19 +366,24 @@ function enroll() {
         </view>
       </template>
 
-      <!-- 空态：未创建任何宠物身份证 -->
+      <!-- 空态：香槟特种纸精装建档卡 -->
       <view v-else-if="!loading && !error" class="id-card empty-card">
-        <view class="id-head">
-          <view class="id-brand">
-            <view class="id-crest"><text>✦</text></view>
-            <text class="id-brand-text">拼宠宠 · 宠物身份证</text>
+        <image class="id-bg" src="/static/pet-id-card-bg.webp" mode="aspectFill" aria-hidden="true" />
+        <view class="id-veil" aria-hidden="true" />
+        <view class="id-inset-frame" aria-hidden="true" />
+        <view class="id-inner">
+          <view class="id-head">
+            <view class="id-brand">
+              <view class="id-crest"><text>✦</text></view>
+              <text class="id-brand-text">拼宠宠 · 宠物身份证</text>
+            </view>
           </view>
+          <view class="empty-body">
+            <text class="empty-title">为毛孩子定制专属身份证</text>
+            <text class="empty-desc">统一管理鼻纹防伪证号、就医病历与诊断记录，以及宠物专线和携宠酒店出行票夹。</text>
+          </view>
+          <button id="create-first-pet" class="id-empty-btn" @tap="createPet">立即创建宠物身份证 ›</button>
         </view>
-        <view class="empty-body">
-          <text class="empty-title">为毛孩子创建专属身份证</text>
-          <text class="empty-desc">统一管理鼻纹防伪证号、就医病历与诊断记录，以及宠物专线和携宠酒店出行票夹。</text>
-        </view>
-        <button id="create-first-pet" class="id-empty-btn" @tap="createPet">立即创建宠物身份证</button>
       </view>
 
       <!-- 亮证核验码弹窗 -->
@@ -403,7 +408,7 @@ function enroll() {
 <style scoped>
 .wallet-page {
   min-height: 100vh;
-  background: #f7f6f0;
+  background: #fffdf8;
 }
 .guest-state, .initial-state {
   padding-top: var(--tab-row-height, 40px);
@@ -411,7 +416,7 @@ function enroll() {
 
 /* 1. 顶部多宠横滑切换栏 */
 .pet-switcher-bar {
-  margin-bottom: 12px;
+  margin-bottom: 14px;
   padding-right: max(0px, calc(var(--tab-clearance, 0px) - 24px));
 }
 .pet-switcher-scroll {
@@ -431,28 +436,29 @@ function enroll() {
   height: 34px;
   margin: 0;
   padding: 0 12px 0 5px;
-  border: 1px solid #e2e6db;
+  border: 1px solid #ebe2d0;
   border-radius: 999px;
   background: #ffffff;
-  color: #4f5e52;
+  color: #554c3c;
   font-size: 12.5px;
   font-weight: 700;
   line-height: 1;
+  box-shadow: 0 4px 12px -10px rgba(72, 54, 24, 0.2);
 }
 .pet-pill::after { border: 0; }
 .pet-pill.active {
   border-color: #1c4a35;
-  background: linear-gradient(135deg, #1d4a36 0%, #285f46 100%);
-  color: #fae6b4;
+  background: linear-gradient(135deg, #1d4a36 0%, #275e45 100%);
+  color: #fae5b2;
   box-shadow: 0 6px 14px -8px rgba(24, 66, 46, 0.55);
 }
 .pet-pill.add {
   padding: 0 11px;
   gap: 3px;
   border-style: dashed;
-  border-color: #c2cfb9;
-  background: rgba(255, 255, 255, 0.72);
-  color: #2a5f43;
+  border-color: #d4c4a2;
+  background: #fffcf5;
+  color: #7d5b28;
 }
 .pet-pill-plus {
   font-size: 14px;
@@ -463,7 +469,7 @@ function enroll() {
   height: 24px;
   border-radius: 50%;
   overflow: hidden;
-  background: #eef2e8;
+  background: #f4efe4;
   line-height: 0;
 }
 .pet-pill-name {
@@ -472,49 +478,50 @@ function enroll() {
   text-overflow: ellipsis;
 }
 
-/* 2. 实体质感「宠物身份证主卡」 */
+/* 2. 暖阳香槟特种艺术纸实体质感「宠物身份证主卡」 */
 .id-card {
   position: relative;
   overflow: hidden;
-  padding: 16px 16px 14px;
-  border: 1px solid #d7e2ca;
+  border: 1px solid #e3d5b7;
   border-radius: 24px;
-  background: linear-gradient(136deg, #fcfbf4 0%, #eff5e7 54%, #e2edd8 100%);
-  box-shadow: 0 14px 28px -18px rgba(34, 62, 42, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  background: #f5eee0;
+  box-shadow: 0 16px 32px -20px rgba(84, 62, 28, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.78);
 }
-.id-glow-gold {
+.id-bg {
   position: absolute;
-  top: -36px;
-  right: -28px;
-  width: 148px;
-  height: 148px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(235, 198, 118, 0.34) 0%, rgba(235, 198, 118, 0) 70%);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+/* 极轻暖光通透层：完整保留纸张肌理、晨光叶影与右侧烫金爪印桂冠防伪徽章 */
+.id-veil {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    112deg,
+    rgba(255, 251, 242, 0.34) 0%,
+    rgba(255, 250, 238, 0.14) 55%,
+    rgba(255, 249, 236, 0.04) 100%
+  );
   pointer-events: none;
 }
-.id-glow-sage {
+/* 精装实体卡片内嵌细鎏金边线 */
+.id-inset-frame {
   position: absolute;
-  bottom: -44px;
-  left: -24px;
-  width: 136px;
-  height: 136px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(143, 194, 152, 0.24) 0%, rgba(143, 194, 152, 0) 70%);
+  inset: 7px;
+  border: 1px solid rgba(186, 150, 88, 0.28);
+  border-radius: 17px;
   pointer-events: none;
+  z-index: 1;
 }
-.id-seal {
-  position: absolute;
-  right: 16px;
-  bottom: 42px;
-  font-size: 64px;
-  line-height: 1;
-  color: rgba(29, 74, 54, 0.055);
-  pointer-events: none;
+.id-inner {
+  position: relative;
+  z-index: 2;
+  padding: 18px 18px 16px;
 }
 
 .id-head {
-  position: relative;
-  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -530,47 +537,46 @@ function enroll() {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 19px;
+  height: 19px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #d7a64c 0%, #f1d38c 55%, #be8a32 100%);
-  color: #3a2406;
-  font-size: 10px;
+  background: linear-gradient(135deg, #1d4a36 0%, #143627 100%);
+  color: #f6d78e;
+  font-size: 9.5px;
   font-weight: 900;
+  box-shadow: 0 3px 8px -4px rgba(18, 52, 36, 0.55);
 }
 .id-brand-text {
   font-size: 12.5px;
   font-weight: 850;
-  letter-spacing: 0.4px;
-  color: #1f4834;
+  letter-spacing: 0.45px;
+  color: #1a3f2d;
 }
 .id-status {
   padding: 2.5px 9px;
   border-radius: 999px;
   font-size: 10.5px;
   font-weight: 750;
-  background: rgba(255, 255, 255, 0.82);
-  border: 1px solid #cce0c4;
-  color: #215b3d;
+  background: rgba(255, 253, 248, 0.84);
+  border: 1px solid rgba(188, 155, 96, 0.36);
+  color: #1f563a;
 }
 .id-status.available {
-  border-color: #e6d4ae;
-  color: #8f5c14;
+  color: #8f5712;
 }
 
 .id-body {
-  position: relative;
-  z-index: 2;
   display: flex;
   align-items: center;
   gap: 14px;
 }
 .id-portrait {
   flex: none;
-  padding: 3px;
-  border-radius: 20px;
+  padding: 3.5px;
+  border-radius: 18px;
+  border: 1px solid rgba(212, 186, 136, 0.65);
   background: #ffffff;
-  box-shadow: 0 6px 16px -10px rgba(26, 48, 34, 0.26);
+  box-shadow: 0 8px 18px -12px rgba(68, 48, 20, 0.32);
   line-height: 0;
   overflow: hidden;
 }
@@ -590,17 +596,17 @@ function enroll() {
 .id-name {
   font-size: 22px;
   font-weight: 900;
-  color: #163224;
+  color: #183426;
   line-height: 1.15;
 }
 .id-sub-meta {
   font-size: 12px;
-  font-weight: 650;
-  color: #5b6e5f;
+  font-weight: 700;
+  color: #6b5d47;
 }
 .id-breed {
   font-size: 12px;
-  color: #4b6051;
+  color: #5c513f;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -613,39 +619,37 @@ function enroll() {
   max-width: 100%;
   margin: 4px 0 0;
   padding: 4px 9px;
-  border: 1px solid rgba(29, 74, 54, 0.14);
+  border: 1px solid rgba(188, 152, 92, 0.42);
   border-radius: 8px;
-  background: rgba(29, 74, 54, 0.06);
+  background: rgba(255, 252, 245, 0.8);
   line-height: 16px;
 }
 .id-number-chip::after { border: 0; }
 .id-number-prefix {
   font-size: 10px;
-  font-weight: 800;
-  color: #5b7263;
+  font-weight: 850;
+  color: #9b6c2c;
 }
 .id-number-val {
   font-size: 12.5px;
-  font-weight: 800;
-  color: #194530;
+  font-weight: 850;
+  color: #1c3f2e;
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
 }
 .id-number-copy {
   margin-left: 2px;
   font-size: 10px;
-  font-weight: 700;
-  color: #2b6e4b;
+  font-weight: 750;
+  color: #9e5714;
 }
 .id-number-empty {
   margin-top: 4px;
   font-size: 11.5px;
-  color: #748175;
+  color: #776951;
 }
 
 .id-error {
-  position: relative;
-  z-index: 2;
   display: block;
   margin-top: 8px;
   font-size: 12px;
@@ -653,20 +657,18 @@ function enroll() {
 }
 
 .id-foot {
-  position: relative;
-  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   margin-top: 15px;
   padding-top: 11px;
-  border-top: 1px solid rgba(182, 200, 168, 0.65);
+  border-top: 1px solid rgba(186, 154, 98, 0.3);
 }
 .id-foot-note {
   font-size: 11px;
-  font-weight: 600;
-  color: #5b6d5f;
+  font-weight: 650;
+  color: #6d5f49;
 }
 .id-pass-btn {
   flex: none;
@@ -674,7 +676,7 @@ function enroll() {
   padding: 5px 13px;
   border: 0;
   border-radius: 999px;
-  background: linear-gradient(135deg, #1d4a36 0%, #276046 100%);
+  background: linear-gradient(135deg, #1d4a36 0%, #285f46 100%);
   color: #fae5b2;
   font-size: 11.5px;
   font-weight: 800;
@@ -683,7 +685,7 @@ function enroll() {
 }
 .id-pass-btn::after { border: 0; }
 
-/* 3. 临期行程登机牌条 */
+/* 3. 临期出行登机牌条 */
 .next-trip-bar {
   display: flex;
   align-items: center;
@@ -692,11 +694,11 @@ function enroll() {
   width: 100%;
   margin: 12px 0 0;
   padding: 11px 14px;
-  border: 1px solid #cce0ef;
+  border: 1px solid #d9e6f0;
   border-radius: 18px;
-  background: linear-gradient(135deg, #edf6fc 0%, #f7fbfe 100%);
+  background: linear-gradient(135deg, #f3f9fd 0%, #fbfdff 100%);
   text-align: left;
-  box-shadow: 0 8px 18px -16px rgba(32, 84, 128, 0.35);
+  box-shadow: 0 8px 18px -16px rgba(32, 84, 128, 0.28);
   box-sizing: border-box;
 }
 .next-trip-bar::after { border: 0; }
@@ -742,60 +744,71 @@ function enroll() {
   color: #22649a;
 }
 
-/* 4. 2x2 专项档案宫格 */
+/* 4. 首页同款柔和 3D 黏土图标 2x2 专项档案宫格 */
 .archive-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 12px;
+  gap: 11px;
+  margin-top: 14px;
 }
 .archive-tile {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  min-height: 112px;
+  min-height: 120px;
   margin: 0;
-  padding: 13px 13px 12px;
-  border: 1px solid #e6eae0;
-  border-radius: 20px;
+  padding: 14px 13px 13px;
+  border: 1px solid #eee7d9;
+  border-radius: 22px;
   background: #ffffff;
   text-align: left;
-  box-shadow: 0 8px 20px -16px rgba(32, 50, 36, 0.22);
+  box-shadow: 0 10px 24px -18px rgba(68, 54, 28, 0.22);
   box-sizing: border-box;
   transition: transform 0.14s ease;
 }
 .archive-tile::after { border: 0; }
+.archive-tile.med {
+  background: linear-gradient(158deg, #ffffff 0%, #f3faf6 100%);
+  border-color: #dfece4;
+}
+.archive-tile.travel {
+  background: linear-gradient(158deg, #ffffff 0%, #f3f8fc 100%);
+  border-color: #dfe9f2;
+}
+.archive-tile.album {
+  background: linear-gradient(158deg, #ffffff 0%, #fdf7f0 100%);
+  border-color: #f0e4d5;
+}
+.archive-tile.more {
+  background: linear-gradient(158deg, #ffffff 0%, #faf6ee 100%);
+  border-color: #ece3d2;
+}
 .card-pressed {
   transform: scale(0.98);
 }
 
 .tile-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   width: 100%;
 }
-.tile-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 12px;
+.tile-art {
+  display: block;
+  width: 44px;
+  height: 44px;
 }
-.tile-icon.med { background: #eaf6f0; }
-.tile-icon.travel { background: #ebf3fc; }
-.tile-icon.album { background: #fdf4e4; }
-.tile-icon.more { background: #f3eefb; }
-
 .tile-count {
-  font-size: 12px;
+  padding: 2.5px 8px;
+  border-radius: 999px;
+  font-size: 11px;
   font-weight: 800;
+  line-height: 15px;
 }
-.tile-count.med { color: #1f6845; }
-.tile-count.travel { color: #225c91; }
-.tile-count.album { color: #9c6218; }
-.tile-count.more { color: #633e99; }
+.tile-count.med { background: rgba(31, 104, 69, 0.09); color: #1f6845; }
+.tile-count.travel { background: rgba(34, 92, 145, 0.09); color: #225c91; }
+.tile-count.album { background: rgba(169, 81, 12, 0.09); color: #a9510c; }
+.tile-count.more { background: rgba(128, 92, 34, 0.1); color: #7e5920; }
 
 .tile-copy {
   margin-top: 12px;
@@ -805,14 +818,14 @@ function enroll() {
   display: block;
   font-size: 15px;
   font-weight: 850;
-  color: #1a3124;
+  color: #193225;
   line-height: 1.25;
 }
 .tile-desc {
   display: block;
   margin-top: 3px;
   font-size: 11.5px;
-  color: #707c72;
+  color: #746d5f;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -823,30 +836,31 @@ function enroll() {
   margin-top: 8px;
 }
 .empty-body {
-  padding: 12px 0 18px;
+  padding: 10px 0 18px;
 }
 .empty-title {
   display: block;
   font-size: 19px;
-  font-weight: 850;
-  color: #173325;
+  font-weight: 900;
+  color: #183426;
   margin-bottom: 6px;
 }
 .empty-desc {
   display: block;
   font-size: 12.5px;
-  color: #5b6d5f;
+  color: #635743;
   line-height: 1.6;
 }
 .id-empty-btn {
   width: 100%;
   min-height: 44px;
   border: 0;
-  border-radius: 14px;
-  background: linear-gradient(135deg, #1d4a36 0%, #276046 100%);
+  border-radius: 999px;
+  background: linear-gradient(135deg, #1d4a36 0%, #285f46 100%);
   color: #fae5b2;
   font-size: 14.5px;
-  font-weight: 800;
+  font-weight: 850;
+  box-shadow: 0 10px 20px -12px rgba(20, 58, 39, 0.6);
 }
 .id-empty-btn::after { border: 0; }
 
@@ -870,8 +884,9 @@ function enroll() {
   width: 100%;
   max-width: 348px;
   padding: 18px 18px 16px;
+  border: 1px solid #e6dac2;
   border-radius: 24px;
-  background: #ffffff;
+  background: #fffdf8;
   box-shadow: 0 18px 40px rgba(18, 36, 24, 0.22);
 }
 .dialog-head {
@@ -891,8 +906,8 @@ function enroll() {
   display: block;
   margin-top: 2px;
   font-size: 12px;
-  font-weight: 700;
-  color: #296346;
+  font-weight: 750;
+  color: #9b6c2c;
   font-variant-numeric: tabular-nums;
 }
 button.dialog-close {
@@ -905,7 +920,7 @@ button.dialog-close {
   margin-top: 10px;
   text-align: center;
   font-size: 11.5px;
-  color: #707d72;
+  color: #746c5e;
   line-height: 1.5;
 }
 </style>
