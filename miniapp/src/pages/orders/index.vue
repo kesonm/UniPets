@@ -96,14 +96,24 @@ function order() {
 </script>
 <template>
   <view class="screen tab-screen cart-page" :class="{ 'cart-with-checkout': cart.items.length }" :style="tabLayout">
-    <view class="tab-leading cart-toolbar">
-      <button class="text-button cart-action" @tap="shop"><UiIcon name="entry-shop" :size="14" />继续选购</button>
+    <view class="tab-leading cart-head">
+      <text class="cart-head-title">购物车</text>
+      <text v-if="cart.items.length" class="cart-head-count">共 {{ cart.items.length }} 件</text>
     </view>
     <text v-if="actionError" class="error">{{ actionError }}</text>
-    <view v-if="!cart.items.length" class="card empty-card">
-      <UiIcon name="empty-cart" :size="25" />
-      <text class="cart-empty-title">购物车还是空的</text>
-      <button class="primary" @tap="shop">去商城</button>
+    <view v-if="!cart.items.length" class="cart-empty-stage">
+      <view class="cart-empty-card">
+        <view class="cart-empty-halo">
+          <image class="cart-empty-art" src="/static/icons/channel-shop.png" mode="aspectFit" aria-hidden="true" />
+        </view>
+        <text class="cart-empty-title">购物车还是空的</text>
+        <text class="cart-empty-sub">去线上超市挑几款主子喜欢的宠粮、零食或好物吧</text>
+        <button class="cart-shop-btn" hover-class="cart-btn-pressed" @tap="shop">去线上超市逛逛</button>
+        <view class="cart-empty-links">
+          <button class="cart-quick-chip deal" @tap="go('offers', { placement: 'deal' })">今日特惠 ›</button>
+          <button class="cart-quick-chip hot" @tap="go('offers', { placement: 'hot' })">今日爆款 ›</button>
+        </view>
+      </view>
     </view>
     <view v-else class="cart-groups">
       <view v-for="group in groups" :key="group.storeId || 'other'" class="cart-list">
@@ -161,9 +171,110 @@ function order() {
   </view>
 </template>
 <style scoped>
-.cart-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; margin-bottom: 9px; }
-.cart-toolbar .cart-action { min-height: 34px; padding: 5px 7px; font-size: 12px; }
-.cart-empty-title { color: var(--ink); font-weight: 800; }
+.cart-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 2px 2px 0;
+}
+.cart-head-title {
+  color: #193225;
+  font-size: 21px;
+  font-weight: 850;
+  letter-spacing: -0.2px;
+}
+.cart-head-count {
+  color: #778175;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cart-empty-stage {
+  padding-top: 26px;
+}
+.cart-empty-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 36px 24px 30px;
+  border: 1px solid #e7e5da;
+  border-radius: 26px;
+  background: linear-gradient(180deg, #ffffff 0%, #fcfbf6 100%);
+  box-shadow: 0 12px 28px -20px rgba(34, 52, 36, 0.22);
+}
+.cart-empty-halo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  height: 96px;
+  margin-bottom: 16px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #f3f7ec 0%, #eaf2df 65%, #f8faf3 100%);
+  border: 1px solid rgba(196, 214, 178, 0.55);
+}
+.cart-empty-art {
+  width: 62px;
+  height: 62px;
+}
+.cart-empty-title {
+  color: #1c3326;
+  font-size: 18px;
+  font-weight: 850;
+  line-height: 1.3;
+}
+.cart-empty-sub {
+  margin-top: 6px;
+  max-width: 240px;
+  color: #788276;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.cart-shop-btn {
+  margin-top: 22px;
+  min-width: 176px;
+  height: 44px;
+  padding: 0 26px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #1d4a36 0%, #2a6349 100%);
+  color: #fffdf6;
+  font-size: 14.5px;
+  font-weight: 800;
+  line-height: 44px;
+  box-shadow: 0 10px 20px -12px rgba(24, 68, 47, 0.62);
+  transition: transform 0.14s ease;
+}
+.cart-shop-btn::after { border: 0; }
+.cart-btn-pressed { transform: scale(0.97); }
+.cart-empty-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+.cart-quick-chip {
+  margin: 0;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 18px;
+}
+.cart-quick-chip::after { border: 0; }
+.cart-quick-chip.deal {
+  border: 1px solid #f0d3bf;
+  background: #fff7f0;
+  color: #b54516;
+}
+.cart-quick-chip.hot {
+  border: 1px solid #cbe2d4;
+  background: #f2faf5;
+  color: #1c5f40;
+}
 .screen.tab-screen.cart-with-checkout { padding-bottom: calc(131px + env(safe-area-inset-bottom, 0px)); }
 .cart-list {
   overflow: hidden;
