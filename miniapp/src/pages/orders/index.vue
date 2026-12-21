@@ -98,7 +98,6 @@ function order() {
   <view class="screen tab-screen cart-page" :class="{ 'cart-with-checkout': cart.items.length }" :style="tabLayout">
     <view class="tab-leading cart-toolbar">
       <button class="text-button cart-action" @tap="shop"><UiIcon name="entry-shop" :size="14" />继续选购</button>
-      <button id="cart-orders" class="text-button cart-action" @tap="go('order-list')"><UiIcon name="account-orders" :size="14" />订单与售后</button>
     </view>
     <text v-if="actionError" class="error">{{ actionError }}</text>
     <view v-if="!cart.items.length" class="card empty-card">
