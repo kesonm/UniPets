@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import type { Asset, Memory, Pet } from '../../../../src/lib/types'
-import { healthNames, type HealthKind, type PetRecords } from '../../../../src/h5/business'
+import { engagementNames, healthNames, type HealthKind, type HealthRecord, type PetRecords } from '../../../../src/h5/business'
 import { api, confirm, downloadAsset, genderNames, go, petsTab, speciesNames, toast, today, user } from '../../lib/client'
 import { getPet, petFields, scanPetIdentity } from '../../lib/pets'
 import { choosePhoto } from '../../lib/photo'
 import { pageLoad, submitAction } from '../../lib/page'
+import { bookingLabel } from '../../lib/travel'
 import LoginCard from '../../components/LoginCard.vue'
 import LoadState from '../../components/LoadState.vue'
 import PetImage from '../../components/PetImage.vue'
@@ -20,9 +21,29 @@ const assets = ref<Asset[]>([])
 const memories = ref<Memory[]>([])
 const records = ref<PetRecords>()
 const models = ref<string[]>([])
-const tab = ref('资料')
-const tabs = ['资料', '相册', '成长记忆', '健康', '纪念馆', '已有动作']
+const tab = ref('病历诊断')
+const tabs = ['病历诊断', '出行票夹', '相册', '成长记忆', '预约活动', '资料', '纪念馆', '已有动作']
 const photoUrls = ref<Record<string, string>>({})
+const medFilter = ref<'' | HealthKind>('')
+const medComposerOpen = ref(false)
+const medFilterOptions: { id: '' | HealthKind; label: string }[] = [
+  { id: '', label: '全部' },
+  { id: 'case', label: '病历' },
+  { id: 'diagnosis', label: '诊断记录' },
+  { id: 'exam', label: '体检' },
+  { id: 'consultation', label: '问诊' },
+  { id: 'medicine', label: '用药' },
+  { id: 'care', label: '养护' },
+]
+
+const filteredHealth = computed<HealthRecord[]>(() => {
+  const list = records.value?.health ?? []
+  if (!medFilter.value) return list
+  return list.filter(item => item.kind === medFilter.value)
+})
+const travelBookings = computed(() => records.value?.travelBookings ?? [])
+const travelEngagements = computed(() => (records.value?.engagements ?? []).filter(item => item.module === 'travel'))
+const otherEngagements = computed(() => (records.value?.engagements ?? []).filter(item => item.module !== 'travel'))
 
 const photos = computed(() => assets.value.filter(a => a.kind === 'photo'))
 const clips = computed(() => assets.value.filter(a => a.kind === 'sprite'))
@@ -57,9 +78,28 @@ const photoChoices = computed(() => [
 
 onLoad(q => {
   id.value = q?.id || ''
-  const requestedTab = tabs.find(name => name === q?.tab || encodeURIComponent(name) === q?.tab)
+  const raw = q?.tab ? decodeURIComponent(q.tab) : ''
+  const mapped = raw === '健康' ? '病历诊断' : raw
+  const requestedTab = tabs.find(name => name === mapped)
   if (requestedTab) tab.value = requestedTab
 })
+
+watch(
+  [() => pet.value?.name, tab],
+  ([petName, activeTab]) => {
+    if (!petName) return
+    const suffix =
+      activeTab === '病历诊断'
+        ? '的病历本'
+        : activeTab === '出行票夹'
+          ? '的出行票夹'
+          : activeTab === '预约活动'
+            ? '的预约与活动'
+            : '的宠物档案'
+    uni.setNavigationBarTitle({ title: petName + suffix })
+  },
+  { immediate: true },
+)
 
 async function hydratePhotoUrls(list: Asset[]) {
   const missing = list.filter(a => a.kind === 'photo' && !photoUrls.value[a.id])
@@ -192,7 +232,16 @@ function addRecord() {
     diagnosis.value = ''
     treatment.value = ''
     memoryPhoto.value = ''
+    medComposerOpen.value = false
     await saved('记录已保存')
+  })
+}
+
+function removeHealthRecord(rec: HealthRecord) {
+  return run(async () => {
+    if (!(await confirm('确认删除', `删除「${rec.title}」后无法恢复。`))) return
+    await api(`/h5/pet-records/${id.value}/health/${rec.id}`, 'DELETE')
+    await saved('记录已删除')
   })
 }
 
@@ -238,11 +287,11 @@ function addTribute() {
               </view>
               <text class="pet-breed">{{ speciesNames[pet.species] }} · {{ pet.breed || '品种未填写' }}</text>
               <view class="pet-stat-pills">
+                <text class="pet-stat-text">病历 {{ records?.health.length || 0 }}</text>
+                <text class="pet-stat-dot">·</text>
+                <text class="pet-stat-text">出行 {{ travelBookings.length + travelEngagements.length }}</text>
+                <text class="pet-stat-dot">·</text>
                 <text class="pet-stat-text">照片 {{ photos.length }}</text>
-                <text class="pet-stat-dot">·</text>
-                <text class="pet-stat-text">记忆 {{ memories.length }}</text>
-                <text class="pet-stat-dot">·</text>
-                <text class="pet-stat-text">健康 {{ records?.health.length || 0 }}</text>
               </view>
             </view>
             <view class="pet-edit-pill" hover-class="pet-press" @tap="go('pet-edit', { id })">
@@ -348,33 +397,184 @@ function addTribute() {
           </view>
         </view>
 
-        <!-- 3. 成长记忆 & 健康 -->
-        <template v-if="tab === '成长记忆' || tab === '健康'">
-          <view class="pet-panel">
-            <text class="panel-heading">添加{{ tab === '健康' ? '健康记录' : '成长记忆' }}</text>
+        <!-- 3A. 病历诊断（二级页 · 宠物病历本） -->
+        <template v-if="tab === '病历诊断'">
+          <view class="section-toolbar">
+            <scroll-view class="filter-scroll" scroll-x :show-scrollbar="false">
+              <view class="filter-row">
+                <button
+                  v-for="f in medFilterOptions"
+                  :key="f.id || 'all'"
+                  :class="['filter-chip', { active: medFilter === f.id }]"
+                  @tap="medFilter = f.id"
+                >{{ f.label }}</button>
+              </view>
+            </scroll-view>
+            <button class="toolbar-add" @tap="medComposerOpen = !medComposerOpen">
+              {{ medComposerOpen ? '收起' : '+ 登记病历' }}
+            </button>
+          </view>
+
+          <view v-if="medComposerOpen" class="pet-panel">
+            <text class="panel-heading">登记病历 / 诊断记录</text>
             <text class="label">日期</text>
             <picker mode="date" :value="day" @change="day = String($event.detail.value)">
               <view class="field">{{ day }}</view>
             </picker>
-            <template v-if="tab === '健康'">
-              <text class="label">类别</text>
-              <ChoiceField v-model="kind" :options="healthKinds" />
-            </template>
+            <text class="label">类别</text>
+            <ChoiceField v-model="kind" :options="healthKinds" />
+            <text class="label">标题（必填）</text>
+            <input v-model="title" :always-embed="true" maxlength="100" placeholder="如 急性肠胃炎病历 / 年度体检诊断" />
+            <text class="label">就诊医院（选填）</text>
+            <input v-model="hospital" :always-embed="true" maxlength="120" placeholder="如 瑞鹏宠物医院" />
+            <text class="label">主治医生（选填）</text>
+            <input v-model="doctor" :always-embed="true" maxlength="60" placeholder="接诊医生姓名" />
+            <text class="label">诊断结论（选填）</text>
+            <textarea v-model="diagnosis" maxlength="500" placeholder="填写医生诊断结论或体征说明…" />
+            <text class="label">治疗 / 用药方案（选填）</text>
+            <textarea v-model="treatment" maxlength="1000" placeholder="填写治疗方案、用药剂量或复查医嘱…" />
+            <text class="label">补充备注</text>
+            <textarea v-model="content" maxlength="1500" placeholder="其他注意事项（选填）…" />
+            <view class="panel-actions">
+              <button class="pet-btn primary" :disabled="busy || !title.trim()" @tap="addRecord">保存到病历本</button>
+            </view>
+          </view>
+
+          <view v-if="filteredHealth.length" class="med-list">
+            <view v-for="h in filteredHealth" :key="h.id" class="med-card">
+              <view class="med-head">
+                <text :class="['med-kind', h.kind]">{{ healthNames[h.kind] || h.kind }}</text>
+                <text class="med-date">{{ h.happenedOn }}</text>
+              </view>
+              <text class="med-title">{{ h.title }}</text>
+              <view v-if="h.hospital || h.doctor" class="med-meta">
+                <text v-if="h.hospital">就诊医院：{{ h.hospital }}</text>
+                <text v-if="h.doctor">医生：{{ h.doctor }}</text>
+              </view>
+              <view v-if="h.diagnosis" class="med-box diagnosis">
+                <text class="med-box-label">诊断结论</text>
+                <text class="med-box-text">{{ h.diagnosis }}</text>
+              </view>
+              <view v-if="h.treatment" class="med-box treatment">
+                <text class="med-box-label">治疗 / 用药方案</text>
+                <text class="med-box-text">{{ h.treatment }}</text>
+              </view>
+              <text v-if="h.note" class="med-note">{{ h.note }}</text>
+              <view class="med-foot">
+                <text class="record-del" @tap="!busy && removeHealthRecord(h)">删除</text>
+              </view>
+            </view>
+          </view>
+          <view v-else class="pet-panel empty-block">
+            <text class="empty-block-title">暂无{{ medFilter ? healthNames[medFilter] : '病历与诊断记录' }}</text>
+            <text class="empty-block-sub">点右上角「+ 登记病历」记录就诊医院、医生诊断与用药方案。</text>
+            <button class="pet-btn primary" @tap="medComposerOpen = true">立即登记第一条</button>
+          </view>
+        </template>
+
+        <!-- 3B. 出行票夹（二级页 · 登机牌票根） -->
+        <template v-if="tab === '出行票夹'">
+          <view class="ticket-toolbar">
+            <text class="ticket-toolbar-hint">绑定此宠物身份证的专线购票与酒店记录</text>
+            <button class="toolbar-add" @tap="go('travel')">去购票 ›</button>
+          </view>
+
+          <view v-if="travelBookings.length || travelEngagements.length" class="ticket-list">
+            <button
+              v-for="tk in travelBookings"
+              :key="tk.id"
+              class="ticket-pass"
+              @tap="go('directory', { module: 'travel', id: tk.itemId })"
+            >
+              <view class="ticket-notch left" aria-hidden="true" />
+              <view class="ticket-notch right" aria-hidden="true" />
+              <view class="ticket-pass-top">
+                <text :class="['ticket-type', tk.category]">{{ tk.category === 'hotels' ? '携宠酒店' : '宠物专线' }}</text>
+                <text :class="['ticket-status', tk.status]">{{ bookingLabel(tk.status, tk.category === 'hotels') }}</text>
+              </view>
+              <text class="ticket-pass-title">{{ tk.title }}</text>
+              <text class="ticket-pass-sub">
+                {{ [tk.provider, tk.travelDay + (tk.checkoutDay ? ' 至 ' + tk.checkoutDay : '')].filter(Boolean).join(' · ') }}
+              </text>
+              <view class="ticket-pass-stub">
+                <text class="ticket-pass-id">
+                  {{ tk.petIdentityNumber || pet.identityNumber ? '证号 ' + (tk.petIdentityNumber || pet.identityNumber) : '关联宠物：' + pet.name }}
+                </text>
+                <text class="ticket-pass-pet">{{ pet.name }}</text>
+              </view>
+              <text v-if="tk.details" class="ticket-pass-note">{{ tk.details }}</text>
+            </button>
+
+            <button
+              v-for="eg in travelEngagements"
+              :key="eg.id"
+              class="ticket-pass"
+              @tap="go('directory', { module: eg.module, id: eg.itemId })"
+            >
+              <view class="ticket-notch left" aria-hidden="true" />
+              <view class="ticket-notch right" aria-hidden="true" />
+              <view class="ticket-pass-top">
+                <text class="ticket-type activity">出行活动</text>
+                <text class="ticket-status accepted">{{ engagementNames[eg.status] }}</text>
+              </view>
+              <text class="ticket-pass-title">{{ eg.title }}</text>
+              <text class="ticket-pass-sub">
+                {{ [eg.provider, eg.startsAt ? eg.startsAt.slice(0, 10) : ''].filter(Boolean).join(' · ') }}
+              </text>
+              <view class="ticket-pass-stub">
+                <text class="ticket-pass-id">
+                  {{ pet.identityNumber ? '证号 ' + pet.identityNumber : '关联宠物：' + pet.name }}
+                </text>
+                <text class="ticket-pass-pet">{{ pet.name }}</text>
+              </view>
+            </button>
+          </view>
+
+          <view v-else class="pet-panel empty-block">
+            <text class="empty-block-title">暂无出行购票记录</text>
+            <text class="empty-block-sub">在宠物出行购买宠物专线或预订携宠酒店时，选择「{{ pet.name }}」的宠物身份证即可自动归档到这里。</text>
+            <button class="pet-btn primary" @tap="go('travel')">去宠物出行购票</button>
+          </view>
+        </template>
+
+        <!-- 3C. 预约与活动 -->
+        <template v-if="tab === '预约活动'">
+          <view v-if="otherEngagements.length" class="ticket-list">
+            <button
+              v-for="eg in otherEngagements"
+              :key="eg.id"
+              class="ticket-pass"
+              @tap="go('directory', { module: eg.module, id: eg.itemId })"
+            >
+              <view class="ticket-pass-top">
+                <text class="ticket-type activity">{{ eg.module === 'medical' ? '医疗预约' : eg.module === 'education' ? '升学课程' : '关联参与' }}</text>
+                <text class="ticket-status accepted">{{ engagementNames[eg.status] }}</text>
+              </view>
+              <text class="ticket-pass-title">{{ eg.title }}</text>
+              <text class="ticket-pass-sub">
+                {{ [eg.provider, eg.startsAt ? eg.startsAt.slice(0, 10) : '', eg.venue].filter(Boolean).join(' · ') }}
+              </text>
+            </button>
+          </view>
+          <view v-else class="pet-panel empty-block">
+            <text class="empty-block-title">暂无医疗预约或活动记录</text>
+            <text class="empty-block-sub">为「{{ pet.name }}」预约医疗项目、报名宠物升学或线下活动后将展示在这里。</text>
+          </view>
+        </template>
+
+        <!-- 3D. 成长记忆 -->
+        <template v-if="tab === '成长记忆'">
+          <view class="pet-panel">
+            <text class="panel-heading">添加成长记忆</text>
+            <text class="label">日期</text>
+            <picker mode="date" :value="day" @change="day = String($event.detail.value)">
+              <view class="field">{{ day }}</view>
+            </picker>
             <text class="label">标题</text>
-            <input v-model="title" :always-embed="true" maxlength="100" :placeholder="tab === '健康' ? '如 急性肠胃炎病历 / 年度体检诊断' : '写个简短标题'" />
-            <template v-if="tab === '健康'">
-              <text class="label">就诊医院（选填）</text>
-              <input v-model="hospital" :always-embed="true" maxlength="120" placeholder="如 瑞鹏宠物医院" />
-              <text class="label">主治医生（选填）</text>
-              <input v-model="doctor" :always-embed="true" maxlength="60" placeholder="接诊医生姓名" />
-              <text class="label">诊断结论（选填）</text>
-              <textarea v-model="diagnosis" maxlength="500" placeholder="填写医生诊断结论或体征说明…" />
-              <text class="label">治疗 / 用药方案（选填）</text>
-              <textarea v-model="treatment" maxlength="1000" placeholder="填写治疗方案、用药剂量或复查医嘱…" />
-            </template>
-            <text class="label">{{ tab === '健康' ? '补充备注' : '记录内容' }}</text>
-            <textarea v-model="content" :maxlength="tab === '健康' ? 1500 : 5000" placeholder="记录当时的细节或注意事项…" />
-            <template v-if="tab === '成长记忆' && photos.length">
+            <input v-model="title" :always-embed="true" maxlength="100" placeholder="写个简短标题" />
+            <text class="label">记录内容</text>
+            <textarea v-model="content" maxlength="5000" placeholder="记录当时的细节或注意事项…" />
+            <template v-if="photos.length">
               <text class="label">关联照片</text>
               <ChoiceField v-model="memoryPhoto" :options="photoChoices" />
             </template>
@@ -383,7 +583,7 @@ function addTribute() {
             </view>
           </view>
 
-          <view v-if="tab === '成长记忆'" class="pet-panel">
+          <view class="pet-panel">
             <text class="panel-heading">记忆时间线</text>
             <text v-if="!memories.length" class="empty">还没有成长记忆</text>
             <view v-for="m in memories" :key="m.id" class="record-item">
@@ -396,21 +596,6 @@ function addTribute() {
               <view class="record-foot">
                 <text class="record-del" @tap="!busy && remove('/memories/' + m.id, '记忆')">删除</text>
               </view>
-            </view>
-          </view>
-
-          <view v-else class="pet-panel">
-            <text class="panel-heading">病历与健康记录</text>
-            <text v-if="!records?.health.length" class="empty">还没有病历或健康记录</text>
-            <view v-for="h in records?.health" :key="h.id" class="record-item">
-              <view class="record-head">
-                <text class="record-title">[{{ healthNames[h.kind] || h.kind }}] {{ h.title }}</text>
-                <text class="record-date">{{ h.happenedOn }}</text>
-              </view>
-              <text v-if="h.hospital || h.doctor" class="record-body">{{ [h.hospital ? '医院：' + h.hospital : '', h.doctor ? '医生：' + h.doctor : ''].filter(Boolean).join(' · ') }}</text>
-              <text v-if="h.diagnosis" class="record-body">诊断：{{ h.diagnosis }}</text>
-              <text v-if="h.treatment" class="record-body">方案：{{ h.treatment }}</text>
-              <text v-if="h.note" class="record-body">{{ h.note }}</text>
             </view>
           </view>
         </template>
@@ -827,5 +1012,268 @@ function addTribute() {
   background: var(--accent);
   color: var(--ink);
   font-weight: 800;
+}
+
+/* 二级页：病历本与出行票夹 */
+.section-toolbar,
+.ticket-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.filter-scroll {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+.filter-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.filter-chip {
+  margin: 0;
+  padding: 5px 11px;
+  border: 1px solid #e1e5db;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #5b685d;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 16px;
+}
+.filter-chip::after { border: 0; }
+.filter-chip.active {
+  border-color: #1f583c;
+  background: #1f583c;
+  color: #ffffff;
+  font-weight: 800;
+}
+.toolbar-add {
+  flex: none;
+  margin: 0;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #1d4a36 0%, #276046 100%);
+  color: #fae5b2;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 16px;
+}
+.toolbar-add::after { border: 0; }
+.ticket-toolbar-hint {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: #707b71;
+}
+
+.med-list,
+.ticket-list {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.med-card {
+  padding: 14px;
+  border: 1px solid #e4e8de;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 6px 16px -14px rgba(30, 50, 34, 0.2);
+}
+.med-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.med-kind {
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 16px;
+}
+.med-kind.case { background: #fdece8; color: #b93c23; }
+.med-kind.diagnosis { background: #e5f5ec; color: #196843; }
+.med-kind.exam { background: #e8f2fc; color: #1f5c99; }
+.med-kind.consultation { background: #fdf3df; color: #9c6211; }
+.med-kind.medicine { background: #f2ecfa; color: #67389c; }
+.med-kind.care { background: #eef6e7; color: #3d6d29; }
+.med-date {
+  font-size: 11.5px;
+  color: #7f887d;
+  font-variant-numeric: tabular-nums;
+}
+.med-title {
+  display: block;
+  font-size: 15.5px;
+  font-weight: 850;
+  color: #1a3124;
+  line-height: 1.35;
+}
+.med-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: #5b695e;
+}
+.med-box {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+}
+.med-box.diagnosis {
+  background: #f1f8f3;
+  border-left: 3.5px solid #27704c;
+}
+.med-box.treatment {
+  background: #faf6ee;
+  border-left: 3.5px solid #c9862d;
+}
+.med-box-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 800;
+  color: #465d4f;
+  margin-bottom: 2px;
+}
+.med-box-text {
+  display: block;
+  font-size: 12.5px;
+  color: #24362b;
+  line-height: 1.55;
+}
+.med-note {
+  display: block;
+  margin-top: 7px;
+  font-size: 12px;
+  color: #6b7368;
+  line-height: 1.5;
+}
+.med-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 7px;
+}
+
+/* 登机牌票根卡片 */
+.ticket-pass {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  margin: 0;
+  padding: 14px 15px;
+  overflow: hidden;
+  border: 1px solid #dce5dd;
+  border-radius: 18px;
+  background: #ffffff;
+  text-align: left;
+  box-shadow: 0 8px 20px -16px rgba(26, 48, 36, 0.24);
+  box-sizing: border-box;
+}
+.ticket-pass::after { border: 0; }
+.ticket-notch {
+  position: absolute;
+  top: 58%;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--canvas);
+  border: 1px solid #dce5dd;
+  pointer-events: none;
+}
+.ticket-notch.left { left: -8px; }
+.ticket-notch.right { right: -8px; }
+
+.ticket-pass-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-bottom: 6px;
+}
+.ticket-type {
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 15px;
+}
+.ticket-type.places { background: #e4f3eb; color: #185e3c; }
+.ticket-type.hotels { background: #fdf1e2; color: #9c5714; }
+.ticket-type.activity { background: #eaf1fb; color: #245791; }
+.ticket-status {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eaf4ee;
+  color: #1f5f3f;
+  font-size: 11px;
+  font-weight: 750;
+}
+.ticket-status.cancelled { background: #f5eae6; color: #9a4734; }
+.ticket-pass-title {
+  font-size: 15px;
+  font-weight: 850;
+  color: #193124;
+  line-height: 1.35;
+}
+.ticket-pass-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  color: #667369;
+}
+.ticket-pass-stub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: 11px;
+  padding-top: 9px;
+  border-top: 1px dashed #d3dfd6;
+}
+.ticket-pass-id {
+  font-size: 12px;
+  font-weight: 800;
+  color: #215b3e;
+  font-variant-numeric: tabular-nums;
+}
+.ticket-pass-pet {
+  font-size: 12px;
+  font-weight: 650;
+  color: #6f7c72;
+}
+.ticket-pass-note {
+  margin-top: 5px;
+  font-size: 11.5px;
+  color: #7c867c;
+  line-height: 1.45;
+}
+
+.empty-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 28px 18px;
+}
+.empty-block-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: #21372a;
+}
+.empty-block-sub {
+  font-size: 12.5px;
+  color: #757f75;
+  line-height: 1.55;
+  margin-bottom: 4px;
 }
 </style>
