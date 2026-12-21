@@ -17,6 +17,7 @@ import LoginCard from '../../components/LoginCard.vue'
 import LoadState from '../../components/LoadState.vue'
 import PetImage from '../../components/PetImage.vue'
 import PetIdentityCodes from '../../components/PetIdentityCodes.vue'
+import UiIcon from '../../components/UiIcon.vue'
 
 const tabLayout = useTabPage('pages/pets/index')
 const pets = ref<Pet[]>([])
@@ -318,49 +319,58 @@ function enroll() {
           <text class="next-trip-go">票夹 ›</text>
         </button>
 
-        <!-- 4. 首页同款柔和 3D 立体图标 2x2 专项档案宫格 -->
-        <view class="archive-grid">
-          <button class="archive-tile med" hover-class="card-pressed" @tap="openArchive('病历诊断')">
-            <view class="tile-top">
-              <image class="tile-art" src="/static/icons/channel-medical.png" mode="aspectFit" aria-hidden="true" />
-              <text class="tile-count med">{{ medicalList.length }} 份 ›</text>
+        <!-- 4. 精装「宠物档案目录」统一单卡列表（与上方特种纸身份证同一套暖香槟×深森绿质感） -->
+        <view class="dossier-card">
+          <view class="dossier-head">
+            <text class="dossier-head-title">✦ 专属档案目录</text>
+            <text class="dossier-head-sub">点击查看详情与登记</text>
+          </view>
+
+          <button class="dossier-row" hover-class="row-pressed" @tap="openArchive('病历诊断')">
+            <view class="dossier-medallion"><UiIcon name="entry-medical" :size="18" /></view>
+            <view class="dossier-copy">
+              <text class="dossier-title">病历与诊断</text>
+              <text class="dossier-desc">{{ latestMedicalSummary }}</text>
             </view>
-            <view class="tile-copy">
-              <text class="tile-title">病历与诊断</text>
-              <text class="tile-desc">{{ latestMedicalSummary }}</text>
+            <view class="dossier-right">
+              <text class="dossier-count">{{ medicalList.length }} 份</text>
+              <text class="dossier-arrow">›</text>
             </view>
           </button>
 
-          <button class="archive-tile travel" hover-class="card-pressed" @tap="openArchive('出行票夹')">
-            <view class="tile-top">
-              <image class="tile-art" src="/static/icons/channel-travel.png" mode="aspectFit" aria-hidden="true" />
-              <text class="tile-count travel">{{ travelCount }} 张 ›</text>
+          <button class="dossier-row" hover-class="row-pressed" @tap="openArchive('出行票夹')">
+            <view class="dossier-medallion"><UiIcon name="entry-travel" :size="18" /></view>
+            <view class="dossier-copy">
+              <text class="dossier-title">出行票夹</text>
+              <text class="dossier-desc">{{ latestTravelSummary }}</text>
             </view>
-            <view class="tile-copy">
-              <text class="tile-title">出行票夹</text>
-              <text class="tile-desc">{{ latestTravelSummary }}</text>
-            </view>
-          </button>
-
-          <button class="archive-tile album" hover-class="card-pressed" @tap="openArchive('相册')">
-            <view class="tile-top">
-              <image class="tile-art" src="/static/icons/channel-creator.png" mode="aspectFit" aria-hidden="true" />
-              <text class="tile-count album">{{ selected.assetCount ?? 0 }} 张 ›</text>
-            </view>
-            <view class="tile-copy">
-              <text class="tile-title">相册与成长</text>
-              <text class="tile-desc">{{ albumSummary }}</text>
+            <view class="dossier-right">
+              <text class="dossier-count">{{ travelCount }} 张</text>
+              <text class="dossier-arrow">›</text>
             </view>
           </button>
 
-          <button class="archive-tile more" hover-class="card-pressed" @tap="openArchive(otherEngagements.length ? '预约活动' : '资料')">
-            <view class="tile-top">
-              <image class="tile-art" src="/static/icons/channel-education.png" mode="aspectFit" aria-hidden="true" />
-              <text class="tile-count more">{{ otherEngagements.length ? otherEngagements.length + ' 项 ›' : '完整 ›' }}</text>
+          <button class="dossier-row" hover-class="row-pressed" @tap="openArchive('相册')">
+            <view class="dossier-medallion"><UiIcon name="picture" :size="18" /></view>
+            <view class="dossier-copy">
+              <text class="dossier-title">相册与成长</text>
+              <text class="dossier-desc">{{ albumSummary }}</text>
             </view>
-            <view class="tile-copy">
-              <text class="tile-title">预约与档案</text>
-              <text class="tile-desc">{{ engagementSummary }}</text>
+            <view class="dossier-right">
+              <text class="dossier-count">{{ selected.assetCount ?? 0 }} 张</text>
+              <text class="dossier-arrow">›</text>
+            </view>
+          </button>
+
+          <button class="dossier-row" hover-class="row-pressed" @tap="openArchive(otherEngagements.length ? '预约活动' : '资料')">
+            <view class="dossier-medallion"><UiIcon name="account-pets" :size="18" /></view>
+            <view class="dossier-copy">
+              <text class="dossier-title">预约与档案</text>
+              <text class="dossier-desc">{{ engagementSummary }}</text>
+            </view>
+            <view class="dossier-right">
+              <text class="dossier-count">{{ otherEngagements.length ? otherEngagements.length + ' 项' : '完整' }}</text>
+              <text class="dossier-arrow">›</text>
             </view>
           </button>
         </view>
@@ -685,7 +695,7 @@ function enroll() {
 }
 .id-pass-btn::after { border: 0; }
 
-/* 3. 临期出行登机牌条 */
+/* 3. 临期出行登机牌条（统一暖香槟 × 深森绿气质） */
 .next-trip-bar {
   display: flex;
   align-items: center;
@@ -693,12 +703,12 @@ function enroll() {
   gap: 10px;
   width: 100%;
   margin: 12px 0 0;
-  padding: 11px 14px;
-  border: 1px solid #d9e6f0;
+  padding: 12px 15px;
+  border: 1px solid #e6dac2;
   border-radius: 18px;
-  background: linear-gradient(135deg, #f3f9fd 0%, #fbfdff 100%);
+  background: linear-gradient(135deg, #fdfaf2 0%, #ffffff 100%);
   text-align: left;
-  box-shadow: 0 8px 18px -16px rgba(32, 84, 128, 0.28);
+  box-shadow: 0 8px 18px -16px rgba(72, 54, 24, 0.24);
   box-sizing: border-box;
 }
 .next-trip-bar::after { border: 0; }
@@ -715,8 +725,8 @@ function enroll() {
   flex: none;
   padding: 1.5px 6px;
   border-radius: 5px;
-  background: #22649a;
-  color: #ffffff;
+  background: #1d4a36;
+  color: #fae5b2;
   font-size: 10px;
   font-weight: 800;
   line-height: 14px;
@@ -729,106 +739,125 @@ function enroll() {
   white-space: nowrap;
   font-size: 13px;
   font-weight: 800;
-  color: #173a56;
+  color: #193729;
 }
 .next-trip-sub {
   display: block;
   margin-top: 3px;
   font-size: 11px;
-  color: #56738c;
+  color: #776b57;
 }
 .next-trip-go {
   flex: none;
   font-size: 12px;
   font-weight: 800;
-  color: #22649a;
+  color: #1f543b;
 }
 
-/* 4. 首页同款柔和 3D 黏土图标 2x2 专项档案宫格 */
-.archive-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 11px;
+/* 4. 精装「专属档案目录」合并单卡列表 */
+.dossier-card {
   margin-top: 14px;
-}
-.archive-tile {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  min-height: 120px;
-  margin: 0;
-  padding: 14px 13px 13px;
-  border: 1px solid #eee7d9;
+  overflow: hidden;
+  border: 1px solid #ebe1ce;
   border-radius: 22px;
   background: #ffffff;
+  box-shadow: 0 12px 28px -22px rgba(72, 54, 24, 0.24);
+}
+.dossier-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px 10px;
+  border-bottom: 1px solid #f3ede1;
+  background: linear-gradient(180deg, #fdfbf6 0%, #ffffff 100%);
+}
+.dossier-head-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: #8f6b32;
+}
+.dossier-head-sub {
+  font-size: 11px;
+  font-weight: 500;
+  color: #9b917f;
+}
+
+.dossier-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  margin: 0;
+  padding: 12px 15px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   text-align: left;
-  box-shadow: 0 10px 24px -18px rgba(68, 54, 28, 0.22);
   box-sizing: border-box;
-  transition: transform 0.14s ease;
+  transition: background-color 0.14s ease;
 }
-.archive-tile::after { border: 0; }
-.archive-tile.med {
-  background: linear-gradient(158deg, #ffffff 0%, #f3faf6 100%);
-  border-color: #dfece4;
+.dossier-row::after { border: 0; }
+.dossier-row + .dossier-row {
+  border-top: 1px solid #f3ede1;
 }
-.archive-tile.travel {
-  background: linear-gradient(158deg, #ffffff 0%, #f3f8fc 100%);
-  border-color: #dfe9f2;
-}
-.archive-tile.album {
-  background: linear-gradient(158deg, #ffffff 0%, #fdf7f0 100%);
-  border-color: #f0e4d5;
-}
-.archive-tile.more {
-  background: linear-gradient(158deg, #ffffff 0%, #faf6ee 100%);
-  border-color: #ece3d2;
+.row-pressed {
+  background: #faf7ef;
 }
 .card-pressed {
-  transform: scale(0.98);
+  transform: scale(0.985);
 }
 
-.tile-top {
+.dossier-medallion {
+  flex: none;
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  width: 100%;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  border: 1px solid #ece2cd;
+  background: linear-gradient(145deg, #fbf8f0 0%, #f3ecdc 100%);
 }
-.tile-art {
-  display: block;
-  width: 44px;
-  height: 44px;
+.dossier-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
-.tile-count {
-  padding: 2.5px 8px;
-  border-radius: 999px;
-  font-size: 11px;
+.dossier-title {
+  font-size: 14.5px;
   font-weight: 800;
-  line-height: 15px;
-}
-.tile-count.med { background: rgba(31, 104, 69, 0.09); color: #1f6845; }
-.tile-count.travel { background: rgba(34, 92, 145, 0.09); color: #225c91; }
-.tile-count.album { background: rgba(169, 81, 12, 0.09); color: #a9510c; }
-.tile-count.more { background: rgba(128, 92, 34, 0.1); color: #7e5920; }
-
-.tile-copy {
-  margin-top: 12px;
-  width: 100%;
-}
-.tile-title {
-  display: block;
-  font-size: 15px;
-  font-weight: 850;
-  color: #193225;
+  color: #193427;
   line-height: 1.25;
 }
-.tile-desc {
-  display: block;
-  margin-top: 3px;
+.dossier-desc {
   font-size: 11.5px;
-  color: #746d5f;
+  color: #7c7364;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 1.35;
+}
+.dossier-right {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.dossier-count {
+  font-size: 12.5px;
+  font-weight: 750;
+  color: #21513b;
+  font-variant-numeric: tabular-nums;
+}
+.dossier-arrow {
+  font-size: 15px;
+  font-weight: 700;
+  color: #b49a6b;
+  line-height: 1;
 }
 
 /* 空态卡片 */
