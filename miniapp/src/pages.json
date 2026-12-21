@@ -231,8 +231,8 @@
       "path": "pages/orders/index",
       "style": {
         "navigationStyle": "custom",
-        "navigationBarBackgroundColor": "#f8f7f1",
-        "backgroundColor": "#f8f7f1"
+        "navigationBarBackgroundColor": "#fffdf8",
+        "backgroundColor": "#fffdf8"
       }
     },
     {

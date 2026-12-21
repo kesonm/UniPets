@@ -102,16 +102,17 @@ function order() {
     </view>
     <text v-if="actionError" class="error">{{ actionError }}</text>
     <view v-if="!cart.items.length" class="cart-empty-stage">
-      <view class="cart-empty-card">
-        <view class="cart-empty-halo">
-          <image class="cart-empty-art" src="/static/icons/channel-shop.png" mode="aspectFit" aria-hidden="true" />
-        </view>
-        <text class="cart-empty-title">购物车还是空的</text>
-        <text class="cart-empty-sub">去线上超市挑几款主子喜欢的宠粮、零食或好物吧</text>
-        <button class="cart-shop-btn" hover-class="cart-btn-pressed" @tap="shop">去线上超市逛逛</button>
-        <view class="cart-empty-links">
-          <button class="cart-quick-chip deal" @tap="go('offers', { placement: 'deal' })">今日特惠 ›</button>
-          <button class="cart-quick-chip hot" @tap="go('offers', { placement: 'hot' })">今日爆款 ›</button>
+      <view class="cart-hero-card">
+        <image class="cart-hero-bg" src="/static/cart-empty-editorial.webp" mode="aspectFill" aria-hidden="true" />
+        <view class="cart-hero-scrim" aria-hidden="true" />
+        <view class="cart-hero-content">
+          <view class="cart-hero-badge">
+            <text class="cart-badge-star">✦</text>
+            <text class="cart-badge-text">拼宠宠 · 线上超市</text>
+          </view>
+          <text class="cart-empty-title">购物车还是空的</text>
+          <text class="cart-empty-sub">把毛孩子心仪的好物装进来吧</text>
+          <button class="cart-shop-btn" hover-class="cart-btn-pressed" @tap="shop">去线上超市逛逛 ›</button>
         </view>
       </view>
     </view>
@@ -171,18 +172,21 @@ function order() {
   </view>
 </template>
 <style scoped>
+.cart-page {
+  background: #fffdf8;
+}
 .cart-head {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
   padding: 2px 2px 0;
 }
 .cart-head-title {
-  color: #193225;
-  font-size: 21px;
+  color: #193729;
+  font-size: 22px;
   font-weight: 850;
-  letter-spacing: -0.2px;
+  letter-spacing: -0.3px;
 }
 .cart-head-count {
   color: #778175;
@@ -191,89 +195,108 @@ function order() {
 }
 
 .cart-empty-stage {
-  padding-top: 26px;
+  padding-top: 8px;
 }
-.cart-empty-card {
+.cart-hero-card {
+  position: relative;
+  width: 100%;
+  height: 416px;
+  overflow: hidden;
+  border: 1px solid #e6dac2;
+  border-radius: 24px;
+  background: #f5eee0;
+  box-shadow: 0 16px 34px -22px rgba(84, 62, 28, 0.32);
+}
+.cart-hero-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+/* 上半通透展示晨光萌宠与空藤篮，底部暖奶油柔光承托精简文字 */
+.cart-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 250, 240, 0) 0%,
+    rgba(255, 250, 240, 0) 52%,
+    rgba(255, 249, 238, 0.78) 72%,
+    rgba(255, 249, 237, 0.96) 90%,
+    rgba(255, 249, 237, 0.99) 100%
+  );
+  pointer-events: none;
+}
+.cart-hero-content {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: flex-end;
   text-align: center;
-  padding: 36px 24px 30px;
-  border: 1px solid #e7e5da;
-  border-radius: 26px;
-  background: linear-gradient(180deg, #ffffff 0%, #fcfbf6 100%);
-  box-shadow: 0 12px 28px -20px rgba(34, 52, 36, 0.22);
+  width: 100%;
+  height: 100%;
+  padding: 20px 24px 26px;
+  box-sizing: border-box;
 }
-.cart-empty-halo {
-  display: flex;
+.cart-hero-badge {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 96px;
-  height: 96px;
-  margin-bottom: 16px;
-  border-radius: 50%;
-  background: radial-gradient(circle, #f3f7ec 0%, #eaf2df 65%, #f8faf3 100%);
-  border: 1px solid rgba(196, 214, 178, 0.55);
+  gap: 4px;
+  padding: 2.5px 10px;
+  margin-bottom: 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #1d4a36 0%, #143627 100%);
+  box-shadow: 0 4px 10px -6px rgba(18, 52, 36, 0.55);
 }
-.cart-empty-art {
-  width: 62px;
-  height: 62px;
+.cart-badge-star {
+  color: #f6d78e;
+  font-size: 9px;
+  line-height: 1;
+}
+.cart-badge-text {
+  color: #fae5b1;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  line-height: 15px;
 }
 .cart-empty-title {
-  color: #1c3326;
-  font-size: 18px;
-  font-weight: 850;
-  line-height: 1.3;
+  color: #193729;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: -0.2px;
+  line-height: 1.25;
 }
 .cart-empty-sub {
-  margin-top: 6px;
-  max-width: 240px;
-  color: #788276;
+  margin-top: 5px;
+  color: #6b5f4b;
   font-size: 12.5px;
-  line-height: 1.55;
+  font-weight: 500;
+  line-height: 1.5;
 }
 .cart-shop-btn {
-  margin-top: 22px;
-  min-width: 176px;
+  margin-top: 16px;
+  min-width: 186px;
   height: 44px;
   padding: 0 26px;
   border: 0;
   border-radius: 999px;
-  background: linear-gradient(135deg, #1d4a36 0%, #2a6349 100%);
-  color: #fffdf6;
+  background: linear-gradient(135deg, #1d4a36 0%, #285f46 100%);
+  color: #fae5b2;
   font-size: 14.5px;
-  font-weight: 800;
+  font-weight: 850;
   line-height: 44px;
-  box-shadow: 0 10px 20px -12px rgba(24, 68, 47, 0.62);
+  letter-spacing: 0.2px;
+  box-shadow: 0 10px 22px -12px rgba(20, 58, 39, 0.65);
   transition: transform 0.14s ease;
 }
 .cart-shop-btn::after { border: 0; }
 .cart-btn-pressed { transform: scale(0.97); }
-.cart-empty-links {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 14px;
-}
-.cart-quick-chip {
-  margin: 0;
-  padding: 5px 14px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 18px;
-}
-.cart-quick-chip::after { border: 0; }
-.cart-quick-chip.deal {
-  border: 1px solid #f0d3bf;
-  background: #fff7f0;
-  color: #b54516;
-}
-.cart-quick-chip.hot {
-  border: 1px solid #cbe2d4;
-  background: #f2faf5;
-  color: #1c5f40;
+@media (max-width: 350px) {
+  .cart-hero-card { height: 376px; }
 }
 .screen.tab-screen.cart-with-checkout { padding-bottom: calc(131px + env(safe-area-inset-bottom, 0px)); }
 .cart-list {
