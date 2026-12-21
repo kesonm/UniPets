@@ -24,11 +24,7 @@ const firstPlan = computed(() => {
     priceText,
     discountLabel,
     tierCount: offers.value.length,
-    benefits: [
-      `全场商品享 ${discountLabel}`,
-      '赠专属产品大礼包',
-      '专属 1v1 顾问服务',
-    ],
+    benefits: [`${discountLabel}购好物`, '赠大礼包', '1v1顾问'],
   }
 })
 
@@ -41,41 +37,38 @@ function openPartner() {
   <button
     class="partner-vip-card"
     hover-class="partner-vip-pressed"
-    :aria-label="'主理人入驻，' + firstPlan.label + ' ¥' + firstPlan.priceText + '起，' + firstPlan.benefits.join('，') + '，点击查看全部' + firstPlan.tierCount + '档套餐'"
+    :aria-label="'主理人入驻，' + firstPlan.label + ' ¥' + firstPlan.priceText + '起，' + firstPlan.benefits.join('、') + '，点击查看全部' + firstPlan.tierCount + '档套餐'"
     @tap="openPartner"
   >
     <image class="vip-bg" src="/static/home-partner-host.webp" mode="aspectFill" aria-hidden="true" />
     <view class="vip-scrim" aria-hidden="true" />
 
     <view class="vip-content">
-      <view class="vip-top">
+      <view class="vip-eyebrow-row">
         <view class="vip-badge">
           <text class="vip-badge-star">✦</text>
           <text class="vip-badge-text">主理人入驻</text>
         </view>
-        <text class="vip-tier-hint">共 {{ firstPlan.tierCount }} 档套餐 ›</text>
+        <text class="vip-tier-meta">{{ firstPlan.tierCount }}档权益</text>
       </view>
 
-      <view class="vip-main">
-        <view class="vip-copy">
-          <view class="vip-title-row">
-            <text class="vip-title">{{ firstPlan.label }}</text>
-            <view class="vip-price-wrap">
-              <text class="vip-yen">¥</text>
-              <text class="vip-price">{{ firstPlan.priceText }}</text>
-              <text class="vip-unit">起</text>
-            </view>
+      <view class="vip-center">
+        <text class="vip-title">{{ firstPlan.label }}</text>
+        <view class="vip-price-cta">
+          <view class="vip-price-wrap">
+            <text class="vip-yen">¥</text>
+            <text class="vip-price">{{ firstPlan.priceText }}</text>
+            <text class="vip-unit">起</text>
           </view>
-
-          <view class="vip-benefits">
-            <view v-for="perk in firstPlan.benefits" :key="perk" class="vip-perk-line">
-              <text class="vip-check">✓</text>
-              <text class="vip-perk-text">{{ perk }}</text>
-            </view>
-          </view>
+          <text class="vip-cta">去开通 ›</text>
         </view>
+      </view>
 
-        <text class="vip-cta">立即开通 ›</text>
+      <view class="vip-perks-bar">
+        <template v-for="(perk, idx) in firstPlan.benefits" :key="perk">
+          <text v-if="idx > 0" class="vip-perk-sep">·</text>
+          <text class="vip-perk-item">{{ perk }}</text>
+        </template>
       </view>
     </view>
   </button>
@@ -90,11 +83,11 @@ function openPartner() {
   margin: 0;
   padding: 0;
   overflow: hidden;
-  border: 1px solid rgba(235, 206, 146, 0.56);
+  border: 1px solid #e6dac2;
   border-radius: 20px;
-  background: #142a1f;
+  background: #f5eee0;
   text-align: left;
-  box-shadow: 0 14px 28px -18px rgba(14, 34, 24, 0.52);
+  box-shadow: 0 12px 26px -18px rgba(84, 62, 28, 0.28);
   transition: transform 0.16s ease;
 }
 .partner-vip-card::after {
@@ -112,16 +105,16 @@ function openPartner() {
   display: block;
 }
 
-/* 左侧柔暗遮罩承托文字，右侧通透展现丝绒礼盒与黑金爪印主理人卡 */
+/* 左侧暖阳香槟奶油柔光承托深色字，右侧完全通透展示丝带礼盒与拉丝金爪印主理人卡 */
 .vip-scrim {
   position: absolute;
   inset: 0;
   background: linear-gradient(
-    96deg,
-    rgba(11, 27, 19, 0.9) 0%,
-    rgba(13, 31, 22, 0.82) 44%,
-    rgba(15, 34, 24, 0.36) 66%,
-    rgba(15, 34, 24, 0.05) 100%
+    94deg,
+    rgba(255, 250, 240, 0.92) 0%,
+    rgba(255, 249, 237, 0.84) 40%,
+    rgba(255, 249, 237, 0.34) 56%,
+    rgba(255, 249, 237, 0) 72%
   );
   pointer-events: none;
 }
@@ -132,161 +125,138 @@ function openPartner() {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  width: 100%;
+  align-items: flex-start;
+  width: 62%;
   height: 100%;
-  padding: 10px 12px 11px;
+  padding: 12px 8px 12px 14px;
   box-sizing: border-box;
 }
 
-.vip-top {
+.vip-eyebrow-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 .vip-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3.5px;
   padding: 2.5px 9px;
   border-radius: 999px;
-  background: linear-gradient(135deg, rgba(235, 192, 108, 0.94) 0%, rgba(196, 144, 58, 0.94) 100%);
-  border: 1px solid rgba(255, 239, 199, 0.52);
-  box-shadow: 0 4px 10px -4px rgba(0, 0, 0, 0.4);
+  background: linear-gradient(135deg, #1d4a36 0%, #143627 100%);
+  box-shadow: 0 4px 10px -6px rgba(18, 52, 36, 0.55);
 }
 .vip-badge-star {
-  color: #2b1a04;
-  font-size: 9.5px;
+  color: #f6d78e;
+  font-size: 9px;
   line-height: 1;
 }
 .vip-badge-text {
-  color: #261603;
-  font-size: 11px;
-  font-weight: 850;
+  color: #fae5b1;
+  font-size: 10.5px;
+  font-weight: 800;
   letter-spacing: 0.3px;
-  line-height: 16px;
+  line-height: 15px;
 }
-.vip-tier-hint {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(12, 28, 20, 0.56);
-  border: 1px solid rgba(244, 217, 158, 0.28);
-  color: rgba(250, 236, 204, 0.92);
-  font-size: 10px;
+.vip-tier-meta {
+  color: #7d6844;
+  font-size: 10.5px;
   font-weight: 700;
   line-height: 15px;
 }
 
-.vip-main {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-}
-.vip-copy {
+.vip-center {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  max-width: 62%;
-  min-width: 0;
-}
-.vip-title-row {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
 }
 .vip-title {
-  color: #fffaf0;
-  font-size: 17px;
+  color: #193729;
+  font-size: 19px;
   font-weight: 900;
-  letter-spacing: 0.2px;
+  letter-spacing: -0.2px;
   line-height: 1.15;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+.vip-price-cta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .vip-price-wrap {
   display: inline-flex;
   align-items: baseline;
-  color: #f9db92;
+  color: #a9510c;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
 }
 .vip-yen {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 800;
   margin-right: 0.5px;
 }
 .vip-price {
   font-family: Georgia, 'Times New Roman', serif;
-  font-size: 23px;
+  font-size: 25px;
   font-weight: 900;
   line-height: 1;
-  letter-spacing: -0.5px;
+  letter-spacing: -0.6px;
 }
 .vip-unit {
   margin-left: 1.5px;
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 700;
-  color: rgba(249, 219, 146, 0.88);
+  color: #8f5c2d;
+}
+.vip-cta {
+  padding: 3.5px 10px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #21523c 0%, #153929 100%);
+  color: #fbe4ab;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 15px;
+  box-shadow: 0 5px 12px -6px rgba(18, 52, 36, 0.52);
 }
 
-.vip-benefits {
-  display: flex;
-  flex-direction: column;
-  gap: 2.5px;
-}
-.vip-perk-line {
-  display: flex;
+.vip-perks-bar {
+  display: inline-flex;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
+  padding: 3.5px 8px;
+  border-radius: 9px;
+  background: rgba(255, 252, 245, 0.82);
+  border: 1px solid rgba(196, 165, 108, 0.34);
+  white-space: nowrap;
 }
-.vip-check {
-  flex: none;
-  color: #f6d381;
+.vip-perk-item {
+  color: #463924;
+  font-size: 10px;
+  font-weight: 750;
+  line-height: 14px;
+}
+.vip-perk-sep {
+  color: #b59254;
   font-size: 10px;
   font-weight: 900;
-  line-height: 15px;
-}
-.vip-perk-text {
-  color: rgba(248, 244, 234, 0.92);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 15px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
-}
-
-.vip-cta {
-  flex: none;
-  padding: 4px 11px;
-  border-radius: 999px;
-  background: linear-gradient(135deg, #fbe2a4 0%, #dfb052 100%);
-  color: #281904;
-  font-size: 11px;
-  font-weight: 850;
-  line-height: 16px;
-  box-shadow: 0 6px 14px -6px rgba(0, 0, 0, 0.55);
+  line-height: 14px;
 }
 
 @media (max-width: 350px) {
   .partner-vip-card {
     height: 144px;
   }
+  .vip-content {
+    width: 64%;
+    padding: 10px 6px 10px 12px;
+  }
   .vip-title {
-    font-size: 15.5px;
+    font-size: 17px;
   }
   .vip-price {
-    font-size: 20px;
+    font-size: 22px;
   }
-  .vip-perk-text {
-    font-size: 10.5px;
-  }
-  .vip-cta {
-    padding: 3.5px 9px;
-    font-size: 10.5px;
+  .vip-perk-item {
+    font-size: 9.5px;
   }
 }
 </style>

@@ -284,17 +284,17 @@ onShareTimeline(share.timeline)
   color: #26382e;
 }
 
-/* 主理人头部尊享卡 */
+/* 主理人头部尊享卡（与首页暖阳香槟金高定视觉呼应） */
 .host-hero {
   position: relative;
   overflow: hidden;
   margin-bottom: 16px;
   padding: 18px 16px 16px;
   border-radius: 22px;
-  border: 1px solid rgba(235, 206, 146, 0.52);
-  background: #152b20;
-  color: #fffaf0;
-  box-shadow: 0 16px 30px -20px rgba(18, 42, 30, 0.6);
+  border: 1px solid #e6dac2;
+  background: #f5eee0;
+  color: #193729;
+  box-shadow: 0 14px 28px -20px rgba(84, 62, 28, 0.28);
 }
 .host-hero-bg {
   position: absolute;
@@ -307,11 +307,11 @@ onShareTimeline(share.timeline)
   position: absolute;
   inset: 0;
   background: linear-gradient(
-    98deg,
-    rgba(11, 27, 19, 0.92) 0%,
-    rgba(14, 33, 24, 0.84) 50%,
-    rgba(15, 34, 24, 0.36) 76%,
-    rgba(15, 34, 24, 0.14) 100%
+    96deg,
+    rgba(255, 250, 240, 0.94) 0%,
+    rgba(255, 249, 237, 0.86) 48%,
+    rgba(255, 249, 237, 0.32) 70%,
+    rgba(255, 249, 237, 0.04) 100%
   );
   pointer-events: none;
 }
@@ -327,16 +327,18 @@ onShareTimeline(share.timeline)
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.8px;
-  color: #f6d58b;
+  color: #9e5a16;
 }
 .host-hero-title {
-  font-size: 22px;
+  font-size: 21px;
   font-weight: 900;
   line-height: 1.2;
+  color: #183528;
 }
 .host-hero-sub {
-  font-size: 12.5px;
-  color: rgba(244, 241, 232, 0.84);
+  font-size: 12px;
+  color: #5c5342;
+  font-weight: 500;
 }
 .host-hero-pills {
   display: flex;
@@ -347,11 +349,11 @@ onShareTimeline(share.timeline)
 .host-pill {
   padding: 3px 9px;
   border-radius: 999px;
-  background: rgba(246, 213, 139, 0.16);
-  border: 1px solid rgba(246, 213, 139, 0.28);
-  color: #fae3ae;
+  background: rgba(255, 252, 245, 0.88);
+  border: 1px solid rgba(196, 165, 108, 0.38);
+  color: #244a38;
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight: 750;
 }
 
 .section-bar, .section-name, .accounts-title { display: flex; align-items: center; }
