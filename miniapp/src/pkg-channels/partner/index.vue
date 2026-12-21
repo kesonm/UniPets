@@ -130,15 +130,16 @@ onShareTimeline(share.timeline)
   <view class="screen partner-page" :class="'kind-' + kind">
     <!-- 主理人专属尊享横幅 -->
     <view v-if="kind === 'host'" class="host-hero">
-      <view class="host-hero-glow" aria-hidden="true" />
+      <image class="host-hero-bg" src="/static/home-partner-host.webp" mode="aspectFill" aria-hidden="true" />
+      <view class="host-hero-scrim" aria-hidden="true" />
       <view class="host-hero-content">
         <text class="host-eyebrow">✦ PETCLOUD HOST · 主理人尊享计划</text>
         <text class="host-hero-title">{{ record && record.status !== 'rejected' ? '我的主理人权益' : '成为拼宠宠主理人' }}</text>
         <text class="host-hero-sub">三档产品礼包任选 · 开通即享全场商品专属折扣</text>
         <view class="host-hero-pills">
           <text class="host-pill">买商品低至 6.8 折</text>
-          <text class="host-pill">含精选产品礼包</text>
-          <text class="host-pill">专属顾问对接</text>
+          <text class="host-pill">赠专属产品大礼包</text>
+          <text class="host-pill">专属 1v1 顾问服务</text>
         </view>
       </view>
     </view>
@@ -290,19 +291,28 @@ onShareTimeline(share.timeline)
   margin-bottom: 16px;
   padding: 18px 16px 16px;
   border-radius: 22px;
-  border: 1px solid rgba(235, 206, 146, 0.48);
-  background: linear-gradient(135deg, #1a372a 0%, #244a39 54%, #162e23 100%);
+  border: 1px solid rgba(235, 206, 146, 0.52);
+  background: #152b20;
   color: #fffaf0;
   box-shadow: 0 16px 30px -20px rgba(18, 42, 30, 0.6);
 }
-.host-hero-glow {
+.host-hero-bg {
   position: absolute;
-  top: -42px;
-  right: -28px;
-  width: 170px;
-  height: 170px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(247, 211, 134, 0.34) 0%, rgba(247, 211, 134, 0) 70%);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.host-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    98deg,
+    rgba(11, 27, 19, 0.92) 0%,
+    rgba(14, 33, 24, 0.84) 50%,
+    rgba(15, 34, 24, 0.36) 76%,
+    rgba(15, 34, 24, 0.14) 100%
+  );
   pointer-events: none;
 }
 .host-hero-content {
@@ -311,6 +321,7 @@ onShareTimeline(share.timeline)
   display: flex;
   flex-direction: column;
   gap: 5px;
+  max-width: 72%;
 }
 .host-eyebrow {
   font-size: 10px;
