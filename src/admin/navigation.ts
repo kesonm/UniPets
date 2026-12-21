@@ -261,8 +261,8 @@ export const navigation: NavModule[] = [
         description: '配置首页服务入口、Banner 轮播及模块顺序',
         keywords: ['首页配置', '轮播图', 'Banner', '金刚区', '宫格'],
       }),
-      nav('home-promotions', '今日特惠与爆品', 'normal', ops, {
-        description: '挑选首页「今日特惠」与「今日爆品」推荐位商品/服务',
+      nav('home-promotions', '今日特惠与爆款', 'normal', ops, {
+        description: '挑选首页「今日特惠」与「今日爆款」推荐位商品/服务',
         keywords: ['首页推荐', '特惠', '爆款', '爆品', '促销'],
       }),
       nav('labels', '推荐标签', 'normal', ops, {

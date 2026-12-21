@@ -39,6 +39,7 @@ export interface ProductSku {
   id: string
   name: string
   priceCents: number
+  originalPriceCents?: number | null
   stock: number
   position: number
   hasImage?: boolean | number
@@ -92,6 +93,8 @@ export interface Listing {
   startsAt: string|null
   closesAt: string|null
   priceCents: number|null
+  originalPriceCents?: number|null
+  promotionPlacement?: 'deal'|'hot'|null
   stock: number|null
   hasCover?: boolean|number
   mainImageCount?: number

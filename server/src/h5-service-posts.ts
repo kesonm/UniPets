@@ -17,18 +17,22 @@ import { postImagePosition, postImagesInput, readPostImage } from './post-images
 import { checkServiceCategory, getServiceCategories, serviceCategoryColumn, serviceCategoryId, serviceCategoryJoin, serviceCategoryLabel } from './service-categories.js'
 
 import { communityVisible, submitCommunityText } from './community-review.js'
+import { upsertMerchantPromotion } from './home-promotions.js'
 
 export const h5ServicePostsRouter = Router()
 const uuid = z.string().uuid()
 const pageSize = 16
 const route = '/catalog/service-posts'
-const from = 'FROM h5_catalog_items i JOIN h5_stores store ON store.id=i.store_id'
+const from = 'FROM h5_catalog_items i JOIN h5_stores store ON store.id=i.store_id LEFT JOIN h5_home_promotions promo ON promo.item_id=i.id'
 const district = `COALESCE(store.district_code, CASE store.area
   ${Object.entries(legacyDistricts).map(([area, id]) => `WHEN '${area}' THEN '${id}'`).join(' ')}
   ELSE NULL END)`
 const fields = `i.id,store.id AS storeId,(${catalogInstitutionId}) AS institutionId,(${catalogQualificationId}) AS qualificationId,i.title,i.description,${serviceCategoryColumn} AS category,${serviceCategoryLabel} AS categoryLabel,
   store.name AS provider,${catalogVenue} AS venue,store.phone,${district} AS district,
-  i.price_cents AS priceCents,i.updated_at AS updatedAt,
+  i.price_cents AS priceCents,
+  IF(i.price_cents IS NOT NULL AND COALESCE(promo.reference_cents,i.original_price_cents)>i.price_cents,COALESCE(promo.reference_cents,i.original_price_cents),NULL) AS originalPriceCents,
+  promo.placement AS promotionPlacement,
+  i.updated_at AS updatedAt,
   (SELECT COUNT(*) FROM h5_service_post_images image WHERE image.item_id=i.id) AS imageCount,
   (SELECT COUNT(*) FROM h5_service_likes l WHERE l.item_id=i.id) AS likes,
   (SELECT COUNT(*) FROM h5_service_comments c WHERE c.item_id=i.id AND ${communityVisible('serviceComment','c.id')}) AS commentCount,
@@ -46,6 +50,8 @@ export interface ServiceRecord {
   phone: string
   district: string | null
   priceCents: number | null
+  originalPriceCents?: number | null
+  promotionPlacement?: 'deal' | 'hot' | null
   imageCount: number
   updatedAt: Date
   likes: number
@@ -134,8 +140,18 @@ h5ServicePostsRouter.post(route, requireAuth, async (req,res) => {
     title:z.string().trim().min(1,'请填写服务名称').max(120),
     description:z.string().trim().min(1,'请填写服务详情').max(5000),
     priceCents:z.number().int().min(1).max(10_000_000).nullable().default(null),
+    originalPriceCents:z.number().int().min(1).max(10_000_000).nullable().optional(),
+    promotionPlacement:z.enum(['deal','hot']).nullable().optional(),
     images:postImagesInput,
   }).strict().parse(req.body)
+  if (item.originalPriceCents != null) {
+    if (item.priceCents === null || item.originalPriceCents <= item.priceCents) {
+      throw new HttpError(400, '服务原价应高于当前售价')
+    }
+  }
+  if (item.promotionPlacement && item.priceCents === null) {
+    throw new HttpError(400, '参与今日特惠或今日爆款请填写服务售价')
+  }
   await checkServiceCategory(item.category)
   const id = await transaction(async conn => {
     const previous = await previousSubmission(conn, req.user.id, item, 'services')
@@ -147,11 +163,15 @@ h5ServicePostsRouter.post(route, requireAuth, async (req,res) => {
     if (!hasStoreContact(store)) throw new HttpError(400,'请在「我的门店」补齐地区和联系电话')
     const images = await Promise.all(item.images.map(readPostImage))
     const itemId = await createCatalogItem({
-      ...item, module:'services', kind:'article', provider:store.name, publisherId:req.user.id,
+      ...item, originalPriceCents: item.originalPriceCents ?? null,
+      module:'services', kind:'article', provider:store.name, publisherId:req.user.id,
       area:null, venue:null, startsAt:null, closesAt:null, stock:null, externalUrl:null, published:true,
     }, conn)
     for (const [index,image] of images.entries()) {
       await conn.execute('INSERT INTO h5_service_post_images (item_id,position,image) VALUES (?,?,?)',[itemId,index+1,image])
+    }
+    if (item.promotionPlacement) {
+      await upsertMerchantPromotion(conn, itemId, item.promotionPlacement, item.originalPriceCents ?? null)
     }
     await submitCatalog(conn,itemId,req.user.id,images.length>0)
     return itemId

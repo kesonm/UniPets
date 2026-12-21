@@ -6,7 +6,7 @@ import { categories } from '../h5/catalog'
 import type { PostTopic } from '../h5/types'
 
 type Choice = { id: string; label: string }
-export const promotionLabels = { deal:'今日特惠', hot:'今日爆品' } as const
+export const promotionLabels = { deal:'今日特惠', hot:'今日爆款' } as const
 export type PromotionPlacement = keyof typeof promotionLabels
 export const sections = [
   {id:'users',title:'用户管理',icon:User,search:'搜索昵称、账号或用户 ID',

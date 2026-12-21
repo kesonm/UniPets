@@ -41,6 +41,8 @@ interface CatalogItem {
   startsAt: Date|null
   closesAt: Date|null
   priceCents: number|null
+  originalPriceCents?: number|null
+  promotionPlacement?: 'deal'|'hot'|null
   stock: number|null
   hasCover: number
   salesCount?: number
@@ -56,9 +58,12 @@ const fields = `i.id,store.id AS storeId,i.module,i.category,i.kind,i.title,${ca
   ${catalogArea} AS area,${catalogVenue} AS venue,i.starts_at AS startsAt,i.closes_at AS closesAt,
   ${listingDistrict} AS storeDistrictCode,store.city_code AS cityCode,
   CAST(COALESCE(i.institution_latitude,store.latitude) AS DOUBLE) AS latitude,CAST(COALESCE(i.institution_longitude,store.longitude) AS DOUBLE) AS longitude,
-  i.price_cents AS priceCents,i.stock,i.external_url AS externalUrl,
+  i.price_cents AS priceCents,
+  IF(i.price_cents IS NOT NULL AND COALESCE(promo.reference_cents,i.original_price_cents)>i.price_cents,COALESCE(promo.reference_cents,i.original_price_cents),NULL) AS originalPriceCents,
+  promo.placement AS promotionPlacement,
+  i.stock,i.external_url AS externalUrl,
   IF(i.kind='product',${catalogProductHasCover},FALSE) AS hasCover`
-const from = `FROM h5_catalog_items i ${catalogStore}`
+const from = `FROM h5_catalog_items i ${catalogStore} LEFT JOIN h5_home_promotions promo ON promo.item_id=i.id`
 const salesCount = `CAST((SELECT COALESCE(SUM(line.quantity),0)
   FROM h5_order_items line JOIN h5_orders sale ON sale.id=line.order_id
   WHERE line.item_id=i.id AND sale.status='completed') AS DOUBLE) AS salesCount`
@@ -191,8 +196,8 @@ h5DirectoryRouter.get('/catalog/:id', async (req, res) => {
     return
   }
   const [skus, imageCounts, reviewSummary] = await Promise.all([
-    rows<{ id: string; name: string; priceCents: number; stock: number; position: number; hasImage: number }>(
-      `SELECT id, name, price_cents AS priceCents, stock, position, (image IS NOT NULL) AS hasImage
+    rows<{ id: string; name: string; priceCents: number; originalPriceCents: number | null; stock: number; position: number; hasImage: number }>(
+      `SELECT id, name, price_cents AS priceCents, original_price_cents AS originalPriceCents, stock, position, (image IS NOT NULL) AS hasImage
        FROM h5_product_skus WHERE item_id=? ORDER BY position ASC, id ASC`,
       [itemId],
     ),
@@ -214,6 +219,9 @@ h5DirectoryRouter.get('/catalog/:id', async (req, res) => {
         id: s.id,
         name: s.name,
         priceCents: Number(s.priceCents),
+        originalPriceCents: s.originalPriceCents != null && Number(s.originalPriceCents) > Number(s.priceCents)
+          ? Number(s.originalPriceCents)
+          : null,
         stock: Number(s.stock),
         position: Number(s.position),
         hasImage: Boolean(s.hasImage),

@@ -278,6 +278,7 @@ const adminSkuSchema = z
     id: uuid.optional(),
     name: z.string().trim().min(1, '请填写规格名称').max(80),
     priceCents: z.number().int().min(1, '规格价格须大于 0').max(10_000_000),
+    originalPriceCents: z.number().int().min(1, '原价须大于 0').max(10_000_000).nullable().optional(),
     stock: z.number().int().min(0, '规格库存不能为负').max(100_000),
     keepImage: z.boolean().optional(),
     image: z.string().max(adminImageLimit).nullable().optional(),
@@ -293,8 +294,8 @@ adminRouter.get('/products/:id/media', async (req, res) => {
       'SELECT slot,position FROM h5_product_images WHERE item_id=? ORDER BY slot,position',
       [id],
     ),
-    rows<{ id: string; name: string; priceCents: number; stock: number; position: number; hasImage: number }>(
-      'SELECT id,name,price_cents AS priceCents,stock,position,(image IS NOT NULL) AS hasImage FROM h5_product_skus WHERE item_id=? ORDER BY position,created_at',
+    rows<{ id: string; name: string; priceCents: number; originalPriceCents: number | null; stock: number; position: number; hasImage: number }>(
+      'SELECT id,name,price_cents AS priceCents,original_price_cents AS originalPriceCents,stock,position,(image IS NOT NULL) AS hasImage FROM h5_product_skus WHERE item_id=? ORDER BY position,created_at',
       [id],
     ),
   ])
@@ -406,24 +407,32 @@ adminRouter.put('/products/:id/media', async (req, res) => {
     }
 
     if (decodedSkus) {
-      const [oldSkus] = await conn.execute<(RowDataPacket & { id: string; image: Buffer | null })[]>(
-        'SELECT id,image FROM h5_product_skus WHERE item_id=?',
+      const [oldSkus] = await conn.execute<(RowDataPacket & { id: string; image: Buffer | null; originalPriceCents: number | null })[]>(
+        'SELECT id,image,original_price_cents AS originalPriceCents FROM h5_product_skus WHERE item_id=?',
         [id],
       )
       const oldSkuImages = new Map(oldSkus.map((s) => [s.id, s.image]))
+      const oldSkuOriginals = new Map(oldSkus.map((s) => [s.id, s.originalPriceCents]))
       await conn.execute('DELETE FROM h5_product_skus WHERE item_id=?', [id])
       for (const [idx, sku] of decodedSkus.entries()) {
         const skuId = sku.id && oldSkuImages.has(sku.id) ? sku.id : randomUUID()
         const img = sku.buf ?? (sku.keepImage && sku.id ? oldSkuImages.get(sku.id) ?? null : null)
+        const rawOrig = sku.originalPriceCents !== undefined ? sku.originalPriceCents : (sku.id ? oldSkuOriginals.get(sku.id) ?? null : null)
+        const orig = rawOrig != null && rawOrig > sku.priceCents ? rawOrig : null
         await conn.execute(
-          'INSERT INTO h5_product_skus(id,item_id,name,price_cents,stock,position,image) VALUES(?,?,?,?,?,?,?)',
-          [skuId, id, sku.name, sku.priceCents, sku.stock, idx + 1, img],
+          'INSERT INTO h5_product_skus(id,item_id,name,price_cents,original_price_cents,stock,position,image) VALUES(?,?,?,?,?,?,?,?)',
+          [skuId, id, sku.name, sku.priceCents, orig, sku.stock, idx + 1, img],
         )
       }
       if (decodedSkus.length) {
         const minPrice = Math.min(...decodedSkus.map((s) => s.priceCents))
+        const lowestOriginals = decodedSkus
+          .filter((s) => s.priceCents === minPrice)
+          .map((s) => (s.originalPriceCents !== undefined ? s.originalPriceCents : (s.id ? oldSkuOriginals.get(s.id) ?? null : null)))
+          .filter((v): v is number => v != null && v > minPrice)
+        const minOrig = lowestOriginals.length ? Math.max(...lowestOriginals) : null
         const totalStock = Math.min(100_000, decodedSkus.reduce((sum, s) => sum + s.stock, 0))
-        await conn.execute('UPDATE h5_catalog_items SET price_cents=?,stock=?,updated_at=UTC_TIMESTAMP(3) WHERE id=?', [minPrice, totalStock, id])
+        await conn.execute('UPDATE h5_catalog_items SET price_cents=?,original_price_cents=?,stock=?,updated_at=UTC_TIMESTAMP(3) WHERE id=?', [minPrice, minOrig, totalStock, id])
       }
     }
   })

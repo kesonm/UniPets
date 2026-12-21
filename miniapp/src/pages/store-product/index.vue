@@ -22,24 +22,31 @@ import {
 } from '../../lib/drafts'
 import { pageLoad, submitAction } from '../../lib/page'
 import { choosePhotoPath, choosePhotoPaths, postPhotoLimitMb, readPhoto } from '../../lib/photo'
+import { compactYuan, discountFoldText, saveAmountText, type Placement } from '../../lib/promotions'
 
 interface DraftSkuRow {
   uid: number
   name: string
   price: string
+  originalPrice: string
   stock: string
   imagePath: string
 }
 
 const primaryCategories = productCategoryList.map(item => ({ id: item.id, label: item.label }))
+const promoOptions: { id: '' | Placement; label: string; tag: string; hint: string }[] = [
+  { id: '', label: '普通上架', tag: '', hint: '填写原价后，商品详情将自动展示划线原价与折扣' },
+  { id: 'deal', label: '今日特惠', tag: '特惠价', hint: '审核通过后自动加入「今日特惠」，首页自动汇总最低价与原价' },
+  { id: 'hot', label: '今日爆款', tag: '爆款价', hint: '审核通过后自动加入「今日爆款」，首页自动汇总最低价与原价' },
+]
 
 const MAX_MAIN_IMAGES = 5
 const MAX_DETAIL_IMAGES = 10
 const MAX_SKUS = 20
 
 let nextSkuUid = 1
-function createSku(name = '', price = '', stock = '20', imagePath = ''): DraftSkuRow {
-  return { uid: nextSkuUid++, name, price, stock, imagePath }
+function createSku(name = '', price = '', stock = '20', imagePath = '', originalPrice = ''): DraftSkuRow {
+  return { uid: nextSkuUid++, name, price, originalPrice, stock, imagePath }
 }
 
 const storeId = ref('')
@@ -62,13 +69,52 @@ const imageGroups = computed(() => [
   { slot: 'detail' as const, label: '商品详情图', images: detailImages.value, limit: MAX_DETAIL_IMAGES, hint: '按顺序展示' },
 ])
 const skus = ref<DraftSkuRow[]>([createSku('标准规格', '', '20')])
+const promotionPlacement = ref<'' | Placement>('')
 const choosingPhoto = ref(false)
 const uploadStatus = ref('')
 const hydrated = ref(false)
 const requestKey = usePublicationKey(() => [
   storeId.value, category.value, storeCategory.value, title.value, description.value,
-  skus.value, mainImages.value, detailImages.value,
+  promotionPlacement.value, skus.value, mainImages.value, detailImages.value,
 ])
+
+const activePromoOption = computed(
+  () => promoOptions.find(opt => opt.id === promotionPlacement.value) ?? promoOptions[0],
+)
+const skuPriceLabel = computed(() => {
+  if (promotionPlacement.value === 'deal') return '特惠价（元）'
+  if (promotionPlacement.value === 'hot') return '爆款价（元）'
+  return '售价（元）'
+})
+
+const promoPreview = computed(() => {
+  const validRows = skus.value
+    .map(s => {
+      const p = Number(s.price.trim())
+      const o = Number(s.originalPrice.trim())
+      if (!Number.isFinite(p) || p <= 0) return null
+      const priceCents = Math.round(p * 100)
+      const originalCents = Number.isFinite(o) && o > p ? Math.round(o * 100) : null
+      return { priceCents, originalCents }
+    })
+    .filter((v): v is { priceCents: number; originalCents: number | null } => v !== null)
+  if (!validRows.length) return null
+  const minPrice = Math.min(...validRows.map(v => v.priceCents))
+  const lowestOriginals = validRows
+    .filter(v => v.priceCents === minPrice && v.originalCents !== null)
+    .map(v => v.originalCents as number)
+  const originalCents = lowestOriginals.length ? Math.max(...lowestOriginals) : null
+  const fold = discountFoldText(minPrice, originalCents)
+  const save = saveAmountText(minPrice, originalCents)
+  return {
+    priceText: compactYuan(minPrice),
+    originalText: originalCents ? compactYuan(originalCents) : '',
+    badge: fold || save,
+    saveText: fold && save ? save : '',
+    tag: activePromoOption.value.tag || (originalCents ? '优惠价' : ''),
+    hasMultiPrice: new Set(validRows.map(v => v.priceCents)).size > 1,
+  }
+})
 
 const pricePreview = computed(() => {
   const validPrices = skus.value
@@ -144,6 +190,9 @@ const { loading, error, refresh } = pageLoad(
       }
       if (typeof p.title === 'string') title.value = p.title
       if (typeof p.description === 'string') description.value = p.description
+      if (p.promotionPlacement === 'deal' || p.promotionPlacement === 'hot') {
+        promotionPlacement.value = p.promotionPlacement
+      }
       if (Array.isArray(p.skus) && p.skus.length) {
         const rawSkus = p.skus.slice(0, MAX_SKUS).map(raw =>
           raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {},
@@ -158,6 +207,7 @@ const { loading, error, refresh } = pageLoad(
             typeof row.price === 'string' ? row.price : '',
             typeof row.stock === 'string' ? row.stock : '0',
             restoredSkuImgs[idx] || '',
+            typeof row.originalPrice === 'string' ? row.originalPrice : '',
           ),
         )
       } else if (typeof p.price === 'string' || typeof p.stock === 'string') {
@@ -166,6 +216,8 @@ const { loading, error, refresh } = pageLoad(
             '标准规格',
             typeof p.price === 'string' ? p.price : '',
             typeof p.stock === 'string' ? p.stock : '20',
+            '',
+            typeof p.originalPrice === 'string' ? p.originalPrice : '',
           ),
         ]
       }
@@ -186,6 +238,7 @@ const { loading, error, refresh } = pageLoad(
     title.value = description.value = storeCategory.value = ''
     mainImages.value = []
     detailImages.value = []
+    promotionPlacement.value = ''
     skus.value = [createSku('标准规格', '', '20')]
   },
 )
@@ -229,7 +282,7 @@ function makeMainCover(index: number) {
 
 function addSku() {
   if (skus.value.length >= MAX_SKUS) return
-  skus.value.push(createSku('', skus.value[0]?.price || '', '20', ''))
+  skus.value.push(createSku('', skus.value[0]?.price || '', '20', '', skus.value[0]?.originalPrice || ''))
 }
 
 function removeSku(index: number) {
@@ -270,13 +323,26 @@ function validateSkus() {
     if (!/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0 || Number(amount) > 100000) {
       throw new Error(`请填写「${name}」正确的售价（0.01 ~ 100000 元）`)
     }
+    const priceCents = Math.round(Number(amount) * 100)
+    const originalText = row.originalPrice.trim()
+    let originalPriceCents: number | null = null
+    if (originalText) {
+      if (!/^\d+(\.\d{1,2})?$/.test(originalText) || Number(originalText) <= 0 || Number(originalText) > 100000) {
+        throw new Error(`请填写「${name}」正确的原价（0.01 ~ 100000 元）`)
+      }
+      originalPriceCents = Math.round(Number(originalText) * 100)
+      if (originalPriceCents <= priceCents) {
+        throw new Error(`「${name}」的原价应高于当前售价`)
+      }
+    }
     const stockText = row.stock.trim()
     if (!/^\d+$/.test(stockText) || Number(stockText) > 100000) {
       throw new Error(`请填写「${name}」正确的库存（0 ~ 100000 件）`)
     }
     return {
       name,
-      priceCents: Math.round(Number(amount) * 100),
+      priceCents,
+      originalPriceCents,
       stock: Number(stockText),
     }
   })
@@ -309,9 +375,11 @@ function saveDraft() {
           storeCategory: storeCategory.value.trim(),
           title: title.value,
           description: description.value,
-          skus: skus.value.map(({ name, price, stock, imagePath }) => ({
+          promotionPlacement: promotionPlacement.value || null,
+          skus: skus.value.map(({ name, price, originalPrice, stock, imagePath }) => ({
             name,
             price,
+            originalPrice,
             stock,
             hasImage: Boolean(imagePath),
           })),
@@ -399,6 +467,7 @@ function publish() {
           storeCategory: storeCategory.value.trim() || null,
           title: title.value.trim(),
           description: description.value.trim(),
+          promotionPlacement: promotionPlacement.value || null,
           skus: parsedSkus,
           pendingMedia: true,
         },
@@ -564,6 +633,37 @@ function publish() {
 
         <view class="pub-section">
           <view class="pub-head">
+            <text class="pub-title">营销活动与价格展示</text>
+            <text class="pub-note">可选</text>
+          </view>
+          <view class="promo-selector">
+            <button
+              v-for="opt in promoOptions"
+              :key="opt.id || 'none'"
+              :class="['promo-opt', opt.id || 'none', { active: promotionPlacement === opt.id }]"
+              :disabled="busy"
+              @tap="promotionPlacement = opt.id"
+            >
+              <text class="promo-opt-title">{{ opt.label }}</text>
+              <text v-if="opt.tag" class="promo-opt-sub">{{ opt.tag }}</text>
+            </button>
+          </view>
+          <text class="promo-hint">{{ activePromoOption.hint }}</text>
+          <view v-if="promoPreview && (promoPreview.originalText || promotionPlacement)" :class="['promo-live-card', promotionPlacement || 'deal']">
+            <text class="promo-live-caption">买家端展示预览</text>
+            <view class="promo-live-row">
+              <text v-if="promoPreview.tag" :class="['promo-live-tag', promotionPlacement || 'deal']">{{ promoPreview.tag }}</text>
+              <text class="promo-live-yen">¥</text>
+              <text class="promo-live-price">{{ promoPreview.priceText }}</text>
+              <text v-if="promoPreview.hasMultiPrice" class="promo-live-unit">起</text>
+              <text v-if="promoPreview.originalText" class="promo-live-orig">¥{{ promoPreview.originalText }}</text>
+              <text v-if="promoPreview.badge" class="promo-live-badge">{{ promoPreview.badge }}</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="pub-section">
+          <view class="pub-head">
             <text class="pub-title">规格与库存</text>
             <text class="pub-count">{{ skus.length }}/{{ MAX_SKUS }}</text>
           </view>
@@ -625,7 +725,7 @@ function publish() {
                 />
                 <view class="pub-row">
                   <view class="pub-col">
-                    <text class="sku-label">售价（元）</text>
+                    <text class="sku-label">{{ skuPriceLabel }}</text>
                     <input
                       :id="'sku-price-' + index"
                       v-model="sku.price"
@@ -639,19 +739,33 @@ function publish() {
                     />
                   </view>
                   <view class="pub-col">
-                    <text class="sku-label">库存（件）</text>
+                    <text class="sku-label">原价/划线价 <text class="pub-count">选填</text></text>
                     <input
-                      :id="'sku-stock-' + index"
-                      v-model="sku.stock"
+                      :id="'sku-original-price-' + index"
+                      v-model="sku.originalPrice"
                       class="pub-input"
                       :always-embed="true"
                       :cursor-spacing="90"
-                      type="number"
-                      maxlength="6"
-                      placeholder="20"
+                      type="digit"
+                      maxlength="9"
+                      placeholder="高于售价"
                       :disabled="busy"
                     />
                   </view>
+                </view>
+                <view class="sku-stock-row">
+                  <text class="sku-label">库存（件）</text>
+                  <input
+                    :id="'sku-stock-' + index"
+                    v-model="sku.stock"
+                    class="pub-input sku-stock-input"
+                    :always-embed="true"
+                    :cursor-spacing="90"
+                    type="number"
+                    maxlength="6"
+                    placeholder="20"
+                    :disabled="busy"
+                  />
                 </view>
               </view>
             </view>
@@ -796,6 +910,44 @@ button.existing-cat { max-width: 100%; white-space: normal; overflow-wrap: anywh
 .sku-add-photo { min-height: 82px; gap: 2px; }
 .change-sku-photo { width: 100%; min-height: 34px; }
 .sku-label { display: block; color: var(--muted); font-size: 12px; margin: 8px 0 4px; }
+.sku-stock-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+.sku-stock-row .sku-label { margin: 0; flex: none; }
+.sku-stock-input { width: 120px; text-align: right; }
+.promo-selector { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.promo-opt {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: 48px; margin: 0; padding: 6px 6px; border-radius: 12px;
+  border: 1px solid #e3ded1; background: #faf8f2; color: #54594f;
+}
+.promo-opt::after { border: 0; }
+.promo-opt-title { font-size: 13px; font-weight: 700; line-height: 18px; }
+.promo-opt-sub { font-size: 10.5px; font-weight: 600; opacity: 0.78; line-height: 14px; }
+.promo-opt.none.active { border-color: #2f5241; background: #eef4ef; color: #244535; }
+.promo-opt.deal.active { border-color: #dc682c; background: linear-gradient(135deg, #fff3e8 0%, #ffe6d2 100%); color: #b54516; }
+.promo-opt.hot.active { border-color: #267a54; background: linear-gradient(135deg, #ebf7f0 0%, #d8f0e2 100%); color: #195f3f; }
+.promo-hint { display: block; margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.promo-live-card {
+  margin-top: 10px; padding: 9px 12px; border-radius: 12px;
+  border: 1px solid #f0d7c2; background: linear-gradient(135deg, #fff9f2 0%, #fff1e4 100%);
+}
+.promo-live-card.hot {
+  border-color: #c8e5d5; background: linear-gradient(135deg, #f4fbf7 0%, #e7f6ee 100%);
+}
+.promo-live-caption { display: block; font-size: 11px; color: #7a6f62; margin-bottom: 4px; }
+.promo-live-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px; }
+.promo-live-tag {
+  padding: 2px 6px; border-radius: 5px; color: #fff; font-size: 10.5px; font-weight: 800; line-height: 14px;
+  background: linear-gradient(135deg, #e85d2a 0%, #c83d19 100%);
+}
+.promo-live-tag.hot { background: linear-gradient(135deg, #258057 0%, #175c3e 100%); }
+.promo-live-yen { color: #c83b18; font-size: 12px; font-weight: 800; }
+.promo-live-price { color: #c83b18; font-size: 20px; font-weight: 900; line-height: 1; }
+.promo-live-unit { color: #b25236; font-size: 11px; font-weight: 700; }
+.promo-live-orig { color: #92877a; font-size: 12px; text-decoration: line-through; }
+.promo-live-badge {
+  padding: 1px 6px; border-radius: 999px; border: 1px solid rgba(208, 68, 28, 0.28);
+  background: #fff0ea; color: #c83b18; font-size: 10.5px; font-weight: 700;
+}
 .sku-add {
   flex-direction: row;
   gap: 6px;

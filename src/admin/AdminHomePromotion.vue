@@ -34,12 +34,12 @@ async function save() {
   try {
     if (placement.value) {
       await api(path,{method:'PUT',body:{placement:placement.value,expectedPlacement:savedPlacement.value,
-        referenceCents:placement.value === 'deal' && original.value !== '' ? Math.round(original.value*100) : null}})
+        referenceCents:original.value !== '' ? Math.round(original.value*100) : null}})
     } else if (savedPlacement.value) {
       await api(path+'?placement='+savedPlacement.value,{method:'DELETE',body:{}})
     }
     savedPlacement.value = placement.value || null
-    if (placement.value !== 'deal') original.value = ''
+    if (!placement.value) original.value = ''
     status.value = '首页展示设置已保存'
   } catch (cause) {
     if (cause instanceof ApiError && cause.status===409) ready.value = false
@@ -54,7 +54,7 @@ onMounted(read)
     <label>展示位置<select v-model="placement" :disabled="!ready || busy">
       <option value="">不展示</option><option v-for="(label, key) in promotionLabels" :key="key" :value="key">{{ label }}</option>
     </select></label>
-    <label v-if="placement==='deal'">原价（元，选填）<input v-model.number="original" :disabled="!ready || busy" type="number" min="0.01" max="100000" step="0.01"></label>
+    <label v-if="placement">原价 / 划线价（元，选填）<input v-model.number="original" :disabled="!ready || busy" type="number" min="0.01" max="100000" step="0.01"></label>
     <p v-if="placement" class="admin-muted">保存后长期推荐，可在「首页推荐」中替换或移除。</p>
     <p v-if="status" role="status">{{ status }}</p>
     <button v-if="ready" class="admin-button" type="submit" :disabled="busy">保存展示设置</button>

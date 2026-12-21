@@ -164,7 +164,6 @@ onShareTimeline(share.timeline)
         </swiper>
       </view>
       <view v-else-if="section.id==='directory'" class="directory">
-        <view class="section-heading"><text class="section-title">全部服务</text></view>
         <view class="market-entrances" aria-label="宠物服务入口">
           <button v-for="entry in entries" :key="entry.id" :id="'entry-' + entry.id" class="market-entry"
             hover-class="entry-pressed" @tap="go(entry.page,entry.params)">
@@ -252,18 +251,16 @@ onShareTimeline(share.timeline)
 
 .directory {
   margin: 0 16px 14px;
-  padding: 13px 8px 12px;
+  padding: 12px 8px;
   border: 1px solid #efeadd;
   border-radius: 22px;
   background: #ffffff;
   box-shadow: 0 10px 26px -20px rgba(42, 56, 44, 0.18);
 }
-.section-heading { justify-content: space-between; padding: 0 8px 2px; }
-.section-title { font-size: 17px; font-weight: 850; letter-spacing: -0.4px; color: #202b23; }
-.market-entrances { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 8px 0; margin-top: 8px; }
+.market-entrances { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 8px 0; }
 .market-entry { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; min-height: 64px; padding: 3px 0; border: 0; border-radius: 12px; background: transparent; }
 .market-entry::after { border: 0; }
-.market-entry-art { display: block; width: 42px; height: 42px; }
+.market-entry-art { display: block; width: 44px; height: 44px; }
 .market-entry-label { font-size: 11.5px; line-height: 16px; font-weight: 650; color: #303830; white-space: nowrap; }
 .entry-pressed { background: #f6f3eb; }
 

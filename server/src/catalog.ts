@@ -82,7 +82,7 @@ export async function previousSubmission(
 }
 
 export async function createCatalogItem(
-  item: CatalogInput & {storeId?: string|null; storeCategory?: string|null; publisherId?: string; requestKey?: string},
+  item: CatalogInput & {storeId?: string|null; storeCategory?: string|null; publisherId?: string; requestKey?: string; originalPriceCents?: number|null},
   connection: Pick<typeof db,'execute'> = db,
 ) {
   const required = item.kind === 'product' ? 'petStore' : item.module === 'services' ? 'serviceAgency' : null
@@ -91,8 +91,8 @@ export async function createCatalogItem(
   const id = randomUUID()
   await connection.execute(`INSERT INTO h5_catalog_items
     (id,module,category,kind,title,provider,description,area,venue,starts_at,closes_at,price_cents,
-      stock,external_url,published,store_id,publisher_user_id,store_category,institution_request_key) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    [id,...catalogValues(item),item.publisherId ?? null,item.storeCategory ?? null,item.requestKey ?? null])
+      stock,external_url,published,store_id,publisher_user_id,store_category,institution_request_key,original_price_cents) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [id,...catalogValues(item),item.publisherId ?? null,item.storeCategory ?? null,item.requestKey ?? null,item.originalPriceCents ?? null])
   if (grant) await connection.execute('UPDATE h5_catalog_items SET institution_application_id=?,original_qualification_id=? WHERE id=?', [grant,grant,id])
   return id
 }

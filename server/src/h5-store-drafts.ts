@@ -9,6 +9,7 @@ import { storeGrant } from './institution-access.js'
 import { rows, transaction } from './db.js'
 import { HttpError } from './errors.js'
 import { postImagePosition, postImagesInput, readPostImage } from './post-images.js'
+import { upsertMerchantPromotion } from './home-promotions.js'
 
 export const h5StoreDraftsRouter = Router()
 
@@ -32,6 +33,7 @@ const skuInputSchema = z
   .object({
     name: z.string().trim().min(1, '请填写规格名称').max(80),
     priceCents: z.number().int().min(1, '请填写正确的规格价格').max(10_000_000),
+    originalPriceCents: z.number().int().min(1, '请填写正确的原价').max(10_000_000).nullable().optional(),
     stock: z.number().int().min(0, '规格库存不能小于 0').max(100_000),
     image: optionalCoverImage,
   })
@@ -101,6 +103,8 @@ h5StoreDraftsRouter.post('/catalog/store-products', requireAuth, async (req, res
       title: z.string().trim().min(1, '请填写商品名称').max(120),
       description: z.string().trim().min(1, '请填写商品详情').max(5000),
       priceCents: z.number().int().min(1, '请填写正确的商品价格').max(10_000_000).optional(),
+      originalPriceCents: z.number().int().min(1, '请填写正确的原价').max(10_000_000).nullable().optional(),
+      promotionPlacement: z.enum(['deal', 'hot']).nullable().optional(),
       stock: z.number().int().min(0, '库存不能小于 0').max(100_000).optional(),
       skus: z.array(skuInputSchema).min(1, '请至少设置 1 个商品规格').max(20, '最多设置 20 个规格').optional(),
       coverImage: optionalCoverImage,
@@ -117,11 +121,17 @@ h5StoreDraftsRouter.post('/catalog/store-products', requireAuth, async (req, res
   const skus = body.skus?.length
     ? body.skus
     : body.priceCents !== undefined && body.stock !== undefined
-      ? [{ name: '标准规格', priceCents: body.priceCents, stock: body.stock }]
+      ? [{ name: '标准规格', priceCents: body.priceCents, originalPriceCents: body.originalPriceCents ?? null, stock: body.stock }]
       : null
 
   if (!skus) {
     throw new HttpError(400, '请至少设置 1 个商品规格（含价格与库存）')
+  }
+
+  for (const sku of skus) {
+    if (sku.originalPriceCents != null && sku.originalPriceCents <= sku.priceCents) {
+      throw new HttpError(400, `规格「${sku.name}」的原价应高于当前售价`)
+    }
   }
 
   const normalizedNames = skus.map(s => s.name.trim().toLowerCase())
@@ -130,6 +140,15 @@ h5StoreDraftsRouter.post('/catalog/store-products', requireAuth, async (req, res
   }
 
   const minPriceCents = Math.min(...skus.map(s => s.priceCents))
+  const lowestSkus = skus.filter(s => s.priceCents === minPriceCents)
+  const validLowestOriginals = lowestSkus
+    .map(s => s.originalPriceCents ?? null)
+    .filter((v): v is number => v !== null && v > minPriceCents)
+  const minOriginalPriceCents = validLowestOriginals.length
+    ? Math.max(...validLowestOriginals)
+    : body.originalPriceCents != null && body.originalPriceCents > minPriceCents
+      ? body.originalPriceCents
+      : null
   const totalStock = Math.min(100_000, skus.reduce((sum, s) => sum + s.stock, 0))
 
   const inlineMainRaw = body.mainImages ?? (body.coverImage ? [body.coverImage] : [])
@@ -177,6 +196,7 @@ h5StoreDraftsRouter.post('/catalog/store-products', requireAuth, async (req, res
         startsAt: null,
         closesAt: null,
         priceCents: minPriceCents,
+        originalPriceCents: minOriginalPriceCents,
         stock: totalStock,
         externalUrl: null,
         published: !body.pendingMedia,
@@ -191,10 +211,14 @@ h5StoreDraftsRouter.post('/catalog/store-products', requireAuth, async (req, res
       const skuId = randomUUID()
       skuIds.push(skuId)
       await conn.execute(
-        `INSERT INTO h5_product_skus (id, item_id, name, price_cents, stock, position, image)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [skuId, itemId, sku.name, sku.priceCents, sku.stock, index + 1, skuImageBuffers[index]],
+        `INSERT INTO h5_product_skus (id, item_id, name, price_cents, original_price_cents, stock, position, image)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [skuId, itemId, sku.name, sku.priceCents, sku.originalPriceCents ?? null, sku.stock, index + 1, skuImageBuffers[index]],
       )
+    }
+
+    if (body.promotionPlacement) {
+      await upsertMerchantPromotion(conn, itemId, body.promotionPlacement, minOriginalPriceCents)
     }
 
     for (const [index, img] of mainBuffers.entries()) {

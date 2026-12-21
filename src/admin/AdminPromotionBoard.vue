@@ -7,7 +7,8 @@ import { promotionLabels, type PromotionPlacement } from './admin'
 
 type Item = {
   id: string; title: string; kind: 'product'|'service'; provider: string
-  priceCents: number|null; placement: PromotionPlacement|null; visible: boolean|number
+  priceCents: number|null; referenceCents: number|null; originalPriceCents?: number|null
+  placement: PromotionPlacement|null; visible: boolean|number
 }
 
 const base = '/admin/home-promotions'
@@ -29,6 +30,18 @@ const path = computed(() => picker.value
   ? base+'/candidates?'+new URLSearchParams({kind:kind.value,q:keyword.value,page:String(candidatePage.value)})
   : base+'?'+new URLSearchParams({placement:placement.value,page:String(listPage.value)}))
 let request = 0
+
+function yuan(cents: number | null | undefined) {
+  if (cents == null) return ''
+  return '¥' + (cents / 100).toFixed(2).replace(/\.00$/, '')
+}
+
+function discountLabel(item: Item) {
+  if (item.priceCents == null || item.referenceCents == null || item.referenceCents <= item.priceCents) return ''
+  const fold = (item.priceCents / item.referenceCents) * 10
+  if (fold >= 9.95) return ''
+  return `${(Math.round(fold * 10) / 10).toFixed(1).replace(/\.0$/, '')}折`
+}
 
 async function load() {
   const current = ++request
@@ -77,6 +90,53 @@ function changePage(step: number) {
   else listPage.value += step
 }
 
+async function editOriginalPrice(item: Item) {
+  if (saving.value) return
+  if (item.priceCents === null) {
+    ElMessage.warning('该项目尚未设置售价，暂不可设置划线原价')
+    return
+  }
+  const currentVal = item.referenceCents != null ? (item.referenceCents / 100).toFixed(2).replace(/\.00$/, '') : ''
+  try {
+    const { value } = await ElMessageBox.prompt(
+      `当前售价 ${yuan(item.priceCents)}，填写高于售价的原价将展示为划线价与折扣；留空则清除原价。`,
+      `设置「${item.title}」原价（元）`,
+      {
+        confirmButtonText: '保存原价',
+        cancelButtonText: '取消',
+        inputValue: currentVal,
+        inputPlaceholder: '如 99 或 129.9（留空清除）',
+      },
+    )
+    const trimmed = (value ?? '').trim()
+    let referenceCents: number | null = null
+    if (trimmed) {
+      if (!/^\d+(\.\d{1,2})?$/.test(trimmed) || Number(trimmed) <= 0 || Number(trimmed) > 100000) {
+        ElMessage.error('请输入正确的原价（0.01 ~ 100000 元）')
+        return
+      }
+      referenceCents = Math.round(Number(trimmed) * 100)
+      if (referenceCents <= item.priceCents) {
+        ElMessage.error('原价必须高于当前售价')
+        return
+      }
+    }
+    saving.value = true
+    saveError.value = ''
+    await api(`${base}/${item.id}`, {
+      method: 'PUT',
+      body: { placement: placement.value, expectedPlacement: placement.value, referenceCents },
+    })
+    ElMessage.success(referenceCents ? '原价已更新' : '已清除原价')
+    await load()
+  } catch (cause) {
+    if (cause === 'cancel' || cause === 'close') return
+    saveError.value = cause instanceof Error ? cause.message : '原价保存失败，请重试'
+  } finally {
+    saving.value = false
+  }
+}
+
 async function save(item: Item) {
   if (saving.value) return
   const choice = picker.value
@@ -116,8 +176,8 @@ async function save(item: Item) {
       <div>
         <h2>{{ picker ? (picker.replace ? '替换推荐' : '添加商品或服务') : promotionLabels[placement] }}</h2>
         <p v-if="picker?.replace">选择下方一项，替换「{{ picker.replace.title }}」。</p>
-        <p v-else-if="picker">选择后加入「{{ promotionLabels[placement] }}」。</p>
-        <p v-else>推荐长期有效。下架后暂停展示，重新上架后恢复。</p>
+        <p v-else-if="picker">选择后加入「{{ promotionLabels[placement] }}」（将自动带入商家填写的原价）。</p>
+        <p v-else>支持商品与门店服务。商家勾选后审核通过自动入池，首页实时展示该区最低价与原价。</p>
       </div>
       <button v-if="picker" type="button" class="admin-button" :disabled="saving" @click="showList(placement)">返回清单</button>
       <button v-else type="button" class="admin-button admin-primary" :disabled="saving" @click="selectItem()">
@@ -137,11 +197,18 @@ async function save(item: Item) {
     <p v-if="saveError" class="promotion-error admin-error" role="alert">{{ saveError }}</p>
     <div v-if="items.length" class="admin-table-scroll" tabindex="0" :aria-label="picker ? '可选项目' : '已推荐项目'">
       <table>
-        <thead><tr><th scope="col">商品 / 服务</th><th scope="col">门店 / 提供方</th><th scope="col">售价</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
+        <thead><tr><th scope="col">商品 / 服务</th><th scope="col">门店 / 提供方</th><th scope="col">售价 / 原价</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
         <tbody><tr v-for="item in items" :key="item.id">
           <td><span class="admin-record-title">{{ item.title }}</span><small>{{ item.kind === 'product' ? '商品' : '门店服务' }}</small></td>
           <td>{{ item.provider || '平台' }}</td>
-          <td>{{ item.priceCents === null ? '价格咨询' : '¥'+(item.priceCents/100).toFixed(2) }}</td>
+          <td>
+            <div v-if="item.priceCents !== null" class="promo-price-cell">
+              <strong class="promo-price-now">{{ yuan(item.priceCents) }}</strong>
+              <span v-if="item.referenceCents" class="promo-price-orig">{{ yuan(item.referenceCents) }}</span>
+              <span v-if="discountLabel(item)" class="promo-price-fold">{{ discountLabel(item) }}</span>
+            </div>
+            <span v-else>价格咨询</span>
+          </td>
           <td>{{ picker ? (item.placement ? '已加入'+promotionLabels[item.placement] : '可添加') : (item.visible ? '展示中' : '暂停展示') }}</td>
           <td class="admin-actions">
             <template v-if="picker">
@@ -150,6 +217,7 @@ async function save(item: Item) {
               </button>
             </template>
             <template v-else>
+              <button v-if="item.priceCents !== null" class="admin-text-button" type="button" :disabled="saving" @click="editOriginalPrice(item)">设原价</button>
               <button class="admin-text-button" type="button" :disabled="saving" @click="selectItem(item)">替换</button>
               <button class="admin-text-button admin-text-danger" type="button" :disabled="saving" @click="save(item)">移除</button>
             </template>
@@ -177,4 +245,8 @@ async function save(item: Item) {
 .promotion-error { padding:0 20px 12px; }
 .promotion-panel .admin-toolbar { padding-top:0; flex-wrap:wrap; }
 .promotion-panel .admin-empty { margin:0; }
+.promo-price-cell { display:flex; align-items:baseline; flex-wrap:wrap; gap:6px; }
+.promo-price-now { color:#c63d17; font-weight:700; }
+.promo-price-orig { color:var(--admin-muted); font-size:12px; text-decoration:line-through; }
+.promo-price-fold { padding:1px 6px; border-radius:999px; background:#fff1eb; color:#c63d17; font-size:11px; font-weight:700; }
 </style>

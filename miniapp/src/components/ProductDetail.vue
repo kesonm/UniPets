@@ -13,6 +13,7 @@ import type {
 import { addProduct, cart, money } from '../lib/cart'
 import { api, confirm, go, message, productImage, productSkuImage, toast, user } from '../lib/client'
 import { submitAction } from '../lib/page'
+import { compactYuan, discountFoldText, promoPriceLabels, saveAmountText } from '../lib/promotions'
 import LoginCard from './LoginCard.vue'
 import UiIcon from './UiIcon.vue'
 
@@ -68,6 +69,22 @@ const selectedSku = computed<ProductSku | undefined>(() => {
 })
 
 const displayPriceCents = computed(() => selectedSku.value?.priceCents ?? props.item.priceCents ?? 0)
+const displayOriginalCents = computed(() => {
+  const skuOrig = selectedSku.value?.originalPriceCents ?? null
+  if (skuOrig != null && skuOrig > displayPriceCents.value) return skuOrig
+  const itemOrig = props.item.originalPriceCents ?? null
+  if (itemOrig != null && itemOrig > displayPriceCents.value && (normalizedSkus.value.length <= 1 || displayPriceCents.value === props.item.priceCents)) {
+    return itemOrig
+  }
+  return null
+})
+const promoTagLabel = computed(() => {
+  if (props.item.promotionPlacement) return promoPriceLabels[props.item.promotionPlacement]
+  return displayOriginalCents.value ? '优惠价' : ''
+})
+const discountBadge = computed(() =>
+  discountFoldText(displayPriceCents.value, displayOriginalCents.value) || saveAmountText(displayPriceCents.value, displayOriginalCents.value),
+)
 const displayStock = computed(() => selectedSku.value?.stock ?? props.item.stock ?? 0)
 const salesCount = computed(() => Number(props.item.salesCount ?? 0))
 
@@ -283,9 +300,12 @@ function formatReviewDate(iso: string) {
       <view class="pd-card pd-hero-card">
         <view class="pd-price-row">
           <view class="pd-price-main">
+            <text v-if="promoTagLabel" :class="['pd-promo-pill', item.promotionPlacement || 'deal']">{{ promoTagLabel }}</text>
             <text class="pd-currency">¥</text>
-            <text class="pd-price-val">{{ (displayPriceCents / 100).toFixed(2) }}</text>
-            <text v-if="priceRangeLabel" class="pd-price-range">（{{ priceRangeLabel }}）</text>
+            <text class="pd-price-val">{{ compactYuan(displayPriceCents) }}</text>
+            <text v-if="displayOriginalCents" class="pd-price-orig">¥{{ compactYuan(displayOriginalCents) }}</text>
+            <text v-if="discountBadge" class="pd-discount-pill">{{ discountBadge }}</text>
+            <text v-else-if="priceRangeLabel" class="pd-price-range">（{{ priceRangeLabel }}）</text>
           </view>
           <view class="pd-stats-row">
             <text class="pd-stat-pill">已售 {{ salesCount }}</text>
@@ -615,7 +635,39 @@ function formatReviewDate(iso: string) {
 .pd-price-main {
   display: flex;
   align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px;
   color: #c2421c;
+}
+.pd-promo-pill {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #ea5d2a 0%, #c63816 100%);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 15px;
+  align-self: center;
+}
+.pd-promo-pill.hot {
+  background: linear-gradient(135deg, #258057 0%, #175c3e 100%);
+}
+.pd-price-orig {
+  margin-left: 2px;
+  color: #9b9183;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: line-through;
+}
+.pd-discount-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(206, 65, 28, 0.28);
+  background: #fff1eb;
+  color: #c63816;
+  font-size: 11px;
+  font-weight: 700;
+  align-self: center;
 }
 .pd-currency {
   font-size: 15px;

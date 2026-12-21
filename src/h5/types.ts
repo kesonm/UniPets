@@ -52,6 +52,8 @@ export interface ServicePost {
   phone: string
   district: string | null
   priceCents: number | null
+  originalPriceCents?: number | null
+  promotionPlacement?: 'deal' | 'hot' | null
   imageCount?: number
   updatedAt: string
   likes: number

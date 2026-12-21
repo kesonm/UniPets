@@ -4,6 +4,7 @@ import type { ServicePost } from '../../../src/h5/types'
 import { serviceCategories } from '../../../shared/h5-discovery.mjs'
 import { money } from '../lib/cart'
 import { go, servicePostImage } from '../lib/client'
+import { compactYuan, promoPriceLabels } from '../lib/promotions'
 import StoreLink from './StoreLink.vue'
 import UiIcon from './UiIcon.vue'
 
@@ -25,9 +26,16 @@ const distance = computed(() => {
 })
 const priceDisplay = computed(() => {
   if (props.post.priceCents === null) return ''
-  const yuan = props.post.priceCents / 100
-  return Number.isInteger(yuan) ? String(yuan) : yuan.toFixed(2)
+  return compactYuan(props.post.priceCents)
 })
+const originalDisplay = computed(() => {
+  if (props.post.priceCents === null || !props.post.originalPriceCents) return ''
+  if (props.post.originalPriceCents <= props.post.priceCents) return ''
+  return compactYuan(props.post.originalPriceCents)
+})
+const promoLabel = computed(() =>
+  props.post.promotionPlacement ? promoPriceLabels[props.post.promotionPlacement] : '',
+)
 
 function preview(current: string) {
   uni.previewImage({ urls: images.value, current })
@@ -57,9 +65,11 @@ function openStore() {
 
       <view class="salon-card-foot">
         <view v-if="priceDisplay" class="salon-price-wrap">
+          <text v-if="promoLabel" :class="['salon-promo-tag', post.promotionPlacement]">{{ promoLabel }}</text>
           <text class="salon-yen">¥</text>
           <text class="salon-price">{{ priceDisplay }}</text>
           <text class="salon-unit"> 起</text>
+          <text v-if="originalDisplay" class="salon-orig">¥{{ originalDisplay }}</text>
         </view>
         <text v-else class="salon-inquire">到店详询</text>
 
@@ -99,7 +109,11 @@ function openStore() {
         <UiIcon name="location" :size="12" /><text>{{ post.venue }}</text>
       </view>
       <text v-if="distance" class="service-distance">{{ distance }}</text>
-      <text v-if="post.priceCents" class="service-price">{{ money(post.priceCents) }}</text>
+      <view v-if="post.priceCents" class="service-price-group">
+        <text v-if="promoLabel" :class="['salon-promo-tag', post.promotionPlacement]">{{ promoLabel }}</text>
+        <text class="service-price">{{ money(post.priceCents) }}</text>
+        <text v-if="originalDisplay" class="salon-orig">¥{{ originalDisplay }}</text>
+      </view>
     </view>
     <view class="spread service-footer">
       <view class="row">
@@ -204,8 +218,35 @@ function openStore() {
 .salon-price-wrap {
   display: flex;
   align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px;
   color: #a8681f;
   font-variant-numeric: tabular-nums;
+}
+.salon-promo-tag {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #ea5d2a 0%, #c63816 100%);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 14px;
+  align-self: center;
+}
+.salon-promo-tag.hot {
+  background: linear-gradient(135deg, #258057 0%, #175c3e 100%);
+}
+.salon-orig {
+  margin-left: 2px;
+  color: #a49889;
+  font-size: 11px;
+  font-weight: 500;
+  text-decoration: line-through;
+}
+.service-price-group {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
 }
 .salon-yen {
   font-size: 12px;

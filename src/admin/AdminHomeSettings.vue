@@ -18,7 +18,7 @@ const icons = import.meta.glob<string>('../../miniapp/src/static/icons/channel-*
   import: 'default',
 })
 const icon = (id: string) => icons['../../miniapp/src/static/icons/channel-' + id + '.png']
-const labels = { deal: '今日特惠', hot: '今日爆品' }
+const labels = { deal: '今日特惠', hot: '今日爆款' }
 const channels = Object.keys(labels) as Array<keyof typeof labels>
 const names = Object.fromEntries(homeEntries.map((e) => [e.id, e.label]))
 const presetById = (id: string) => homeRoutePresets.find((p) => p.id === id) ?? homeRoutePresets[0]
@@ -237,10 +237,10 @@ onMounted(load)
         </div>
       </section>
 
-      <!-- 特惠/爆品轮播设置 -->
+      <!-- 特惠/爆款入口设置 -->
       <section class="admin-panel">
-        <h2>特惠与爆品轮播设置</h2>
-        <p>在 <a href="#home-promotions">今日特惠与爆品</a> 中添加、替换或移除轮播商品和服务。</p>
+        <h2>今日特惠与爆款设置</h2>
+        <p>在 <a href="#home-promotions">今日特惠与爆款</a> 中添加、替换或移除二级页展示的特惠和爆款商品/服务。</p>
         <div v-for="key in channels" :key="key" class="row lane">
           <el-switch v-model="layout.lanes[key].enabled" :aria-label="labels[key]" />
           <strong>{{ labels[key] }}</strong>
@@ -294,14 +294,13 @@ onMounted(load)
               <small v-else class="preview-muted">活动海报（未上传时自动隐藏）</small>
             </template>
             <template v-else-if="block.id === 'directory'">
-              <strong>全部服务</strong>
               <div class="grid">
                 <span v-for="e in entries" :key="e.id"><img :src="icon(e.id)" alt="" />{{ e.label }}</span>
               </div>
             </template>
             <template v-else-if="block.id === 'offers'">
               <span v-if="layout.lanes.deal.enabled">今日特惠</span>
-              <span v-if="layout.lanes.hot.enabled">今日爆品</span>
+              <span v-if="layout.lanes.hot.enabled">今日爆款</span>
             </template>
             <strong v-else>主理人入驻</strong>
           </div>
@@ -387,7 +386,7 @@ aside { position: sticky; top: 76px; }
 .preview-banner img { display: block; width: 100%; aspect-ratio: 16/7; object-fit: cover; }
 .preview-banner span { position: absolute; left: 8px; bottom: 6px; padding: 2px 7px; border-radius: 6px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 11px; }
 .preview-muted { font-size: 11px; color: #8b9a90; }
-.grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px 0; margin-top: 8px; }
+.grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px 0; }
 .grid span { text-align: center; font-size: 10px; color: #36473d; }
 .grid img { display: block; width: 24px; height: 24px; margin: 0 auto 3px; object-fit: contain; }
 .block.offers { display: flex; gap: 6px; }
