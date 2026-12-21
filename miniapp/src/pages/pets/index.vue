@@ -17,7 +17,6 @@ import LoginCard from '../../components/LoginCard.vue'
 import LoadState from '../../components/LoadState.vue'
 import PetImage from '../../components/PetImage.vue'
 import PetIdentityCodes from '../../components/PetIdentityCodes.vue'
-import UiIcon from '../../components/UiIcon.vue'
 
 const tabLayout = useTabPage('pages/pets/index')
 const pets = ref<Pet[]>([])
@@ -319,60 +318,81 @@ function enroll() {
           <text class="next-trip-go">票夹 ›</text>
         </button>
 
-        <!-- 4. 精装「宠物档案目录」统一单卡列表（与上方特种纸身份证同一套暖香槟×深森绿质感） -->
+        <!-- 4. 精装「宠物档案目录」统一单卡列表（高定纸感 × 深森绿鎏金双色线框） -->
         <view class="dossier-card">
           <view class="dossier-head">
-            <text class="dossier-head-title">✦ 专属档案目录</text>
-            <text class="dossier-head-sub">点击查看详情与登记</text>
+            <view class="dossier-head-left">
+              <text class="dossier-head-en">ARCHIVE</text>
+              <text class="dossier-head-title">专属档案</text>
+            </view>
+            <text class="dossier-head-pet">{{ selected.name }}</text>
           </view>
 
-          <button class="dossier-row" hover-class="row-pressed" @tap="openArchive('病历诊断')">
-            <view class="dossier-medallion"><UiIcon name="entry-medical" :size="18" /></view>
-            <view class="dossier-copy">
-              <text class="dossier-title">病历与诊断</text>
-              <text class="dossier-desc">{{ latestMedicalSummary }}</text>
-            </view>
-            <view class="dossier-right">
-              <text class="dossier-count">{{ medicalList.length }} 份</text>
-              <text class="dossier-arrow">›</text>
-            </view>
-          </button>
+          <view class="dossier-list">
+            <button class="dossier-row" hover-class="row-pressed" @tap="openArchive('病历诊断')">
+              <view class="dossier-medallion">
+                <image class="dossier-icon" src="/static/icons/dossier-medical.png" mode="aspectFit" aria-hidden="true" />
+              </view>
+              <view class="dossier-copy">
+                <text class="dossier-title">病历与诊断</text>
+                <text class="dossier-desc">{{ latestMedicalSummary }}</text>
+              </view>
+              <view class="dossier-right">
+                <text :class="['dossier-badge', { muted: !medicalList.length }]">{{ medicalList.length }} 份</text>
+                <view class="dossier-chevron" aria-hidden="true" />
+              </view>
+            </button>
 
-          <button class="dossier-row" hover-class="row-pressed" @tap="openArchive('出行票夹')">
-            <view class="dossier-medallion"><UiIcon name="entry-travel" :size="18" /></view>
-            <view class="dossier-copy">
-              <text class="dossier-title">出行票夹</text>
-              <text class="dossier-desc">{{ latestTravelSummary }}</text>
-            </view>
-            <view class="dossier-right">
-              <text class="dossier-count">{{ travelCount }} 张</text>
-              <text class="dossier-arrow">›</text>
-            </view>
-          </button>
+            <view class="dossier-divider" />
 
-          <button class="dossier-row" hover-class="row-pressed" @tap="openArchive('相册')">
-            <view class="dossier-medallion"><UiIcon name="picture" :size="18" /></view>
-            <view class="dossier-copy">
-              <text class="dossier-title">相册与成长</text>
-              <text class="dossier-desc">{{ albumSummary }}</text>
-            </view>
-            <view class="dossier-right">
-              <text class="dossier-count">{{ selected.assetCount ?? 0 }} 张</text>
-              <text class="dossier-arrow">›</text>
-            </view>
-          </button>
+            <button class="dossier-row" hover-class="row-pressed" @tap="openArchive('出行票夹')">
+              <view class="dossier-medallion">
+                <image class="dossier-icon" src="/static/icons/dossier-travel.png" mode="aspectFit" aria-hidden="true" />
+              </view>
+              <view class="dossier-copy">
+                <text class="dossier-title">出行票夹</text>
+                <text class="dossier-desc">{{ latestTravelSummary }}</text>
+              </view>
+              <view class="dossier-right">
+                <text :class="['dossier-badge', { muted: !travelCount }]">{{ travelCount }} 张</text>
+                <view class="dossier-chevron" aria-hidden="true" />
+              </view>
+            </button>
 
-          <button class="dossier-row" hover-class="row-pressed" @tap="openArchive(otherEngagements.length ? '预约活动' : '资料')">
-            <view class="dossier-medallion"><UiIcon name="account-pets" :size="18" /></view>
-            <view class="dossier-copy">
-              <text class="dossier-title">预约与档案</text>
-              <text class="dossier-desc">{{ engagementSummary }}</text>
-            </view>
-            <view class="dossier-right">
-              <text class="dossier-count">{{ otherEngagements.length ? otherEngagements.length + ' 项' : '完整' }}</text>
-              <text class="dossier-arrow">›</text>
-            </view>
-          </button>
+            <view class="dossier-divider" />
+
+            <button class="dossier-row" hover-class="row-pressed" @tap="openArchive('相册')">
+              <view class="dossier-medallion">
+                <image class="dossier-icon" src="/static/icons/dossier-album.png" mode="aspectFit" aria-hidden="true" />
+              </view>
+              <view class="dossier-copy">
+                <text class="dossier-title">相册与成长</text>
+                <text class="dossier-desc">{{ albumSummary }}</text>
+              </view>
+              <view class="dossier-right">
+                <text :class="['dossier-badge', { muted: !(selected.assetCount ?? 0) }]">{{ selected.assetCount ?? 0 }} 张</text>
+                <view class="dossier-chevron" aria-hidden="true" />
+              </view>
+            </button>
+
+            <view class="dossier-divider" />
+
+            <button class="dossier-row" hover-class="row-pressed" @tap="openArchive(otherEngagements.length ? '预约活动' : '资料')">
+              <view class="dossier-medallion">
+                <image class="dossier-icon" src="/static/icons/dossier-archive.png" mode="aspectFit" aria-hidden="true" />
+              </view>
+              <view class="dossier-copy">
+                <text class="dossier-title">预约与完整档案</text>
+                <text class="dossier-desc">{{ engagementSummary }}</text>
+              </view>
+              <view class="dossier-right">
+                <text :class="['dossier-badge', { muted: !otherEngagements.length }]">
+                  {{ otherEngagements.length ? otherEngagements.length + ' 项' : '查看' }}
+                </text>
+                <view class="dossier-chevron" aria-hidden="true" />
+              </view>
+            </button>
+          </view>
         </view>
       </template>
 
@@ -754,43 +774,60 @@ function enroll() {
   color: #1f543b;
 }
 
-/* 4. 精装「专属档案目录」合并单卡列表 */
+/* 4. 精装「专属档案」高定暖香槟目录单卡 */
 .dossier-card {
-  margin-top: 14px;
+  margin-top: 16px;
   overflow: hidden;
-  border: 1px solid #ebe1ce;
-  border-radius: 22px;
-  background: #ffffff;
-  box-shadow: 0 12px 28px -22px rgba(72, 54, 24, 0.24);
+  border: 1px solid #e9dec8;
+  border-radius: 24px;
+  background: linear-gradient(180deg, #fffefb 0%, #fcf9f2 100%);
+  box-shadow: 0 14px 32px -22px rgba(78, 58, 24, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 .dossier-head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  padding: 12px 16px 10px;
-  border-bottom: 1px solid #f3ede1;
-  background: linear-gradient(180deg, #fdfbf6 0%, #ffffff 100%);
+  padding: 14px 18px 11px;
+  border-bottom: 1px solid rgba(214, 198, 168, 0.34);
+}
+.dossier-head-left {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+.dossier-head-en {
+  font-size: 9.5px;
+  font-weight: 850;
+  letter-spacing: 1.5px;
+  color: #b48a44;
 }
 .dossier-head-title {
-  font-size: 11.5px;
-  font-weight: 800;
-  letter-spacing: 0.4px;
-  color: #8f6b32;
+  font-size: 13px;
+  font-weight: 850;
+  color: #1a3f2d;
+  letter-spacing: 0.2px;
 }
-.dossier-head-sub {
-  font-size: 11px;
-  font-weight: 500;
-  color: #9b917f;
+.dossier-head-pet {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: #93866f;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
+.dossier-list {
+  padding: 4px 0 6px;
+}
 .dossier-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 13px;
   width: 100%;
-  min-height: 64px;
+  min-height: 68px;
   margin: 0;
-  padding: 12px 15px;
+  padding: 12px 18px 12px 16px;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -799,11 +836,13 @@ function enroll() {
   transition: background-color 0.14s ease;
 }
 .dossier-row::after { border: 0; }
-.dossier-row + .dossier-row {
-  border-top: 1px solid #f3ede1;
+.dossier-divider {
+  height: 1px;
+  margin: 0 18px 0 71px;
+  background: linear-gradient(90deg, rgba(212, 194, 160, 0.42) 0%, rgba(212, 194, 160, 0.14) 100%);
 }
 .row-pressed {
-  background: #faf7ef;
+  background: rgba(242, 234, 218, 0.48);
 }
 .card-pressed {
   transform: scale(0.985);
@@ -814,11 +853,17 @@ function enroll() {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
-  border: 1px solid #ece2cd;
-  background: linear-gradient(145deg, #fbf8f0 0%, #f3ecdc 100%);
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  border: 1px solid rgba(212, 190, 146, 0.46);
+  background: radial-gradient(circle at 28% 24%, #ffffff 0%, #f6efe0 100%);
+  box-shadow: 0 4px 10px -6px rgba(96, 72, 32, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+.dossier-icon {
+  display: block;
+  width: 22px;
+  height: 22px;
 }
 .dossier-copy {
   flex: 1;
@@ -828,36 +873,50 @@ function enroll() {
   gap: 3px;
 }
 .dossier-title {
-  font-size: 14.5px;
-  font-weight: 800;
-  color: #193427;
+  font-size: 15px;
+  font-weight: 850;
+  color: #183426;
+  letter-spacing: -0.1px;
   line-height: 1.25;
 }
 .dossier-desc {
   font-size: 11.5px;
-  color: #7c7364;
+  color: #847a69;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  line-height: 1.35;
+  line-height: 1.4;
 }
 .dossier-right {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
 }
-.dossier-count {
-  font-size: 12.5px;
-  font-weight: 750;
-  color: #21513b;
+.dossier-badge {
+  padding: 2.5px 9px;
+  border-radius: 999px;
+  background: #f4eee0;
+  border: 1px solid rgba(206, 184, 140, 0.36);
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #1d4c36;
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
 }
-.dossier-arrow {
-  font-size: 15px;
-  font-weight: 700;
-  color: #b49a6b;
-  line-height: 1;
+.dossier-badge.muted {
+  background: rgba(244, 239, 228, 0.58);
+  border-color: rgba(212, 198, 170, 0.24);
+  color: #8f8470;
+  font-weight: 650;
+}
+.dossier-chevron {
+  width: 6.5px;
+  height: 6.5px;
+  border-top: 1.6px solid #ba9d6b;
+  border-right: 1.6px solid #ba9d6b;
+  transform: rotate(45deg);
+  margin-right: 1px;
 }
 
 /* 空态卡片 */
