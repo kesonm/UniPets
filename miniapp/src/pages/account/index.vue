@@ -45,7 +45,7 @@ const functionItems = computed<FunctionItem[]>(() => [
   { id: 'likes', title: '我的点赞' },
   { id: 'favorites', title: '我的收藏', icon: 'account-favorites' },
   { id: 'help', title: '帮助与客服', icon: 'account-help' },
-  { id: 'institutions', title: myStore.value ? '我的门店' : '申请门店', icon: 'entry-shop' },
+  { id: 'institutions', title: myStore.value ? '商家门户' : '商家入驻', icon: 'entry-shop' },
 ])
 
 const { error: loadError, refresh } = pageLoad(async () => {
