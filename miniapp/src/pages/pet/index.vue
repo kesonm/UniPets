@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import type { Asset, Memory, Pet } from '../../../../src/lib/types'
-import type { PetRecords } from '../../../../src/h5/business'
+import { healthNames, type HealthKind, type PetRecords } from '../../../../src/h5/business'
 import { api, confirm, downloadAsset, genderNames, go, petsTab, speciesNames, toast, today, user } from '../../lib/client'
 import { getPet, petFields, scanPetIdentity } from '../../lib/pets'
 import { choosePhoto } from '../../lib/photo'
@@ -32,17 +32,23 @@ const clip = computed(() => clips.value.find(a => a.id === clipId.value) || clip
 const title = ref('')
 const content = ref('')
 const day = ref(today())
-const kind = ref('care')
+const kind = ref<HealthKind>('case')
+const hospital = ref('')
+const doctor = ref('')
+const diagnosis = ref('')
+const treatment = ref('')
 const tribute = ref('')
 const memoryPhoto = ref('')
 const memorialTitle = ref('')
 const remembrance = ref('')
 
-const healthKinds = [
-  { id: 'care', label: '养护' },
+const healthKinds: { id: HealthKind; label: string }[] = [
+  { id: 'case', label: '病历' },
+  { id: 'diagnosis', label: '诊断记录' },
   { id: 'exam', label: '体检' },
   { id: 'consultation', label: '问诊' },
   { id: 'medicine', label: '用药' },
+  { id: 'care', label: '养护' },
 ]
 const photoChoices = computed(() => [
   { id: '', label: '不关联照片' },
@@ -171,12 +177,20 @@ function addRecord() {
       await api('/h5/pet-records/' + id.value + '/health', 'POST', {
         kind: kind.value,
         title: title.value,
+        hospital: hospital.value.trim() || null,
+        doctor: doctor.value.trim() || null,
+        diagnosis: diagnosis.value.trim() || null,
+        treatment: treatment.value.trim() || null,
         note: content.value,
         happenedOn: day.value,
       })
     }
     title.value = ''
     content.value = ''
+    hospital.value = ''
+    doctor.value = ''
+    diagnosis.value = ''
+    treatment.value = ''
     memoryPhoto.value = ''
     await saved('记录已保存')
   })
@@ -347,8 +361,18 @@ function addTribute() {
               <ChoiceField v-model="kind" :options="healthKinds" />
             </template>
             <text class="label">标题</text>
-            <input v-model="title" :always-embed="true" maxlength="100" placeholder="写个简短标题" />
-            <text class="label">记录内容</text>
+            <input v-model="title" :always-embed="true" maxlength="100" :placeholder="tab === '健康' ? '如 急性肠胃炎病历 / 年度体检诊断' : '写个简短标题'" />
+            <template v-if="tab === '健康'">
+              <text class="label">就诊医院（选填）</text>
+              <input v-model="hospital" :always-embed="true" maxlength="120" placeholder="如 瑞鹏宠物医院" />
+              <text class="label">主治医生（选填）</text>
+              <input v-model="doctor" :always-embed="true" maxlength="60" placeholder="接诊医生姓名" />
+              <text class="label">诊断结论（选填）</text>
+              <textarea v-model="diagnosis" maxlength="500" placeholder="填写医生诊断结论或体征说明…" />
+              <text class="label">治疗 / 用药方案（选填）</text>
+              <textarea v-model="treatment" maxlength="1000" placeholder="填写治疗方案、用药剂量或复查医嘱…" />
+            </template>
+            <text class="label">{{ tab === '健康' ? '补充备注' : '记录内容' }}</text>
             <textarea v-model="content" :maxlength="tab === '健康' ? 1500 : 5000" placeholder="记录当时的细节或注意事项…" />
             <template v-if="tab === '成长记忆' && photos.length">
               <text class="label">关联照片</text>
@@ -376,13 +400,16 @@ function addTribute() {
           </view>
 
           <view v-else class="pet-panel">
-            <text class="panel-heading">健康记录</text>
-            <text v-if="!records?.health.length" class="empty">还没有健康记录</text>
+            <text class="panel-heading">病历与健康记录</text>
+            <text v-if="!records?.health.length" class="empty">还没有病历或健康记录</text>
             <view v-for="h in records?.health" :key="h.id" class="record-item">
               <view class="record-head">
-                <text class="record-title">{{ h.title }}</text>
+                <text class="record-title">[{{ healthNames[h.kind] || h.kind }}] {{ h.title }}</text>
                 <text class="record-date">{{ h.happenedOn }}</text>
               </view>
+              <text v-if="h.hospital || h.doctor" class="record-body">{{ [h.hospital ? '医院：' + h.hospital : '', h.doctor ? '医生：' + h.doctor : ''].filter(Boolean).join(' · ') }}</text>
+              <text v-if="h.diagnosis" class="record-body">诊断：{{ h.diagnosis }}</text>
+              <text v-if="h.treatment" class="record-body">方案：{{ h.treatment }}</text>
               <text v-if="h.note" class="record-body">{{ h.note }}</text>
             </view>
           </view>

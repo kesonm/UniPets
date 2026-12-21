@@ -408,16 +408,16 @@
         "selectedIconPath": "static/icons/nav-support-selected.png"
       },
       {
+        "pagePath": "pages/pets/index",
+        "text": "宠物身份证",
+        "iconPath": "static/icons/nav-identity.png",
+        "selectedIconPath": "static/icons/nav-identity-selected.png"
+      },
+      {
         "pagePath": "pages/orders/index",
         "text": "购物车",
         "iconPath": "static/icons/nav-cart.png",
         "selectedIconPath": "static/icons/nav-cart-selected.png"
-      },
-      {
-        "pagePath": "pages/pets/index",
-        "text": "宠物证",
-        "iconPath": "static/icons/nav-identity.png",
-        "selectedIconPath": "static/icons/nav-identity-selected.png"
       },
       {
         "pagePath": "pages/account/index",

@@ -359,7 +359,12 @@ onShareTimeline(share.timeline)
       <AdoptionPanel v-if="item?.institutionContent === 'adoption'" :id="item.id" :updated="adoptionRefresh" />
       <LoginCard v-if="!user && (event || participate)" />
       <view v-if="user && (event || participate)" class="card">
-        <PetPicker v-if="needsPet" v-model="petId" :pets="pets" />
+        <PetPicker
+          v-if="needsPet"
+          v-model="petId"
+          :pets="pets"
+          :identity="item?.module === 'travel' || item?.module === 'medical'"
+        />
         <template v-if="item">
           <text class="label">{{item.institutionContent === 'donation' ? '捐赠物资、数量及交接方式' : '备注（选填）'}}</text>
           <input v-model="note" :always-embed="true" maxlength="500" />

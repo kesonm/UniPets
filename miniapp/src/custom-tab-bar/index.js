@@ -1,8 +1,8 @@
 const tabs = [
   { page: 'pages/home/index', icon: 'home', label: '首页', ariaLabel: '首页' },
   { page: 'pages/support/index', icon: 'support', label: '客服', ariaLabel: '平台客服' },
+  { page: 'pages/pets/index', icon: 'identity', label: '宠物身份证', ariaLabel: '宠物身份证' },
   { page: 'pages/orders/index', icon: 'cart', label: '购物车', ariaLabel: '购物车' },
-  { page: 'pages/pets/index', icon: 'identity', label: '宠物证', ariaLabel: '宠物身份证' },
   { page: 'pages/account/index', icon: 'me', label: '我的', ariaLabel: '我的' },
 ]
 

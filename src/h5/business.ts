@@ -165,12 +165,33 @@ export function orderSupportInfo(order: H5Order) {
   return { canApply, canRefund, canCancel, waiting, label, action, initialType }
 }
 
+export type HealthKind = 'case'|'diagnosis'|'exam'|'consultation'|'medicine'|'care'
 export interface HealthRecord {
   id: string
-  kind: 'exam'|'consultation'|'medicine'|'care'
+  kind: HealthKind
   title: string
+  hospital?: string|null
+  doctor?: string|null
+  diagnosis?: string|null
+  treatment?: string|null
   happenedOn: string
   note: string
+}
+export interface PetTravelBooking {
+  id: string
+  itemId: string
+  title: string
+  provider?: string
+  petId?: string
+  petName: string
+  petIdentityNumber?: string|null
+  status: 'requested'|'accepted'|'started'|'completed'|'cancelled'
+  category: 'places'|'hotels'
+  travelDay: string
+  checkoutDay: string|null
+  phone?: string
+  details?: string
+  createdAt?: string
 }
 
 export interface Memorial {
@@ -190,6 +211,7 @@ export interface Tribute {
 export interface PetRecords {
   health: HealthRecord[]
   engagements: Engagement[]
+  travelBookings?: PetTravelBooking[]
   posts: {id:string; title:string; createdAt:string}[]
   stories: {id:string; title:string; publishedAt:string|null; updatedAt:string}[]
   memorial: Memorial|null
@@ -258,7 +280,9 @@ export interface WalletSummary {
   entries: {id:string; currency:keyof typeof currencyNames; quantity:number; label:string; createdAt:string}[]
 }
 
-export const healthNames: Record<HealthRecord['kind'],string> = {exam:'体检',consultation:'问诊',medicine:'用药',care:'养护'}
+export const healthNames: Record<HealthKind,string> = {
+  case:'病历',diagnosis:'诊断记录',exam:'体检',consultation:'问诊',medicine:'用药',care:'养护',
+}
 export const engagementNames: Record<Engagement['status'],string> = {requested:'待确认',joined:'已参加',confirmed:'已确认',completed:'已完成',cancelled:'已取消'}
 export const orderNames: Record<H5Order['status'],string> = {submitted:'待确认',confirmed:'已确认',completed:'已完成',cancelled:'已取消'}
 export type AccountPanel = 'published'|'favorites'|'orders'|'appointments'|'learning'|'charity'|'assets'|'ip'|'creator'|'help'|'settings'

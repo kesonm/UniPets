@@ -26,11 +26,13 @@ const booking = z
   })
   .strict()
 // An unavailable listing must not hide a reservation or prevent the owner from cancelling it.
-export const travelHistorySelect = `SELECT b.id,b.item_id AS itemId,i.title,b.pet_name AS petName,b.status,
+export const travelHistorySelect = `SELECT b.id,b.item_id AS itemId,i.title,b.pet_id AS petId,b.pet_name AS petName,
+  COALESCE(b.pet_identity_number,pi.identity_number) AS petIdentityNumber,b.status,
   IF(b.checkout_day IS NULL,'places','hotels') AS category,
   IF(i.module='travel' AND i.category=IF(b.checkout_day IS NULL,'places','hotels') AND ${catalogVisible},1,0) AS available,
   DATE_FORMAT(b.travel_day,'%Y-%m-%d') AS travelDay,DATE_FORMAT(b.checkout_day,'%Y-%m-%d') AS checkoutDay
   FROM h5_travel_bookings b JOIN h5_catalog_items i ON i.id=b.item_id ${catalogStore}
+  LEFT JOIN pet_identities pi ON pi.pet_id=b.pet_id
   WHERE b.user_id=?`
 
 travelBookingRouter.get('/mine', async (req, res) => {
@@ -48,9 +50,12 @@ travelBookingRouter.get('/:item', async (req, res) => {
   if (!item) throw new HttpError(404, '项目已下架')
   const manages = req.isAdmin || item.publisherId === req.user.id
   const bookings = await rows(
-    `SELECT id,pet_name AS petName,DATE_FORMAT(travel_day,'%Y-%m-%d') AS travelDay,
-    DATE_FORMAT(checkout_day,'%Y-%m-%d') AS checkoutDay,phone,details,status,user_id=? AS mine
-    FROM h5_travel_bookings WHERE item_id=? ${manages ? '' : 'AND user_id=?'} ORDER BY created_at DESC`,
+    `SELECT b.id,b.pet_id AS petId,b.pet_name AS petName,
+      COALESCE(b.pet_identity_number,pi.identity_number) AS petIdentityNumber,
+      DATE_FORMAT(b.travel_day,'%Y-%m-%d') AS travelDay,
+      DATE_FORMAT(b.checkout_day,'%Y-%m-%d') AS checkoutDay,b.phone,b.details,b.status,b.user_id=? AS mine
+    FROM h5_travel_bookings b LEFT JOIN pet_identities pi ON pi.pet_id=b.pet_id
+    WHERE b.item_id=? ${manages ? '' : 'AND b.user_id=?'} ORDER BY b.created_at DESC`,
     manages ? [req.user.id, itemId] : [req.user.id, itemId, req.user.id],
   )
   res.json({ bookings, manages })
@@ -66,10 +71,12 @@ travelBookingRouter.post('/:item', async (req, res) => {
     if (item.category === 'hotels' && (!input.checkoutDay || input.checkoutDay <= input.travelDay))
       throw new HttpError(400, '退房日期应晚于入住日期')
     if (item.category === 'places' && input.checkoutDay) throw new HttpError(400, '托运申请无需退房日期')
-    const [[pet]] = await conn.execute<RowDataPacket[]>('SELECT name FROM pets WHERE id=? AND user_id=?', [
-      input.petId,
-      req.user.id,
-    ])
+    const [[pet]] = await conn.execute<RowDataPacket[]>(
+      `SELECT p.name, pi.identity_number AS identityNumber
+       FROM pets p LEFT JOIN pet_identities pi ON pi.pet_id=p.id
+       WHERE p.id=? AND p.user_id=?`,
+      [input.petId, req.user.id],
+    )
     if (!pet) throw new HttpError(400, '请选择自己的宠物')
     const [[previous]] = await conn.execute<RowDataPacket[]>(
       `SELECT id,phone,details,DATE_FORMAT(checkout_day,'%Y-%m-%d') AS checkoutDay FROM h5_travel_bookings WHERE item_id=? AND user_id=? AND pet_id=? AND travel_day=? AND status NOT IN ('cancelled','completed') LIMIT 1`,
@@ -86,13 +93,14 @@ travelBookingRouter.post('/:item', async (req, res) => {
     }
     const id = randomUUID()
     await conn.execute(
-      'INSERT INTO h5_travel_bookings (id,item_id,user_id,pet_id,pet_name,travel_day,checkout_day,phone,details) VALUES (?,?,?,?,?,?,?,?,?)',
+      'INSERT INTO h5_travel_bookings (id,item_id,user_id,pet_id,pet_name,pet_identity_number,travel_day,checkout_day,phone,details) VALUES (?,?,?,?,?,?,?,?,?,?)',
       [
         id,
         itemId,
         req.user.id,
         input.petId,
         pet.name,
+        pet.identityNumber ?? null,
         input.travelDay,
         input.checkoutDay ?? null,
         input.phone,
