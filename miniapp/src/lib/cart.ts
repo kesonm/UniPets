@@ -48,11 +48,13 @@ export function quantity(lineKey: string, n: number) {
   cart.value.requestKey = ''
   save()
 }
-export function addProduct(p: Listing, sku?: ProductSku) {
+export function addProduct(p: Listing, sku?: ProductSku, count = 1) {
   if (!user.value) throw new Error('请先微信登录')
   const unitCents = sku ? sku.priceCents : p.priceCents
   const stock = sku ? sku.stock : p.stock
   if (!unitCents || !stock) throw new Error('商品暂不可购买')
+  const qty = Math.max(1, Math.min(99, Math.floor(count || 1)))
+  const maxAllowed = Math.min(99, stock)
   const skuId = sku?.id || null
   const skuName = sku?.name || null
   const skuHasImage = Boolean(sku?.id && sku.hasImage)
@@ -61,10 +63,13 @@ export function addProduct(p: Listing, sku?: ProductSku) {
   const store = p.storeId === undefined ? {} : {storeId:p.storeId,storeName:p.storeId ? p.provider : null}
   const details = {title:p.title,unitCents,skuId,skuName,skuHasImage,hasCover:p.hasCover,...store}
   if (prior) {
-    if (prior.quantity >= Math.min(99, stock)) throw new Error('已达到可购买数量')
+    if (prior.quantity + qty > maxAllowed) throw new Error('已达到可购买数量')
     Object.assign(prior,details)
-    prior.quantity++
-  } else cart.value.items.push({itemId:p.id,quantity:1,...details})
+    prior.quantity += qty
+  } else {
+    if (qty > maxAllowed) throw new Error('已达到可购买数量')
+    cart.value.items.push({itemId:p.id,quantity:qty,...details})
+  }
   cart.value.requestKey = ''
   save()
 }
