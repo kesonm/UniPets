@@ -501,7 +501,7 @@ onShareTimeline(share.timeline)
           >
             {{ item.name }}
           </button>
-          <button class="pet-pill custom" @tap="go('profile')">＋ 定制专属爱宠</button>
+          <button class="pet-pill custom" @tap="go('profile', { panel: 'desk-pet' })">＋ 定制 AI 桌宠</button>
         </view>
       </scroll-view>
     </view>

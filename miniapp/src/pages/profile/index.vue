@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { onHide, onShow, onUnload } from '@dcloudio/uni-app'
+import { computed, ref, watch } from 'vue'
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import type { User } from '../../../../src/lib/types'
 import { customDeskPetId, defaultDeskPetId, getSystemDeskPet, type DeskPetActionSpec } from '../../../../shared/desk-pets.mjs'
 import AccountAvatar from '../../components/AccountAvatar.vue'
@@ -9,15 +9,16 @@ import PetImage from '../../components/PetImage.vue'
 import UiIcon from '../../components/UiIcon.vue'
 import { api, confirm, go, logout, message, openPrivacyGuide, speciesNames, toast, updateUser, user } from '../../lib/client'
 import {
+  canGenerateDeskPet, canUseCustomDeskPet, deskPetMembership, deskPetDailyRemaining, deskPetSlots, generationBlockedReason,
   currentDeskPet, deleteDeskPetGeneration, deskPetCapabilities, deskPetCatalog, deskPetEnabled, deskPetId,
   getDeskPetGeneration, listDeskPetProfiles, saveDeskPet, startDeskPetGeneration, syncDeskPet,
   type DeskPetGeneration, type DeskPetProfile,
 } from '../../lib/desk-pet'
 import { submitAction } from '../../lib/page'
-import { listPets } from '../../lib/pets'
 import { readPhoto } from '../../lib/photo'
 
 const avatar = ref('')
+const deskPetOnly = ref(false)
 const pageActive = ref(true)
 const previewStage = ref<InstanceType<typeof DeskPetStage> | null>(null)
 const currentAction = ref<DeskPetActionSpec>(currentDeskPet.value.actions[0])
@@ -36,6 +37,7 @@ const { run: runDeskPet, busy: savingDeskPet, error: deskPetError } = submitActi
 
 let active = true
 let petLoadVersion = 0
+let generationVersion = 0
 let pollTimer: ReturnType<typeof setTimeout> | undefined
 let pollStartedAt = 0
 
@@ -54,6 +56,43 @@ const generationPercent = computed(() => (generation.value ? stagePercent[genera
 const generationStageText = computed(() => (generation.value ? stageLabels[generation.value.stage] || '正在生成…' : ''))
 const canAddPet = computed(() => myPets.value.length < 3)
 const generatedPets = computed(() => myPets.value.filter(pet => pet.deskPet?.status === 'completed'))
+const membershipLabel = computed(() => {
+  const membership = deskPetMembership.value
+  if (!membership) return petsLoading.value ? '正在查询会员状态…' : '未能确认会员状态'
+  return { trial: '免费试用中', paid: '付费会员', expired: '会员已到期' }[membership.status]
+})
+function formatMembershipDate(expiresAt?: string | null) {
+  if (!expiresAt) return ''
+  const time = Date.parse(expiresAt)
+  if (!Number.isFinite(time)) return ''
+  return new Date(time + 8 * 3600_000).toISOString().slice(0, 16).replace('T', ' ')
+}
+const membershipEnd = computed(() => formatMembershipDate(deskPetMembership.value?.expiresAt))
+const prepaidTrialEnd = computed(() => {
+  const membership = deskPetMembership.value
+  return membership?.status === 'trial' && membership.paidUntil ? formatMembershipDate(membership.trialEndsAt) : ''
+})
+const generationSummary = computed(() => {
+  const { generationLimit, generated } = deskPetCapabilities.value
+  if (deskPetSlots.value == null) return ''
+  return '累计生成 ' + generated + ' / ' + generationLimit + ' 个，剩余 ' + deskPetSlots.value + ' 个名额'
+})
+const dailySummary = computed(() => {
+  const { dailyLimit, used } = deskPetCapabilities.value
+  return used == null ? '24 小时内最多提交 ' + dailyLimit + ' 次' : '近 24 小时已提交 ' + used + ' / ' + dailyLimit + ' 次'
+})
+const generationNote = computed(() =>
+  generationBlockedReason.value || generationSummary.value + '。' + dailySummary.value + '。'
+)
+const hasPendingJob = computed(() => myPets.value.some(pet =>
+  pet.deskPet?.status === 'running' || pet.deskPet?.status === 'queued',
+))
+const pickerLabel = computed(() => {
+  if (!canUseCustomDeskPet.value) return '会员专享'
+  if (deskPetSlots.value === 0) return '名额已用完'
+  if (deskPetDailyRemaining.value === 0) return '次数已用完'
+  return canGenerateDeskPet.value ? '选择宠物' : '暂停生成'
+})
 
 function clearPoll() {
   if (pollTimer) clearTimeout(pollTimer)
@@ -77,39 +116,54 @@ async function loadMyPetDeskOptions() {
     myPets.value = result.pets
   } catch (cause) {
     if (version !== petLoadVersion || user.value?.id !== owner) return
-    // Older deployments do not expose the desk-pet profile endpoint yet.
-    // Fall back to the existing pet list so the picker still shows the profiles.
-    try {
-      const pets = await listPets()
-      if (version === petLoadVersion && user.value?.id === owner) {
-        myPets.value = pets.map(pet => ({
-          id: pet.id,
-          name: pet.name,
-          species: pet.species,
-          breed: pet.breed,
-          avatarAssetId: pet.avatarAssetId,
-          deskPet: null,
-        }))
-      }
-    } catch {
-      /* the retry action will try the desk-pet endpoint again */
-    }
-    if (version === petLoadVersion && user.value?.id === owner) {
-      petsError.value = message(cause)
-    }
+    petsError.value = message(cause)
   } finally {
     if (version === petLoadVersion && user.value?.id === owner) petsLoading.value = false
   }
 }
 
-onShow(() => {
-  pageActive.value = true
+function refreshDeskPet() {
   void syncDeskPet()
   void loadMyPetDeskOptions()
-  if (generation.value &&
+}
+
+function resetGeneration() {
+  ++generationVersion
+  clearPoll()
+  petPickerOpen.value = false
+  generatingPet.value = null
+  generation.value = null
+  generationBusy.value = false
+  generationError.value = ''
+}
+
+function resumePolling() {
+  if (pageActive.value && canUseCustomDeskPet.value && generation.value &&
     (generation.value.status === 'queued' || generation.value.status === 'running') && !pollTimer) {
     schedulePoll(generation.value.id)
   }
+}
+
+watch(() => user.value?.id, () => {
+  resetGeneration()
+  myPets.value = []
+  deskPetError.value = ''
+  if (pageActive.value) void loadMyPetDeskOptions()
+}, { flush: 'sync' })
+watch(deskPetMembership, membership => {
+  if (membership?.status === 'expired') resetGeneration()
+  else if (membership?.active) resumePolling()
+  else clearPoll()
+})
+
+onLoad(options => {
+  deskPetOnly.value = options?.panel === 'desk-pet'
+  if (deskPetOnly.value) uni.setNavigationBarTitle({ title: 'AI 桌宠' })
+})
+onShow(() => {
+  pageActive.value = true
+  refreshDeskPet()
+  resumePolling()
 })
 onHide(() => {
   pageActive.value = false
@@ -118,7 +172,7 @@ onHide(() => {
 onUnload(() => {
   active = false
   pageActive.value = false
-  clearPoll()
+  resetGeneration()
 })
 
 function chooseAvatar(event: { detail: { avatarUrl?: string } }) {
@@ -167,20 +221,30 @@ function selectSystemDeskPet(id: string) {
 
 function openPetPicker() {
   if (savingDeskPet.value || busy.value || signingOut.value) return
+  if (!canUseCustomDeskPet.value) return
   petPickerOpen.value = true
   void loadMyPetDeskOptions()
 }
 
 function deskStatusLabel(pet: DeskPetProfile) {
   const status = pet.deskPet?.status
+  if (!canUseCustomDeskPet.value) return '已保留'
   if (status === 'completed') return deskPetId.value === customDeskPetId(pet.id) ? '使用中' : '可切换'
   if (status === 'running' || status === 'queued') return '生成中'
+  if (pet.species === 'other') return '暂不支持'
+  if (!canGenerateDeskPet.value) return pickerLabel.value
   if (status === 'failed') return '重试'
   return pet.avatarAssetId ? '生成' : '需封面'
 }
 
+function canPickPet(pet: DeskPetProfile) {
+  if (pet.deskPet && pet.deskPet.status !== 'failed') return true
+  return pet.species !== 'other' && canGenerateDeskPet.value
+}
+
 function deskStatusClass(pet: DeskPetProfile) {
   const status = pet.deskPet?.status
+  if (!canUseCustomDeskPet.value || !canPickPet(pet)) return 'muted'
   if (status === 'completed') return 'ready'
   if (status === 'running' || status === 'queued') return 'busy'
   if (status === 'failed') return 'generate'
@@ -189,10 +253,13 @@ function deskStatusClass(pet: DeskPetProfile) {
 
 function removeGeneratedDeskPet(pet: DeskPetProfile) {
   const job = pet.deskPet
+  const owner = user.value?.id
   if (!job || job.status !== 'completed') return
   if (savingDeskPet.value || busy.value || signingOut.value || generationBusy.value) return
   return runDeskPet(async () => {
-    if (!await confirm('删除桌宠动作', `删除「${pet.name}」的桌宠动作？宠物档案和照片会保留。`)) return
+    const warning = deskPetSlots.value === 0 ? '账号名额已用完，删除后将无法重新生成。' : ''
+    if (!await confirm('确定删除桌宠动作？', `「${pet.name}」的桌宠动作删除后无法恢复，生成名额不会返还。${warning}宠物档案和照片会保留。`)) return
+    if (!owner || owner !== user.value?.id) return
     await deleteDeskPetGeneration(job.id)
     await syncDeskPet()
     await loadMyPetDeskOptions()
@@ -202,6 +269,7 @@ function removeGeneratedDeskPet(pet: DeskPetProfile) {
 
 function pickPet(pet: DeskPetProfile) {
   if (savingDeskPet.value || busy.value || signingOut.value || generationBusy.value) return
+  if (!canUseCustomDeskPet.value || !canPickPet(pet)) return
   petPickerOpen.value = false
   generationError.value = ''
   const status = pet.deskPet?.status
@@ -224,37 +292,39 @@ function pickPet(pet: DeskPetProfile) {
       createdAt: '',
       completedAt: null,
     }
-    void resumeGeneration(pet.deskPet.id)
+    void startGeneration(pet.deskPet.id)
     return
   }
   if (!pet.avatarAssetId) {
-    generationError.value = '这只宠物还没有封面照。请先在宠物手帐上传一张正面照，再生成桌宠。'
+    generationError.value = '请在相册中上传或选择一张正面照，点「设为封面」后返回这里生成桌宠。'
   }
 }
 
-async function startGeneration() {
+async function startGeneration(resumeId?: string) {
   const pet = generatingPet.value
-  if (!pet || generationBusy.value) return
-  if (!deskPetCapabilities.value.generate) {
-    generationError.value = '桌宠生图服务暂未开放，请稍后再试。'
-    return
-  }
+  if (!pet || generationBusy.value || !canUseCustomDeskPet.value) return
+  if (!resumeId && (!canGenerateDeskPet.value || pet.species === 'other' || !pet.avatarAssetId)) return
+  const version = ++generationVersion
   generationBusy.value = true
   generationError.value = ''
   try {
-    const job = await startDeskPetGeneration(pet.id)
+    const job = resumeId ? await getDeskPetGeneration(resumeId) : await startDeskPetGeneration(pet.id)
+    if (version !== generationVersion) return
     generation.value = job
     if (job.status === 'completed') return finishGeneration(job)
+    if (!resumeId) void loadMyPetDeskOptions()
     if (job.status === 'failed') {
-      generationError.value = job.error || '生成未完成，请重试'
+      generationError.value = job.error || '生成失败，未占用生成名额。'
       return
     }
     pollStartedAt = Date.now()
     schedulePoll(job.id)
   } catch (cause) {
+    if (version !== generationVersion) return
     generationError.value = message(cause)
+    void loadMyPetDeskOptions()
   } finally {
-    generationBusy.value = false
+    if (version === generationVersion) generationBusy.value = false
   }
 }
 
@@ -264,28 +334,9 @@ function retryGeneration() {
   return startGeneration()
 }
 
-async function resumeGeneration(id: string) {
-  generationBusy.value = true
-  try {
-    const job = await getDeskPetGeneration(id)
-    if (!generatingPet.value) return
-    generation.value = job
-    if (job.status === 'completed') return finishGeneration(job)
-    if (job.status === 'failed') {
-      generationError.value = job.error || '生成未完成，请重试'
-      return
-    }
-    pollStartedAt = Date.now()
-    schedulePoll(job.id)
-  } catch (cause) {
-    generationError.value = message(cause)
-  } finally {
-    generationBusy.value = false
-  }
-}
-
 function schedulePoll(id: string) {
   clearPoll()
+  if (!pageActive.value || !canUseCustomDeskPet.value) return
   pollTimer = setTimeout(() => { void pollGeneration(id) }, 2500)
 }
 
@@ -302,12 +353,14 @@ async function pollGeneration(id: string) {
     generation.value = job
     if (job.status === 'completed') return finishGeneration(job)
     if (job.status === 'failed') {
-      generationError.value = job.error || '生成未完成，请重试'
+      generationError.value = job.error || '生成失败，未占用生成名额。'
+      void loadMyPetDeskOptions()
       if (!generatingPet.value) toast(generationError.value)
       return
     }
     schedulePoll(id)
   } catch (cause) {
+    if (generation.value?.id !== id) return
     generationError.value = message(cause)
     schedulePoll(id)
   }
@@ -315,15 +368,19 @@ async function pollGeneration(id: string) {
 
 async function finishGeneration(job: DeskPetGeneration) {
   clearPoll()
+  if (!canUseCustomDeskPet.value) return
+  const version = generationVersion
   try {
     await saveDeskPet({ petId: customDeskPetId(job.petId) })
+    if (version !== generationVersion) return
     const name = generatingPet.value?.name || myPets.value.find(pet => pet.id === job.petId)?.name || '专属桌宠'
     if (active) toast(`「${name}」已生成`)
   } catch (cause) {
-    generationError.value = message(cause)
+    if (version === generationVersion) generationError.value = message(cause)
     return
   }
   await loadMyPetDeskOptions()
+  if (version !== generationVersion) return
   generatingPet.value = null
   generation.value = null
   generationError.value = ''
@@ -353,7 +410,8 @@ function previewAction(key: string) {
 
 function openPetArchive(petId: string) {
   generatingPet.value = null
-  go('pet', { id: petId })
+  petPickerOpen.value = true
+  go('pet', { id: petId, tab: '相册' })
 }
 
 function signOut() {
@@ -368,7 +426,7 @@ function signOut() {
 
 <template>
   <view class="screen profile-screen">
-    <view v-if="user" class="card profile-card">
+    <view v-if="user && !deskPetOnly" class="card profile-card">
       <form @submit="save">
         <button id="choose-profile-avatar" class="avatar-picker" open-type="chooseAvatar" :disabled="busy || signingOut" @chooseavatar="chooseAvatar">
           <AccountAvatar :size="76" :preview="avatar" />
@@ -442,8 +500,29 @@ function signOut() {
         </view>
       </view>
 
+      <view class="desk-pet-membership">
+        <view class="spread">
+          <text class="membership-title">桌宠会员 · {{ membershipLabel }}</text>
+          <button class="text-button desk-pet-manage" :disabled="petsLoading || savingDeskPet" @tap="refreshDeskPet">刷新</button>
+        </view>
+        <text v-if="prepaidTrialEnd" class="sub">试用至 {{ prepaidTrialEnd }}，之后转为已付费会员。</text>
+        <text v-if="membershipEnd" class="sub">{{ canUseCustomDeskPet ? '有效至' : '到期时间' }} {{ membershipEnd }}（北京时间）</text>
+        <text v-if="deskPetMembership?.status === 'trial'" class="sub">免费试用 3 个月。老用户从功能开放日算起，新用户从注册日算起。</text>
+        <text v-else-if="!deskPetMembership" class="sub">确认会员状态前，仅可使用默认橘猫。请联网后刷新。</text>
+        <view v-if="deskPetMembership" class="desk-pet-limits">
+          <text v-if="generationSummary" class="quota-summary">{{ generationSummary }}</text>
+          <text class="sub">试用和付费共用名额，删除或续费都不会重置。</text>
+          <text v-if="canUseCustomDeskPet" class="sub">{{ dailySummary }}。失败仅计入提交次数。</text>
+          <text v-if="canUseCustomDeskPet && generationBlockedReason" class="sub" role="status">{{ generationBlockedReason }}</text>
+        </view>
+        <text v-if="deskPetMembership" class="sub">到期后仅可使用默认橘猫，续费可继续使用已保留的桌宠。月卡、年卡由平台管理员核实收款后开通。</text>
+        <button v-if="deskPetMembership" class="small membership-support" :class="{ primary: !canUseCustomDeskPet }" @tap="go('support')">
+          {{ deskPetMembership.paidUntil ? '联系客服续费' : '联系客服开通会员' }}
+        </button>
+      </view>
+
       <view class="desk-pet-picker-head">
-        <text class="desk-pet-section-label">选择或生成专属桌宠</text>
+        <text class="desk-pet-section-label">{{ canGenerateDeskPet ? '选择桌宠或用照片生成' : '我的桌宠' }}</text>
         <button class="text-button desk-pet-manage" @tap="go('pets')">
           <text>宠物档案</text><UiIcon name="right" :size="11" />
         </button>
@@ -468,48 +547,49 @@ function signOut() {
           </text>
         </button>
 
-        <view
-          v-for="pet in generatedPets"
-          :id="'select-generated-pet-' + pet.id"
-          :key="'generated-' + pet.id"
-          :class="['desk-pet-tile', 'desk-pet-tile-custom', { selected: deskPetId === customDeskPetId(pet.id) }]"
-          :aria-pressed="deskPetId === customDeskPetId(pet.id)"
-          role="button"
-          @tap="pickPet(pet)"
-        >
+        <view v-for="pet in generatedPets" :key="'generated-' + pet.id" class="desk-pet-tile-custom">
+          <button
+            :id="'select-generated-pet-' + pet.id"
+            :class="['desk-pet-tile', { selected: deskPetId === customDeskPetId(pet.id) }]"
+            :aria-pressed="deskPetId === customDeskPetId(pet.id)"
+            :disabled="!canUseCustomDeskPet || savingDeskPet || busy || signingOut"
+            @tap="pickPet(pet)"
+          >
+            <view class="desk-pet-tile-avatar user-pet">
+              <PetImage :asset-id="pet.avatarAssetId" :size="48" :previewable="false" />
+            </view>
+            <text class="desk-pet-tile-name">{{ pet.name }}</text>
+            <text :class="['desk-pet-tile-pill', deskPetId === customDeskPetId(pet.id) ? 'active' : deskStatusClass(pet)]">
+              {{ deskStatusLabel(pet) }}
+            </text>
+          </button>
           <button
             class="desk-pet-delete"
             :disabled="savingDeskPet || busy || signingOut"
-            aria-label="删除桌宠动作"
-            @tap.stop="removeGeneratedDeskPet(pet)"
+            :aria-label="'删除' + pet.name + '的桌宠动作'"
+            @tap="removeGeneratedDeskPet(pet)"
           >×</button>
-          <view class="desk-pet-tile-avatar user-pet">
-            <PetImage :asset-id="pet.avatarAssetId" :size="48" :previewable="false" />
-          </view>
-          <text class="desk-pet-tile-name">{{ pet.name }}</text>
-          <text :class="['desk-pet-tile-pill', deskPetId === customDeskPetId(pet.id) ? 'active' : 'ready']">
-            {{ deskPetId === customDeskPetId(pet.id) ? '使用中' : '可切换' }}
-          </text>
         </view>
 
         <button
           id="add-pet-for-desk-pet"
           class="desk-pet-tile desk-pet-tile-add"
-          :disabled="savingDeskPet || busy || signingOut"
+          :disabled="!canUseCustomDeskPet || (!canGenerateDeskPet && !hasPendingJob) || savingDeskPet || busy || signingOut"
           @tap="openPetPicker"
         >
           <view class="desk-pet-tile-avatar add-icon">
             <UiIcon name="plus" :size="18" />
           </view>
-          <text class="desk-pet-tile-name">添加桌宠</text>
-          <text class="desk-pet-tile-pill add-tag">选择宠物</text>
+          <text class="desk-pet-tile-name">AI 生成桌宠</text>
+          <text class="desk-pet-tile-pill add-tag">{{ hasPendingJob && canUseCustomDeskPet ? '查看进度' : pickerLabel }}</text>
         </button>
       </view>
       <text v-if="currentDeskPet.badge === '我的宠物'" class="desk-pet-current">当前：{{ currentDeskPet.name }}</text>
+      <text v-if="petsError" class="error" role="status">{{ petsError }}</text>
       <text v-if="deskPetError" class="error" role="status">{{ deskPetError }}</text>
     </view>
 
-    <view v-if="user" class="card privacy-card">
+    <view v-if="user && !deskPetOnly" class="card privacy-card">
       <text class="heading">账号与隐私</text>
       <button id="profile-privacy-guide" class="privacy-link" @tap="openPrivacyGuide">
         <text>小程序用户隐私保护指引</text><UiIcon name="right" :size="13" />
@@ -520,18 +600,19 @@ function signOut() {
       <button id="profile-logout" class="privacy-link logout-link" :disabled="busy || signingOut" @tap="signOut">退出登录</button>
       <text v-if="logoutError" class="error" role="status">{{ logoutError }}</text>
     </view>
-    <view v-else class="card empty-card">
+    <view v-if="!user" class="card empty-card">
       <text>请先登录微信账号</text>
       <button class="small primary" @tap="go('account')">返回我的</button>
     </view>
 
-    <view v-if="petPickerOpen && user" class="modal-scrim" @tap="petPickerOpen = false" @touchmove.stop.prevent>
+    <view v-if="petPickerOpen && user && canUseCustomDeskPet" class="modal-scrim" @tap="petPickerOpen = false" @touchmove.stop.prevent>
       <view class="modal-panel desk-pet-picker-panel" role="dialog" aria-label="选择宠物档案" @tap.stop>
         <view class="spread">
           <text class="heading">选择宠物档案</text>
           <button class="text-button" @tap="petPickerOpen = false">关闭</button>
         </view>
-        <text class="sub desk-pet-picker-tip">用档案封面照生成专属桌宠；同一只宠物生成一次即可反复切换。</text>
+        <text class="sub desk-pet-picker-tip">使用猫狗的档案封面照生成专属桌宠。已有桌宠可直接切换。</text>
+        <text class="sub desk-pet-picker-tip">{{ generationNote }}</text>
         <view v-if="petsError" class="desk-pet-service-error">
           <text class="desk-pet-load-error">{{ petsError }}</text>
           <button class="small" @tap="loadMyPetDeskOptions">重试</button>
@@ -541,14 +622,14 @@ function signOut() {
         </view>
         <view v-else-if="!myPets.length && !petsError" class="desk-pet-empty">
           <text class="sub">还没有宠物档案</text>
-          <button class="small primary" @tap="go('pet-edit')">新建宠物档案</button>
+          <button class="small primary" @tap="go('pet-edit', { from: 'desk-pet' })">新建宠物档案</button>
         </view>
         <button
           v-for="pet in myPets"
           :id="'desk-pet-profile-' + pet.id"
           :key="pet.id"
           class="desk-pet-profile"
-          :disabled="savingDeskPet || busy || signingOut || generationBusy"
+          :disabled="savingDeskPet || busy || signingOut || generationBusy || !canPickPet(pet)"
           @tap="pickPet(pet)"
         >
           <view class="desk-pet-profile-avatar">
@@ -563,15 +644,15 @@ function signOut() {
           </view>
           <text :class="['desk-pet-tile-pill', deskStatusClass(pet)]">{{ deskStatusLabel(pet) }}</text>
         </button>
-        <button v-if="canAddPet" class="text-button desk-pet-add-link" @tap="go('pet-edit')">+ 添加宠物档案</button>
+        <button v-if="canAddPet && myPets.length" class="text-button desk-pet-add-link" @tap="go('pet-edit', { from: 'desk-pet' })">+ 添加宠物档案</button>
       </view>
     </view>
 
-    <view v-if="generatingPet" class="modal-scrim" @tap="closeGeneration" @touchmove.stop.prevent>
+    <view v-if="generatingPet && canUseCustomDeskPet" class="modal-scrim" @tap="closeGeneration" @touchmove.stop.prevent>
       <view class="modal-panel generate-pet-modal" role="dialog" aria-label="生成专属桌宠" @tap.stop>
         <view class="spread">
           <text class="heading generate-modal-title">
-            {{ generation?.status === 'failed' ? '生成未完成' : generation ? '正在生成桌宠' : '生成专属桌宠' }}
+            {{ generation?.status === 'failed' ? '生成未完成' : generation?.status === 'completed' ? '生成完成' : generation ? '正在生成桌宠' : '生成专属桌宠' }}
           </text>
           <button class="text-button" @tap="closeGeneration">关闭</button>
         </view>
@@ -589,12 +670,9 @@ function signOut() {
         </view>
 
         <view v-if="!generation" class="generate-pet-steps">
-          <text class="generate-step-line">将生成「正面坐着呼吸」与「坐着舔前爪」两套 6 帧动作，约需 1–3 分钟。</text>
+          <text class="generate-step-line">将生成「正面坐着呼吸」与「{{ generatingPet.species === 'dog' ? '坐着抬爪打招呼' : '坐着舔前爪' }}」两套 6 帧动作，约需 1–3 分钟。</text>
           <text class="generate-step-tip">档案封面照会发送给生图服务用于本次生成，生成的动作图保存在你的账号素材中。</text>
-          <text v-if="!deskPetCapabilities.generate" class="generate-step-tip">桌宠生图服务暂未开放，请稍后再试。</text>
-          <text v-else class="generate-step-tip">
-            今日还可生成 {{ Math.max(0, deskPetCapabilities.dailyLimit - (deskPetCapabilities.used || 0)) }} 次
-          </text>
+          <text class="generate-step-tip">{{ generationNote }}{{ canGenerateDeskPet ? '成功生成占用 1 个名额，删除后不返还。' : '' }}</text>
           <text v-if="generationError" class="error" role="status">{{ generationError }}</text>
         </view>
 
@@ -609,32 +687,35 @@ function signOut() {
           <text v-if="generation.status === 'failed'" class="error" role="status">
             {{ generationError || generation.error }}
           </text>
+          <text v-else-if="generationError" class="error" role="status">{{ generationError }}</text>
           <text v-else class="sub generate-progress-hint">生成期间可以关闭窗口，完成后会自动切换为这只宠物的桌宠。</text>
+          <text v-if="generation.status === 'failed'" class="generate-step-tip">{{ generationNote }}</text>
         </view>
 
         <view class="generate-modal-actions">
           <template v-if="!generation">
             <button v-if="!generatingPet.avatarAssetId" class="primary" @tap="openPetArchive(generatingPet.id)">
-              去宠物手帐上传封面照
+              去相册设置封面照
             </button>
             <button
               v-else
               class="primary"
-              :disabled="!deskPetCapabilities.generate || generationBusy"
+              :disabled="!canGenerateDeskPet || generationBusy || petsLoading"
               :loading="generationBusy"
-              @tap="startGeneration"
+              @tap="startGeneration()"
             >
               开始生成
             </button>
-            <button class="small" @tap="closeGeneration">先用默认橘猫</button>
+            <button class="small" @tap="closeGeneration">暂不生成</button>
           </template>
           <template v-else>
             <button v-if="generation.status === 'completed'" class="primary" @tap="finishGeneration(generation)">
               使用这只桌宠
             </button>
-            <button v-else-if="generation.status === 'failed'" class="primary" :disabled="generationBusy" @tap="retryGeneration">
-              重新生成
-            </button>
+            <template v-else-if="generation.status === 'failed'">
+              <button v-if="canGenerateDeskPet" class="primary" :disabled="generationBusy || petsLoading" @tap="retryGeneration">重试</button>
+              <button v-else class="small" @tap="closeGeneration">关闭</button>
+            </template>
             <button v-else class="small" @tap="closeGeneration">后台生成，先关闭</button>
           </template>
         </view>
@@ -765,6 +846,17 @@ function signOut() {
   background: var(--accent);
   color: var(--ink);
 }
+.desk-pet-membership {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: #fff6e5;
+}
+.membership-title { font-size: 14px; font-weight: 750; color: #76541c; }
+.desk-pet-membership .sub { margin-top: 4px; line-height: 1.55; }
+.desk-pet-limits { margin: 8px 0; padding: 8px 10px; background: var(--paper); border-radius: 10px; }
+.quota-summary { color: var(--accent-ink); font-size: 13px; font-weight: 750; }
+.membership-support { margin-top: 9px; }
 
 .desk-pet-picker-head {
   display: flex;
@@ -802,7 +894,8 @@ function signOut() {
   border-color: var(--border);
   background: var(--accent-wash);
 }
-.desk-pet-tile-custom { position: relative; }
+.desk-pet-tile-custom { position: relative; min-width: 0; }
+.desk-pet-tile-custom .desk-pet-tile { width: 100%; height: 100%; }
 .desk-pet-delete {
   position: absolute;
   top: 4px;
@@ -946,7 +1039,7 @@ function signOut() {
 }
 .generate-progress-hint { margin-top: 8px; line-height: 1.5; }
 
-.generate-pet-modal { max-width: 360px; padding: 16px; border-radius: 18px; }
+.generate-pet-modal { max-width: 360px; max-height: 90vh; overflow-y: auto; padding: 16px; border-radius: 18px; }
 .generate-modal-title { margin: 0; font-size: 17px; }
 .generate-pet-summary {
   display: flex;

@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import test from 'node:test'
 import sharp from 'sharp'
+import { qualificationIds } from '../../shared/institutions.mjs'
 import { createApp } from '../src/app.js'
 import { config } from '../src/config.js'
 import { db, rows } from '../src/db.js'
@@ -80,7 +81,9 @@ test('store permissions, concurrent policy edits, automatic grant switching and 
     const hospital = await approve('petHospital'), clinic = await approve('petClinic')
     const initial = await snapshot()
     assert.match(initial.version, /^[a-f0-9]{64}$/)
-    assert.equal(initial.types.length, 8)
+    assert.deepEqual(initial.types.map((type: { id: string }) => type.id), qualificationIds)
+    const routeGrants = initial.rules.filter((rule: Rule) => rule.action === 'place' && rule.enabled)
+    assert.deepEqual(routeGrants.map((rule: Rule) => rule.type), ['petLogistics'])
     const action = 'ambassador'
     const original = initial.rules.filter((r: Rule) =>
       r.action === action && ['petHospital', 'petClinic'].includes(r.type)) as Rule[]

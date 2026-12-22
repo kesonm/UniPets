@@ -196,8 +196,8 @@ test('WeChat code exchange, concurrent registration and private pet sessions', a
     assert.deepEqual(initialDeskPet.deskPet, { petId: 'system-tabby-cat', enabled: true })
     assert.equal(initialDeskPet.capabilities.generate, false)
     assert.deepEqual(
-      (await request('/desktop/miniapp', 'PUT', { petId: 'system-ragdoll-cat', enabled: false }, again.data.token)).data,
-      { deskPet: { petId: 'system-ragdoll-cat', enabled: false } },
+      (await request('/desktop/miniapp', 'PUT', { petId: 'system-ragdoll-cat', enabled: false }, again.data.token)).data.deskPet,
+      { petId: 'system-ragdoll-cat', enabled: false },
     )
     assert.deepEqual((await request('/desktop/miniapp', 'GET', undefined, again.data.token)).data.deskPet, {
       petId: 'system-ragdoll-cat', enabled: false,

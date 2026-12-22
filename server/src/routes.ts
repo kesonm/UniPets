@@ -7,14 +7,14 @@ import { defaultDeskPetId, isSystemDeskPetId, parseCustomDeskPetId } from '../..
 import { db, rows, transaction } from './db.js'
 import { config } from './config.js'
 import { HttpError } from './errors.js'
-import { assetSelect, ownedAsset, ownedPet, removeFile, saveImage, storagePath, type Asset } from './assets.js'
+import { assetSelect, isDeskSprite, ownedAsset, ownedPet, removeFile, saveImage, storagePath, type Asset } from './assets.js'
+import { requireDeskPetMembership } from './desk-pet-membership.js'
 import { createDeskPetGeneration, deleteDeskPetGeneration, deskPetCapabilities, getDeskPetGeneration, getPetDeskSpec, listDeskPetProfiles } from './desk-pet-generation.js'
 // import { generationRouter } from './generation-routes.js'
 import { checkVideoTools, supportsMotionVideo, VIDEO_FPS } from './video.js'
 import { supportsForegroundRemoval } from './foreground.js'
 import { getMotionAssets, getMotionClipSteps, getMotionPoses } from './motion-batches.js'
-import { issuePetIdentity, type NosePrint } from './pet-identity.js'
-import { availableNosePrintSpecies, readNosePrint } from './pet-nose-print.js'
+import { identityRouter } from './pet-identity-routes.js'
 import { renderIdentityCode } from './identity-codes.js'
 const uuid = z.string().uuid()
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式不正确').refine(value => {
@@ -31,7 +31,6 @@ const petSelect = "p.id,p.name,p.species,p.breed,DATE_FORMAT(p.birthday,'%Y-%m-%
 const listPets = (userId: string) => rows(`SELECT ${petSelect} FROM pets p WHERE p.user_id=? ORDER BY p.created_at DESC`, [userId])
 const identityPetQuery = 'SELECT p.species,i.identity_number AS identityNumber FROM pets p LEFT JOIN pet_identities i ON i.pet_id=p.id WHERE p.id=? AND p.user_id=?'
 type IdentityPet = { species:z.infer<typeof petSchema>['species']; identityNumber:string|null }
-const nosePhoto = z.object({ nosePrintImage:z.string().min(1,'请上传宠物鼻纹照片').max(12 * 1024 * 1024) })
 const maxPets = 3
 export const apiRouter = Router()
 // 暂停 AI 生图和动作生成，保留历史接口实现及素材读取。
@@ -44,7 +43,7 @@ apiRouter.get('/dashboard', async (req, res) => {
 })
 apiRouter.get('/pets', async (req, res) => res.json({ pets: await listPets(req.user.id) }))
 
-async function createPetRecord(owner:string,data:z.infer<typeof petSchema>,nose?:NosePrint) {
+async function createPetRecord(owner:string,data:z.infer<typeof petSchema>) {
   if (data.avatarAssetId) throw new HttpError(400, '请先创建宠物，再设置封面')
   const id = randomUUID()
   await transaction(async conn => {
@@ -52,7 +51,6 @@ async function createPetRecord(owner:string,data:z.infer<typeof petSchema>,nose?
     const [[count]] = await conn.execute<(RowDataPacket & {count:number})[]>('SELECT COUNT(*) AS count FROM pets WHERE user_id=?', [owner])
     if (count.count>=maxPets) throw new HttpError(409, '每个账号最多保留 3 个宠物档案')
     await conn.execute('INSERT INTO pets (id,user_id,name,species,breed,birthday,gender,notes) VALUES (?,?,?,?,?,?,?,?)', [id,owner,data.name,data.species,data.breed,data.birthday,data.gender,data.notes])
-    if (nose) await issuePetIdentity(conn,id,nose)
   })
   return (await listPets(owner)).find(pet=>pet.id===id)
 }
@@ -61,34 +59,9 @@ apiRouter.post('/pets', async (req, res) => {
   const pet=await createPetRecord(req.user.id,petSchema.parse(req.body))
   res.status(201).json({pet})
 })
-apiRouter.get('/pets/identity', async (_req,res) => {
-  res.json({species:await availableNosePrintSpecies()})
-})
-apiRouter.post('/pets/identity', async (req,res) => {
-  const {nosePrintImage,...data}=petSchema.merge(nosePhoto).parse(req.body)
-  const [count]=await rows<{count:number}>('SELECT COUNT(*) AS count FROM pets WHERE user_id=?',[req.user.id])
-  if (count.count>=maxPets) throw new HttpError(409,'每个账号最多保留 3 个宠物档案')
-  const nose=await readNosePrint(data.species,nosePrintImage)
-  const pet=await createPetRecord(req.user.id,data,nose)
-  res.status(201).json({pet})
-})
-apiRouter.post('/pets/:id/identity', async (req,res) => {
-  const id=uuid.parse(req.params.id), owner=req.user.id
-  const {nosePrintImage}=nosePhoto.parse(req.body)
-  const [pet]=await rows<IdentityPet>(identityPetQuery,[id,owner])
-  if (!pet) throw new HttpError(404,'宠物不存在')
-  if (!pet.identityNumber) {
-    const nose=await readNosePrint(pet.species,nosePrintImage)
-    await transaction(async conn=>{
-      await conn.execute('SELECT id FROM users WHERE id=? FOR UPDATE',[owner])
-      const [[current]]=await conn.execute<(RowDataPacket & IdentityPet)[]>(identityPetQuery,[id,owner])
-      if (!current) throw new HttpError(404,'宠物不存在')
-      if (current.identityNumber) return
-      if (current.species!==pet.species) throw new HttpError(409,'宠物类型已更新，请重新打开档案登记')
-      await issuePetIdentity(conn,id,nose)
-    })
-  }
-  res.json({pet:(await listPets(owner)).find(item=>item.id===id)})
+apiRouter.use('/pets/identity',identityRouter())
+apiRouter.post(['/pets/identity','/pets/:id/identity'],()=>{
+  throw new HttpError(410,'请更新客户端后使用多张照片登记宠物身份')
 })
 apiRouter.get('/pets/:id/identity/codes/:kind', async (req,res) => {
   const id=uuid.parse(req.params.id)
@@ -131,6 +104,10 @@ apiRouter.delete('/pets/:id', async (req, res) => {
       [req.user.id,id],
     )
     if (paid) throw new HttpError(409, '宠物关联了付费课程，请先联系客服处理课程权益')
+    const [[generating]] = await conn.execute<RowDataPacket[]>(
+      "SELECT id FROM desk_pet_generations WHERE user_id=? AND pet_id=? AND status IN ('queued','running') LIMIT 1",
+      [req.user.id, id])
+    if (generating) throw new HttpError(409, '桌宠正在生成，请稍后再删除宠物')
     if (res.locals.generationEnabled) {
       const [active]: any = await conn.execute("SELECT id FROM generation_jobs WHERE pet_id=? AND status IN ('queued','running')", [id])
       if (active.length) throw new HttpError(409, '请等待该宠物的生成任务结束后再删除')
@@ -147,7 +124,7 @@ apiRouter.get('/assets', async (req, res) => {
   const includePostAssets = req.query.includePostAssets === '1'
   res.json({
     assets: await rows(
-      `SELECT ${assetSelect} FROM assets WHERE user_id=?${includePostAssets ? '' : " AND purpose='album'"}${petId ? ' AND pet_id=?' : ''}${kind ? ' AND kind=?' : ''} ORDER BY created_at DESC,id DESC LIMIT 500`,
+      `SELECT ${assetSelect} FROM assets WHERE user_id=? AND (action IS NULL OR action NOT IN ('desk_breathe','desk_lick_paw'))${includePostAssets ? '' : " AND purpose='album'"}${petId ? ' AND pet_id=?' : ''}${kind ? ' AND kind=?' : ''} ORDER BY created_at DESC,id DESC LIMIT 500`,
       [req.user.id, ...(petId ? [petId] : []), ...(kind ? [kind] : [])],
     ),
   })
@@ -186,6 +163,11 @@ apiRouter.delete('/assets/:id', async (req, res) => {
   const file = await transaction(async conn => {
     await conn.execute('SELECT id FROM users WHERE id=? FOR UPDATE', [req.user.id])
     const asset = await ownedAsset(req.user.id, id)
+    if (isDeskSprite(asset.action)) throw new HttpError(409, '请在我的桌宠中删除整套动作')
+    const [[deskPet]] = await conn.execute<RowDataPacket[]>(
+      "SELECT id FROM desk_pet_generations WHERE user_id=? AND reference_asset_id=? AND status<>'failed' LIMIT 1",
+      [req.user.id, id])
+    if (deskPet) throw new HttpError(409, '这张照片用于生成桌宠，请先在我的桌宠中删除对应桌宠')
     const [active] = await conn.execute<RowDataPacket[]>(`SELECT j.id FROM generation_jobs j LEFT JOIN generation_jobs batch ON batch.id=j.batch_id
       WHERE j.user_id=? AND (j.status IN ('queued','running') OR batch.status IN ('queued','running'))
         AND (j.reference_asset_id=? OR j.end_asset_id=? OR j.reused_asset_id=? OR (j.batch_id IS NOT NULL AND j.id=?)
@@ -303,6 +285,7 @@ apiRouter.put('/desktop', async (req, res) => {
   for (const id of [data.idleAssetId,data.happyAssetId,data.walkAssetId,data.sleepAssetId]) {
     if (!id) continue
     const asset = await ownedAsset(req.user.id, id)
+    if (isDeskSprite(asset.action)) throw new HttpError(400, '请在小程序我的桌宠中设置此动作')
     if (asset.petId !== data.petId) throw new HttpError(400, '动作素材必须属于当前宠物')
   }
   await db.execute('UPDATE desktop_profiles SET pet_id=?,size=?,enabled=?,idle_asset_id=?,happy_asset_id=?,walk_asset_id=?,sleep_asset_id=? WHERE user_id=?', [data.petId,data.size,data.enabled,data.idleAssetId,data.happyAssetId,data.walkAssetId,data.sleepAssetId,req.user.id])
@@ -339,21 +322,26 @@ apiRouter.get('/desktop/miniapp/generations/:id', async (req, res) => {
 apiRouter.delete('/desktop/miniapp/generations/:id', async (req, res) => {
   res.json(await deleteDeskPetGeneration(req.user.id, uuid.parse(req.params.id)))
 })
+async function miniappDeskPetSettings(userId: string) {
+  const [[profile], capabilities] = await Promise.all([
+    rows<{ petId: string; enabled: number }>(
+      'SELECT miniapp_pet_id AS petId, miniapp_enabled AS enabled FROM desktop_profiles WHERE user_id=?', [userId]),
+    deskPetCapabilities(userId),
+  ])
+  const petId = capabilities.membership.active ? await resolveMiniappDeskPetId(userId, profile?.petId) : defaultDeskPetId
+  return { deskPet: { petId, enabled: profile ? Boolean(profile.enabled) : true }, capabilities }
+}
 apiRouter.get('/desktop/miniapp', async (req, res) => {
-  const [profile] = await rows<{ petId: string; enabled: number }>(
-    'SELECT miniapp_pet_id AS petId, miniapp_enabled AS enabled FROM desktop_profiles WHERE user_id=?',
-    [req.user.id],
-  )
-  const petId = await resolveMiniappDeskPetId(req.user.id, profile?.petId)
-  res.json({ deskPet: { petId, enabled: profile ? Boolean(profile.enabled) : true }, capabilities: deskPetCapabilities() })
+  res.json(await miniappDeskPetSettings(req.user.id))
 })
 apiRouter.put('/desktop/miniapp', async (req, res) => {
   const data = z.object({
     petId: z.string().trim().min(1).max(64).optional(),
     enabled: z.boolean().optional(),
-  }).refine(value => value.petId !== undefined || value.enabled !== undefined, '请提供要更新的桌宠设置').parse(req.body)
+  }).strict().refine(value => value.petId !== undefined || value.enabled !== undefined, '请提供要更新的桌宠设置').parse(req.body)
   let nextPetId: string | undefined
   if (data.petId !== undefined) {
+    if (data.petId !== defaultDeskPetId) await requireDeskPetMembership(req.user.id)
     if (isSystemDeskPetId(data.petId)) {
       nextPetId = data.petId
     } else {
@@ -368,16 +356,11 @@ apiRouter.put('/desktop/miniapp', async (req, res) => {
       nextPetId = data.petId
     }
   }
-  const [existing] = await rows<{ petId: string; enabled: number }>(
-    'SELECT miniapp_pet_id AS petId, miniapp_enabled AS enabled FROM desktop_profiles WHERE user_id=?',
-    [req.user.id],
-  )
-  const petId = nextPetId ?? await resolveMiniappDeskPetId(req.user.id, existing?.petId)
-  const enabled = data.enabled ?? (existing ? Boolean(existing.enabled) : true)
+  // An enabled-only update must not overwrite a temporarily locked selection.
   await db.execute(
     `INSERT INTO desktop_profiles (user_id, miniapp_pet_id, miniapp_enabled) VALUES (?, ?, ?)
-     ON DUPLICATE KEY UPDATE miniapp_pet_id=VALUES(miniapp_pet_id), miniapp_enabled=VALUES(miniapp_enabled)`,
-    [req.user.id, petId, enabled],
+     ON DUPLICATE KEY UPDATE miniapp_pet_id=COALESCE(?,miniapp_pet_id), miniapp_enabled=COALESCE(?,miniapp_enabled)`,
+    [req.user.id, nextPetId ?? defaultDeskPetId, data.enabled ?? true, nextPetId ?? null, data.enabled ?? null],
   )
-  res.json({ deskPet: { petId, enabled } })
+  res.json(await miniappDeskPetSettings(req.user.id))
 })

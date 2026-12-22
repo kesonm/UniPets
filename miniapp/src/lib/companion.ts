@@ -85,6 +85,7 @@ const blockedRoutes = new Set([
   'pages/pet-edit/index',
   'pages/stores/index',
   'pkg-channels/store-jobs/index',
+  'pkg-identity/scan/index',
 ])
 
 let bubbleTimer: ReturnType<typeof setTimeout> | undefined

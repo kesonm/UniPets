@@ -2,7 +2,8 @@ import { Router } from 'express'
 import type { RowDataPacket } from 'mysql2/promise'
 import { z } from 'zod'
 import { pickCompanionMessage, shanghaiDate, shanghaiHour, timeOfDay } from '../../shared/companion.mjs'
-import { getSystemDeskPet, isSystemDeskPetId, parseCustomDeskPetId } from '../../shared/desk-pets.mjs'
+import { defaultDeskPetId, getSystemDeskPet, isSystemDeskPetId, parseCustomDeskPetId } from '../../shared/desk-pets.mjs'
+import { requireDeskPetMembership } from './desk-pet-membership.js'
 import { ownedPet } from './assets.js'
 import { rows } from './db.js'
 import { HttpError } from './errors.js'
@@ -25,6 +26,7 @@ interface CompanionPet {
 }
 
 async function companionPet(userId: string, deskPetId: string): Promise<CompanionPet> {
+  if (deskPetId !== defaultDeskPetId) await requireDeskPetMembership(userId)
   if (isSystemDeskPetId(deskPetId)) {
     const pet = getSystemDeskPet(deskPetId)
     return { name: pet.name, species: pet.species === 'dog' ? 'dog' : 'cat', days: null, birthday: false }

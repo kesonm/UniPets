@@ -4,6 +4,8 @@ import { z } from 'zod'
 import { rows, transaction } from './db.js'
 import { HttpError } from './errors.js'
 import { storePublicId } from './store-identity.js'
+import { deskPetGrants, grantDeskPetMembership, revokeDeskPetGrant } from './desk-pet-membership.js'
+import { deskPetCapabilities } from './desk-pet-generation.js'
 
 export const membersRouter = Router()
 const uuid = z.string().uuid()
@@ -48,7 +50,8 @@ membersRouter.get('/users/:id', async (req, res) => {
     [userId],
   )
   if (!record) throw notFound()
-  const [summary, pets, partners, orders, ledger] = await Promise.all([
+  const canManageDeskPet = res.locals.level === 'admin'
+  const [summary, pets, partners, orders, ledger, deskPets, grants] = await Promise.all([
     purchaseSummary(userId),
     rows(
       `SELECT p.name,p.species,i.identity_number AS identityNumber FROM pets p
@@ -62,8 +65,21 @@ membersRouter.get('/users/:id', async (req, res) => {
       WHERE user_id=? AND currency='points' ORDER BY created_at DESC,id DESC LIMIT 10`,
       [userId],
     ),
+    deskPetCapabilities(userId),
+    canManageDeskPet ? deskPetGrants(userId) : [],
   ])
-  res.json({ record, summary, pets, partners, orders, ledger })
+  const deskPetMembership = { ...deskPets.membership, generated: deskPets.generated, generationLimit: deskPets.generationLimit }
+  res.json({ record, summary, pets, partners, orders, ledger, deskPetMembership, canManageDeskPet, deskPetGrants: grants })
+})
+
+membersRouter.post('/users/:id/desk-pet/grants', async (req, res) => {
+  if (res.locals.level !== 'admin') throw new HttpError(403, '仅管理员可开通桌宠会员')
+  res.json(await grantDeskPetMembership(uuid.parse(req.params.id), req.user.id, req.body))
+})
+
+membersRouter.post('/users/:id/desk-pet/grants/:grantId/revoke', async (req, res) => {
+  if (res.locals.level !== 'admin') throw new HttpError(403, '仅管理员可撤销桌宠会员')
+  res.json(await revokeDeskPetGrant(uuid.parse(req.params.id), uuid.parse(req.params.grantId), req.user.id, req.body))
 })
 
 membersRouter.post('/users/:id/points', async (req, res) => {
@@ -123,7 +139,8 @@ membersRouter.get('/pets/:id', async (req, res) => {
     `SELECT p.name,p.species,p.breed,p.gender,p.created_at AS createdAt,
     DATE_FORMAT(p.birthday,'%Y-%m-%d') AS birthday,u.display_name AS owner,${publicId} AS ownerId,
     i.identity_number AS publicId,i.issued_at AS issuedAt,
-    CASE WHEN c.pet_id IS NOT NULL THEN '猫鼻纹' WHEN d.pet_id IS NOT NULL THEN '犬鼻纹'
+    CASE WHEN COALESCE(c.feature_version,d.feature_version)='opencv-orb-v1' THEN '单张鼻纹（待补录）'
+      WHEN c.pet_id IS NOT NULL THEN '猫脸与鼻纹' WHEN d.pet_id IS NOT NULL THEN '犬鼻纹'
       WHEN i.feature_version IS NOT NULL THEN '历史登记' ELSE '未登记' END AS registration,
     COALESCE(c.feature_version,d.feature_version,i.feature_version) AS version
     FROM pets p JOIN users u ON u.id=p.user_id LEFT JOIN pet_identities i ON i.pet_id=p.id

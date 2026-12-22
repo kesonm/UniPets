@@ -20,8 +20,12 @@
 | POST | /auth/password | currentPassword, newPassword；撤销所有会话 |
 | GET | /dashboard | 当前账号的档案、素材、记忆统计，`generationEnabled` 为 `false` |
 | GET / POST | /pets | 列出本人档案 / 新建普通档案，必填 `name`、`species`，每个账号最多 3 份 |
-| GET / POST | /pets/identity | 查询已配置的识别物种 / 上传 `nosePrintImage` 并创建档案和数字身份证 |
-| POST | /pets/:id/identity | 上传 `nosePrintImage`，为已有档案登记鼻纹并签发身份证 |
+| GET | /pets/identity | 返回已启用的 `species`、`scanVersion: 2` 和本人待补录的 `legacyPetIds` |
+| POST | /pets/identity/scans | 提交 `species`（dog 或 cat）与 `mode`。enroll 登记、upgrade 补录、verify 核验须传本人 `petId`，identify 查找本人宠物须省略。返回 `scanId`、`requiredFrames`、`expiresAt` |
+| POST | /pets/identity/scans/:scanId/frames | 逐张提交 `nosePrintImage`（JPG/PNG/WebP data URL，解码后最多 8 MB）。返回 `accepted`、`requiredFrames`、`ready` 和可选的 `feedback`，不合格的照片不计数 |
+| POST | /pets/identity/scans/:scanId/finish | 收齐后发送 `{}`。成功为 enrolled、upgraded、verified 或 identified，并返回本人 `pet` 的 id、name、identityNumber。duplicate、ambiguous、no_match、recapture 只返回状态和提示 |
+| DELETE | /pets/identity/scans/:scanId | 发送 `{}` 取消未完成的扫描，成功返回 204。每个账号在同一进程只保留一次扫描，5 分钟过期 |
+| POST | /pets/identity 或 /pets/:id/identity | 旧单图入口返回 410。新建时先 POST /pets 保存档案，再[扫描登记](pet-identity.md) |
 | GET | /pets/:id/identity/codes/:kind | 下载已签发的本人宠物身份证号编码图片。`kind` 为 `barcode` 或 `qrcode`，响应为 PNG |
 | PUT 或 PATCH / DELETE | /pets/:id | 编辑完整档案 / 删除档案及关联素材、任务、记忆 |
 | GET | /assets?petId=&kind= | 本人资产列表，最多 500 个 |
@@ -133,13 +137,21 @@
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | /desktop/miniapp | 当前桌宠设置；`capabilities.generate` 表示生成是否启用 |
-| GET | /desktop/miniapp/pets | 宠物档案列表及各自最近一次生成状态 |
+| GET / PUT | /desktop/miniapp | 当前桌宠设置、会员和名额。PUT 仅接受 `enabled` 和 `petId`，只改开关时保留原桌宠选择 |
+| GET | /desktop/miniapp/pets | 宠物档案、各宠物的可用桌宠或生成进度、会员和提交额度 |
 | GET | /desktop/miniapp/pet/:petId | 已生成的两套动作、素材 ID 与 3×2×6 帧参数 |
 | POST | /desktop/miniapp/generations | 入队生成，提交 `petId` 和可选 `assetId`（必须是该宠物的照片）；返回 202 和 `generation` |
 | GET | /desktop/miniapp/generations/:id | 查询 `status`、`stage`、`error`；完成后返回 `actions` |
+| DELETE | /desktop/miniapp/generations/:id | 删除该宠物整套桌宠及生成记录，保留照片和已用名额。过期也允许清理 |
+| GET | /admin/members/users/:id | 返回 `deskPetMembership`、`canManageDeskPet` 和仅管理员可见的开通流水 `deskPetGrants` |
+| POST | /admin/members/users/:id/desk-pet/grants | 管理员核款后提交 `months`（1 或 12）、`amountCents`（正整数）、`paymentRef`、`confirmed:true`。同一流水重复提交不延长有效期 |
+| POST | /admin/members/users/:id/desk-pet/grants/:grantId/revoke | 管理员填写 `reason` 撤销最后一笔未到期权益，不发起退款 |
 
-生成状态为 `queued → running → completed / failed`，阶段为 `anchor`（正面坐姿）、`actions`（呼吸/舔爪）、`compose`（去背景与基线对齐）。每只宠物约 3 次生图调用，24 小时默认最多 2 次；同一封面素材生成成功后直接复用，不重复计费。未设置 `PETCLOUD_DESK_PET_GENERATION=1` 时创建接口返回 503；生成失败保留原桌宠，不自动重试。
+`capabilities.membership` 含 `status`（trial、paid、expired）、`active`、`trialEndsAt`、`paidUntil`、`expiresAt`、`serverTime`。时间均为 UTC ISO 字符串。试用和付费均按北京时间的自然月计算，试用期内续费可通过 `paidUntil` 查看顺延后的截止时间。服务端在到期时立即限制自定义桌宠、动作图下载和新任务，返回默认橘猫。
+
+`capabilities.generated / generationLimit` 为账号累计成功次数和上限（3），跨试用和付费期共用，删除、续费不重置。仅列表另含滚动 24 小时入队次数 `used`，由 `dailyLimit` 限制（默认 2）。客户端应同时判断 `generate` 和当日剩余次数。成功记录可按相同封面复用，不重复扣减。未开通权益、总名额用尽、短期提交超限、服务关闭分别返回 403、409、429、503。
+
+生成状态为 `queued → running → completed / failed`，阶段为 `anchor`（正面坐姿）、`actions`（呼吸和舔爪或抬爪）、`compose`（去背景与基线对齐）。通常每个任务调用生图接口 3 次，每次调用前重新核验会员。生成失败保留原桌宠，不自动重试。
 
 ## 桌宠陪伴
 

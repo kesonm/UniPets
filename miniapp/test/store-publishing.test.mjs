@@ -18,14 +18,16 @@ const paths = new Set([
 const store = { storeId: 'shop-1', storeName: '测试门店', enabled: true }
 const actions = [...basicActions, ...businessActions.map(action => action.id)]
 
-test('All 256 combinations of the eight grants produce one authorized editor per action', () => {
-  assert.equal(qualificationIds.length, 8)
-  for (let mask = 0; mask < 256; ++mask) {
+const combinationCount = 2 ** qualificationIds.length
+test(`All ${combinationCount} qualification combinations produce one authorized editor per action`, () => {
+  for (let mask = 0; mask < combinationCount; ++mask) {
     const types = qualificationIds.filter((_, i) => mask & (1 << i))
     const permissions = [...basicActions, ...initialPermissions.filter(cell => cell.enabled && types.includes(cell.type)).map(cell => cell.action)]
     const publisher = { ...store, permissions }
     const allowed = new Set(permissions)
     const options = storePublicationOptions(publisher)
+    assert.equal(canPublish(publisher, 'place'), types.includes('petLogistics'), types.join())
+    assert.equal(canPublish(publisher, 'nearby'), types.includes('serviceAgency'), types.join())
     assert.equal(options.length, allowed.size, types.join())
     assert.deepEqual(new Set(options.map(option => option.action)), allowed)
     assert.deepEqual(options, storePublicationOptions({ ...publisher, permissions: [...permissions].reverse() }))
@@ -93,6 +95,8 @@ test('Storefront filters never send visitors to an unrelated editor', () => {
   assert.deepEqual(results('jobs', 'part-time'), ['job'])
   assert.deepEqual(results('goods', 'toys'), ['goods'])
   assert.deepEqual(results('services', 'grooming'), ['nearby'])
+  assert.deepEqual(results('logistics', 'place'), ['place'])
+  assert.deepEqual(results('travel', 'place'), [])
   assert.deepEqual(results('charity', 'not-a-template'), [])
 })
 

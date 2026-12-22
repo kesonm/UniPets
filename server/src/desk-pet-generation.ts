@@ -4,12 +4,13 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
+import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import sharp from 'sharp'
-import { discardAsset, ownedAsset, ownedPet, removeFile, saveDeskSprite, storagePath } from './assets.js'
+import { assetSelect, discardAsset, ownedAsset, ownedPet, removeFile, saveDeskSprite, storagePath, type Asset } from './assets.js'
 import { customDeskPetId, defaultDeskPetId } from '../../shared/desk-pets.mjs'
 import { config, projectRoot } from './config.js'
 import { db, rows, transaction } from './db.js'
+import { getDeskPetMembership, requireDeskPetMembership } from './desk-pet-membership.js'
 import { HttpError } from './errors.js'
 
 const execFileAsync = promisify(execFile)
@@ -17,6 +18,7 @@ const frameCount = 6
 const columns = 3
 const rowCount = 2
 const fps = 4
+const generationLimit = 3
 
 export type DeskPetGenerationStatus = 'queued' | 'running' | 'completed' | 'failed'
 export type DeskPetGenerationStage = 'queued' | 'anchor' | 'actions' | 'compose' | 'completed' | 'failed'
@@ -68,12 +70,19 @@ const generationSelect = `g.id,g.pet_id AS petId,g.user_id AS userId,g.reference
   g.created_at AS createdAt,g.updated_at AS updatedAt,g.completed_at AS completedAt`
 const generationFrom = 'FROM desk_pet_generations g JOIN pets p ON p.id=g.pet_id'
 
+// Keep the same action key for companion playback on both species.
+function pawAction(species: string) {
+  return species === 'dog'
+    ? { label: '坐着抬爪打招呼', shortLabel: '抬爪' }
+    : { label: '坐着舔前爪', shortLabel: '舔前爪' }
+}
+
 function actionsFor(row: GenerationRow): GeneratedDeskPetAction[] {
   if (!row.breatheAssetId || !row.lickAssetId) return []
   return [
     { key: 'breathe', label: '正面坐着呼吸', shortLabel: '呼吸', assetId: row.breatheAssetId,
       frames: frameCount, columns, rows: rowCount, fps, repeats: 2 },
-    { key: 'lick_paw', label: '坐着舔前爪', shortLabel: '舔前爪', assetId: row.lickAssetId,
+    { key: 'lick_paw', ...pawAction(row.species), assetId: row.lickAssetId,
       frames: frameCount, columns, rows: rowCount, fps, repeats: 1 },
   ]
 }
@@ -93,14 +102,42 @@ function serialize(row: GenerationRow): DeskPetGeneration {
 }
 
 export function deskPetGenerationAvailable() {
-  return config.deskPetGeneration && Boolean(config.imageKey)
+  return config.deskPetGeneration && Boolean(config.imageKey.trim())
 }
 
-export function deskPetCapabilities() {
+export async function deskPetCapabilities(userId: string) {
+  const [membership, generated] = await Promise.all([
+    getDeskPetMembership(userId),
+    completedDeskPets(userId),
+  ])
   return {
-    generate: deskPetGenerationAvailable(),
+    generate: deskPetGenerationAvailable() && membership.active && generated < generationLimit,
     dailyLimit: config.deskPetDailyLimit,
+    generationLimit,
+    generated,
+    membership,
   }
+}
+
+// Successful generations count across trial, renewal, and deletion. Failed attempts only
+// count toward the rolling 24-hour request limit.
+async function completedDeskPets(userId: string, conn: PoolConnection | typeof db = db) {
+  const [[usage]] = await conn.execute<RowDataPacket[]>(
+    'SELECT COUNT(*) AS count FROM desk_pet_usage WHERE user_id=? AND completed=TRUE', [userId])
+  return Number(usage.count)
+}
+
+async function requireGenerationSlot(userId: string, conn?: PoolConnection) {
+  if (await completedDeskPets(userId, conn) >= generationLimit) {
+    throw new HttpError(409, `每个账号最多生成 ${generationLimit} 个桌宠，名额已用完`)
+  }
+}
+
+async function recentDeskPetUsage(userId: string, conn: PoolConnection | typeof db = db) {
+  const [[usage]] = await conn.execute<RowDataPacket[]>(
+    'SELECT COUNT(*) AS count FROM desk_pet_usage WHERE user_id=? AND created_at>=UTC_TIMESTAMP(3)-INTERVAL 1 DAY',
+    [userId])
+  return Number(usage.count)
 }
 
 async function generationRow(userId: string, id: string) {
@@ -112,10 +149,12 @@ async function generationRow(userId: string, id: string) {
 export async function getDeskPetGeneration(userId: string, id: string): Promise<DeskPetGeneration> {
   const row = await generationRow(userId, id)
   if (!row) throw new HttpError(404, '桌宠生成记录不存在')
+  if (row.status === 'completed') await requireDeskPetMembership(userId)
   return serialize(row)
 }
 
 export async function getPetDeskSpec(userId: string, petId: string) {
+  await requireDeskPetMembership(userId)
   const pet = await ownedPet(userId, petId)
   const [row] = await rows<GenerationRow>(`SELECT ${generationSelect} ${generationFrom}
     WHERE g.user_id=? AND g.pet_id=? AND g.status='completed'
@@ -132,6 +171,7 @@ export async function getPetDeskSpec(userId: string, petId: string) {
 
 export async function deleteDeskPetGeneration(userId: string, id: string) {
   const files = await transaction(async conn => {
+    await conn.execute('SELECT id FROM users WHERE id=? FOR UPDATE', [userId])
     const [targets] = await conn.execute<(RowDataPacket & { petId:string })[]>(
       'SELECT pet_id AS petId FROM desk_pet_generations WHERE id=? AND user_id=? FOR UPDATE', [id, userId])
     const target = targets[0]
@@ -171,19 +211,21 @@ export async function deleteDeskPetGeneration(userId: string, id: string) {
 }
 
 export async function listDeskPetProfiles(userId: string) {
-  const [pets, generations, used] = await Promise.all([
+  const [pets, generations, capabilities, used] = await Promise.all([
     rows<{ id:string; name:string; species:string; breed:string; avatarAssetId:string|null; createdAt:Date }>(
       `SELECT id,name,species,breed,avatar_asset_id AS avatarAssetId,created_at AS createdAt
        FROM pets WHERE user_id=? ORDER BY created_at DESC,id DESC`, [userId]),
     rows<{ id:string; petId:string; status:DeskPetGenerationStatus; stage:DeskPetGenerationStage; error:string|null; createdAt:Date }>(
-      `SELECT id,pet_id AS petId,status,stage,error,created_at AS createdAt
-       FROM desk_pet_generations WHERE user_id=? ORDER BY created_at DESC LIMIT 100`, [userId]),
-    rows<{ count:number }>(
-      'SELECT COUNT(*) AS count FROM desk_pet_generations WHERE user_id=? AND created_at>=UTC_TIMESTAMP(3)-INTERVAL 1 DAY',
-      [userId]),
+      `SELECT id,pet_id AS petId,status,stage,error,created_at AS createdAt FROM (
+         SELECT id,pet_id,status,stage,error,created_at,
+           ROW_NUMBER() OVER (PARTITION BY pet_id ORDER BY status='failed',created_at DESC,id DESC) AS choice
+         FROM desk_pet_generations WHERE user_id=?
+       ) ranked WHERE choice=1`, [userId]),
+    deskPetCapabilities(userId),
+    recentDeskPetUsage(userId),
   ])
-  const latest = new Map<string, (typeof generations)[number]>()
-  for (const item of generations) if (!latest.has(item.petId)) latest.set(item.petId, item)
+  // A failed retry must never hide a previously completed pet, especially at the lifetime limit.
+  const latest = new Map(generations.map(item => [item.petId, item]))
   return {
     pets: pets.map(pet => {
       const current = latest.get(pet.id)
@@ -197,57 +239,68 @@ export async function listDeskPetProfiles(userId: string) {
         } : null,
       }
     }),
-    capabilities: {
-      ...deskPetCapabilities(),
-      used: Number(used[0]?.count ?? 0),
-    },
+    capabilities: { ...capabilities, used },
   }
 }
 
 function fail(userId: string, id: string, message: string) {
   return db.execute(`UPDATE desk_pet_generations SET status='failed',stage='failed',error=?,updated_at=UTC_TIMESTAMP(3)
-    WHERE id=? AND user_id=?`, [message.slice(0,500), id, userId])
+    WHERE id=? AND user_id=? AND status='running'`, [message.slice(0,500), id, userId])
 }
 
-function setStage(id: string, stage: DeskPetGenerationStage) {
-  return db.execute('UPDATE desk_pet_generations SET stage=?,updated_at=UTC_TIMESTAMP(3) WHERE id=?', [stage, id])
+async function setStage(id: string, stage: DeskPetGenerationStage) {
+  const [result] = await db.execute<ResultSetHeader>(
+    "UPDATE desk_pet_generations SET stage=?,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND status='running'", [stage, id])
+  if (!result.affectedRows) throw new HttpError(409, '桌宠生成任务已结束')
+}
+
+function requireGenerationService() {
+  if (!config.deskPetGeneration) throw new HttpError(503, '桌宠生成暂未开放')
+  if (!config.imageKey.trim()) throw new HttpError(503, '桌宠生图服务尚未配置')
 }
 
 export async function createDeskPetGeneration(userId: string, petId: string, assetId?: string | null) {
-  if (!config.deskPetGeneration) throw new HttpError(503, '桌宠生成暂未开放')
-  if (!config.imageKey) throw new HttpError(503, '桌宠生图服务尚未配置')
-  const [pet] = await rows<{ id:string; species:string; avatarAssetId:string|null }>(
-    'SELECT id,species,avatar_asset_id AS avatarAssetId FROM pets WHERE id=? AND user_id=?', [petId, userId])
-  if (!pet) throw new HttpError(404, '宠物不存在')
-  if (pet.species !== 'cat' && pet.species !== 'dog') throw new HttpError(422, '目前仅支持猫和狗生成桌宠')
-  const referenceId = assetId || pet.avatarAssetId
-  if (!referenceId) throw new HttpError(409, '请先在宠物手帐上传一张正面封面照')
-  const reference = await ownedAsset(userId, referenceId)
-  if (reference.kind !== 'photo' || reference.petId !== petId) throw new HttpError(400, '请选择这只宠物的照片')
+  requireGenerationService()
+  const { id, queued } = await transaction(async conn => {
+    // Serialize admissions per account, even for different pets and concurrent API instances.
+    await conn.execute('SELECT id FROM users WHERE id=? FOR UPDATE', [userId])
+    await requireDeskPetMembership(userId, conn)
+    const [[pet]] = await conn.execute<RowDataPacket[]>(
+      'SELECT species,avatar_asset_id AS avatarAssetId FROM pets WHERE id=? AND user_id=?', [petId, userId])
+    if (!pet) throw new HttpError(404, '宠物不存在')
+    if (pet.species !== 'cat' && pet.species !== 'dog') throw new HttpError(422, '目前仅支持猫和狗生成桌宠')
+    const referenceId = assetId || pet.avatarAssetId
+    if (!referenceId) throw new HttpError(409, '请先在宠物手帐上传一张正面封面照')
+    const [[reference]] = await conn.execute<(RowDataPacket & Asset)[]>(
+      `SELECT ${assetSelect} FROM assets WHERE id=? AND user_id=?`, [referenceId, userId])
+    if (!reference) throw new HttpError(404, '素材不存在')
+    if (reference.kind !== 'photo' || reference.petId !== petId) throw new HttpError(400, '请选择这只宠物的照片')
 
-  const [existing] = await rows<GenerationRow>(`SELECT ${generationSelect} ${generationFrom}
-    WHERE g.user_id=? AND g.pet_id=? AND g.reference_asset_id=? AND g.reference_version=? AND g.status='completed'
-    ORDER BY g.completed_at DESC LIMIT 1`, [userId, petId, referenceId, reference.imageVersion])
-  if (existing) return serialize(existing)
+    const [[existing]] = await conn.execute<RowDataPacket[]>(`SELECT id FROM desk_pet_generations
+      WHERE user_id=? AND pet_id=? AND reference_asset_id=? AND reference_version=? AND status='completed'
+      ORDER BY completed_at DESC LIMIT 1`, [userId, petId, referenceId, reference.imageVersion])
+    if (existing) return { id: String(existing.id), queued: false }
 
-  const [active] = await rows<{ id:string; status:string }>(
-    `SELECT id,status FROM desk_pet_generations WHERE user_id=? AND status IN ('queued','running')
-     ORDER BY created_at DESC LIMIT 1`, [userId])
-  if (active) throw new HttpError(409, active.status === 'running' ? '桌宠正在生成，请稍候' : '桌宠已排队，请稍候')
+    const [[active]] = await conn.execute<RowDataPacket[]>(
+      `SELECT status FROM desk_pet_generations WHERE user_id=? AND status IN ('queued','running')
+       ORDER BY created_at DESC LIMIT 1`, [userId])
+    if (active) throw new HttpError(409, active.status === 'running' ? '桌宠正在生成，请稍候' : '桌宠已排队，请稍候')
 
-  const [used] = await rows<{ count:number }>(
-    'SELECT COUNT(*) AS count FROM desk_pet_generations WHERE user_id=? AND created_at>=UTC_TIMESTAMP(3)-INTERVAL 1 DAY',
-    [userId])
-  if (Number(used.count) >= config.deskPetDailyLimit) {
-    throw new HttpError(429, `24 小时内最多生成 ${config.deskPetDailyLimit} 次，请稍后再试`)
-  }
+    await requireGenerationSlot(userId, conn)
+    if (await recentDeskPetUsage(userId, conn) >= config.deskPetDailyLimit) {
+      throw new HttpError(429, `24 小时内最多生成 ${config.deskPetDailyLimit} 次，请稍后再试`)
+    }
 
-  const id = randomUUID()
-  await db.execute(`INSERT INTO desk_pet_generations
-    (id,user_id,pet_id,reference_asset_id,reference_version,status,stage,created_at,updated_at)
-    VALUES (?,?,?,?,?,'queued','queued',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))`,
-    [id, userId, petId, referenceId, reference.imageVersion])
-  void processQueue()
+    const id = randomUUID()
+    await conn.execute(`INSERT INTO desk_pet_generations
+      (id,user_id,pet_id,reference_asset_id,reference_version,status,stage,created_at,updated_at)
+      VALUES (?,?,?,?,?,'queued','queued',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))`,
+      [id, userId, petId, referenceId, reference.imageVersion])
+    await conn.execute(`INSERT INTO desk_pet_usage (generation_id,user_id,created_at)
+      SELECT id,user_id,created_at FROM desk_pet_generations WHERE id=?`, [id])
+    return { id, queued: true }
+  })
+  if (queued) startQueue()
   return getDeskPetGeneration(userId, id)
 }
 
@@ -311,7 +364,7 @@ async function imageBytes(response: Response) {
   throw new Error('生图服务没有返回图片')
 }
 
-async function callImageEdit(input: {
+async function callImageEdit(userId: string, input: {
   model: string
   size: string
   quality: string
@@ -319,7 +372,6 @@ async function callImageEdit(input: {
   prompt: string
   label: string
 }) {
-  if (!config.imageKey) throw new HttpError(503, '桌宠生图服务尚未配置')
   const form = new FormData()
   form.set('model', input.model)
   form.set('size', input.size)
@@ -328,6 +380,9 @@ async function callImageEdit(input: {
   for (const [index, bytes] of input.images.entries()) {
     form.append('image', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), `reference-${index + 1}.png`)
   }
+  // Each POST is billable. A trial may expire while the previous request is in flight.
+  requireGenerationService()
+  await requireDeskPetMembership(userId)
   let response: Response
   try {
     response = await fetch(config.imageUrl, {
@@ -364,18 +419,43 @@ async function optimizeSheet(file: string) {
   return { bytes, width: meta.width, height: meta.height }
 }
 
+async function completeGeneration(row: GenerationRow, breatheAssetId: string, lickAssetId: string) {
+  await transaction(async conn => {
+    await conn.execute('SELECT id FROM users WHERE id=? FOR UPDATE', [row.userId])
+    await requireDeskPetMembership(row.userId, conn)
+    await requireGenerationSlot(row.userId, conn)
+    const [result] = await conn.execute<ResultSetHeader>(`UPDATE desk_pet_generations g
+      JOIN desk_pet_usage u ON u.generation_id=g.id AND u.user_id=g.user_id
+      SET g.status='completed',g.stage='completed',g.error=NULL,g.breathe_asset_id=?,g.lick_asset_id=?,
+          g.completed_at=UTC_TIMESTAMP(3),g.updated_at=UTC_TIMESTAMP(3),u.completed=TRUE
+      WHERE g.id=? AND g.user_id=? AND g.status='running' AND u.completed=FALSE`,
+      [breatheAssetId, lickAssetId, row.id, row.userId])
+    if (!result.affectedRows) throw new HttpError(409, '桌宠生成任务已结束')
+  })
+}
+
 async function runGeneration(row: GenerationRow) {
   const created: string[] = []
   const startedAt = Date.now()
   try {
+    await requireDeskPetMembership(row.userId)
+    await requireGenerationSlot(row.userId)
+    const script = config.deskPetComposeScript || path.join(projectRoot, 'scripts', 'desk-pet-ai', 'compose-sprites.py')
+    try {
+      await stat(script)
+    } catch {
+      throw new Error('桌宠合成脚本未部署')
+    }
     const reference = await ownedAsset(row.userId, row.referenceAssetId)
+    if (reference.kind !== 'photo' || reference.petId !== row.petId || reference.imageVersion !== row.referenceVersion) {
+      throw new HttpError(409, '参考照片已变更，请重新生成桌宠')
+    }
     const source = await readFile(storagePath(reference.fileKey))
     const anchorInput = await normalizeReference(source)
     const prompts = buildPrompts(row.species === 'dog' ? 'dog' : 'cat')
     const model = config.deskPetImageModel
 
-    await setStage(row.id, 'anchor')
-    const anchor = await callImageEdit({
+    const anchor = await callImageEdit(row.userId, {
       model,
       size: '1024x1024',
       quality: config.deskPetImageQuality,
@@ -389,23 +469,19 @@ async function runGeneration(row: GenerationRow) {
       .toBuffer()
 
     await setStage(row.id, 'actions')
-    const [breatheRaw, lickRaw] = await Promise.all([
-      callImageEdit({ model, size: '1536x1024', quality: config.deskPetImageQuality, images: [anchorPng], prompt: prompts.breathe, label: 'breathe' }),
-      callImageEdit({ model, size: '1536x1024', quality: config.deskPetImageQuality, images: [anchorPng], prompt: prompts.lickPaw, label: 'lick-paw' }),
+    const [breatheRaw, lickRaw] = await Promise.allSettled([
+      callImageEdit(row.userId, { model, size: '1536x1024', quality: config.deskPetImageQuality, images: [anchorPng], prompt: prompts.breathe, label: 'breathe' }),
+      callImageEdit(row.userId, { model, size: '1536x1024', quality: config.deskPetImageQuality, images: [anchorPng], prompt: prompts.lickPaw, label: 'lick-paw' }),
     ])
+    if (breatheRaw.status === 'rejected') throw breatheRaw.reason
+    if (lickRaw.status === 'rejected') throw lickRaw.reason
 
     await setStage(row.id, 'compose')
     const work = await mkdtemp(path.join(tmpdir(), 'petcloud-desk-pet-'))
     try {
       const breathePath = path.join(work, 'raw-breathe.png')
       const lickPath = path.join(work, 'raw-lick-paw.png')
-      await Promise.all([writeFile(breathePath, breatheRaw), writeFile(lickPath, lickRaw)])
-      const script = config.deskPetComposeScript || path.join(projectRoot, 'scripts', 'desk-pet-ai', 'compose-sprites.py')
-      try {
-        await stat(script)
-      } catch {
-        throw new Error('桌宠合成脚本未部署')
-      }
+      await Promise.all([writeFile(breathePath, breatheRaw.value), writeFile(lickPath, lickRaw.value)])
       await execFileAsync(config.deskPetPython || config.nosePrintPython, [
         '-B', script,
         '--breathe', breathePath,
@@ -418,6 +494,7 @@ async function runGeneration(row: GenerationRow) {
         optimizeSheet(path.join(work, 'composed-breathe.png')),
         optimizeSheet(path.join(work, 'composed-lick-paw.png')),
       ])
+      await requireDeskPetMembership(row.userId)
       const breatheAsset = await saveDeskSprite({
         userId: row.userId, petId: row.petId, name: '桌宠·正面坐着呼吸', action: 'desk_breathe',
         bytes: breathe.bytes, width: breathe.width, height: breathe.height,
@@ -425,14 +502,12 @@ async function runGeneration(row: GenerationRow) {
       })
       created.push(breatheAsset.id)
       const lickAsset = await saveDeskSprite({
-        userId: row.userId, petId: row.petId, name: '桌宠·坐着舔前爪', action: 'desk_lick_paw',
+        userId: row.userId, petId: row.petId, name: '桌宠·' + pawAction(row.species).label, action: 'desk_lick_paw',
         bytes: lick.bytes, width: lick.width, height: lick.height,
         frames: frameCount, columns, rows: rowCount, fps,
       })
       created.push(lickAsset.id)
-      await db.execute(`UPDATE desk_pet_generations SET status='completed',stage='completed',error=NULL,
-        breathe_asset_id=?,lick_asset_id=?,completed_at=UTC_TIMESTAMP(3),updated_at=UTC_TIMESTAMP(3)
-        WHERE id=? AND user_id=?`, [breatheAsset.id, lickAsset.id, row.id, row.userId])
+      await completeGeneration(row, breatheAsset.id, lickAsset.id)
       console.log(`[desk-pet] completed ${row.id} in ${Math.round((Date.now() - startedAt) / 1000)}s`)
     } finally {
       await rm(work, { recursive: true, force: true }).catch(() => undefined)
@@ -445,16 +520,31 @@ async function runGeneration(row: GenerationRow) {
   }
 }
 
-let pumping = false
+let pumping: Promise<void> | undefined
+let rescan = false
 
-export async function processQueue() {
-  if (pumping || !config.deskPetGeneration) return
-  pumping = true
+function startQueue() {
+  void processQueue().catch(error => console.error('[desk-pet] queue failed', error))
+}
+
+export function processQueue() {
+  if (!config.deskPetGeneration) return Promise.resolve()
+  if (pumping) rescan = true
+  else pumping = drainQueue()
+  return pumping
+}
+
+async function drainQueue() {
   try {
-    for (;;) {
+    while (config.deskPetGeneration) {
+      rescan = false
       const [next] = await rows<GenerationRow>(`SELECT ${generationSelect} ${generationFrom}
         WHERE g.status='queued' ORDER BY g.created_at,g.id LIMIT 1`)
-      if (!next) return
+      if (!next) {
+        // A concurrent request can commit while the empty queue query is in flight.
+        if (rescan) continue
+        return
+      }
       const [claim] = await db.execute<ResultSetHeader>(`UPDATE desk_pet_generations
         SET status='running',stage='anchor',started_at=UTC_TIMESTAMP(3),updated_at=UTC_TIMESTAMP(3)
         WHERE id=? AND status='queued'`, [next.id])
@@ -462,7 +552,7 @@ export async function processQueue() {
       await runGeneration({ ...next, status: 'running', stage: 'anchor' })
     }
   } finally {
-    pumping = false
+    pumping = undefined
   }
 }
 
@@ -471,5 +561,5 @@ export async function initializeDeskPetGeneration() {
   await db.execute(`UPDATE desk_pet_generations
     SET status='failed',stage='failed',error='生成服务重启，请重新生成',updated_at=UTC_TIMESTAMP(3)
     WHERE status='running' AND started_at<UTC_TIMESTAMP(3)-INTERVAL 20 MINUTE`)
-  void processQueue()
+  startQueue()
 }

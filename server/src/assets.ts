@@ -7,6 +7,7 @@ import type { CatClipId } from '../../shared/cat-motion.mjs'
 import { rows, transaction } from './db.js'
 import { config } from './config.js'
 import { HttpError } from './errors.js'
+import { requireDeskPetMembership } from './desk-pet-membership.js'
 import type { VideoSprite } from './video.js'
 const STORAGE_QUOTA = 512 * 1024 * 1024
 const SPRITE_LIMIT = 24 * 1024 * 1024
@@ -21,9 +22,17 @@ export async function ownedPet(userId: string, petId: string) {
   const [pet] = await rows<{ id: string; name: string }>('SELECT id,name FROM pets WHERE id=? AND user_id=?', [petId, userId])
   if (!pet) throw new HttpError(404, '宠物不存在'); return pet
 }
-export async function ownedAsset(userId: string, assetId: string) {
+async function findOwnedAsset(userId: string, assetId: string) {
   const [asset] = await rows<Asset & { fileKey: string; videoKey: string|null }>(`SELECT ${assetSelect}, file_key AS fileKey, source_video_key AS videoKey FROM assets WHERE id=? AND user_id=?`, [assetId, userId])
   if (!asset) throw new HttpError(404, '素材不存在'); return asset
+}
+export function isDeskSprite(action: string | null): action is DeskSpriteAction {
+  return action === 'desk_breathe' || action === 'desk_lick_paw'
+}
+export async function ownedAsset(userId: string, assetId: string) {
+  const asset = await findOwnedAsset(userId, assetId)
+  if (isDeskSprite(asset.action)) await requireDeskPetMembership(userId)
+  return asset
 }
 export function storagePath(key: string) {
   if (!/^[a-f0-9-]+\.(png|mp4)$/.test(key)) throw new HttpError(400, '素材路径无效')
@@ -142,7 +151,8 @@ export async function saveDeskSprite(input: {
   )
 }
 export async function discardAsset(userId:string, assetId:string) {
-  const asset = await ownedAsset(userId, assetId)
+  // A job can lose its entitlement while composing. Always allow internal cleanup.
+  const asset = await findOwnedAsset(userId, assetId)
   await transaction(async conn=>{
     await conn.execute('DELETE FROM assets WHERE id=? AND user_id=?',[assetId,userId])
   })

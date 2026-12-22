@@ -4,12 +4,12 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import test from 'node:test'
 import sharp from 'sharp'
-import { qualificationIds, institutionPermissions, institutionContent, type QualificationType } from '../../shared/institutions.mjs'
+import { qualifications, qualificationIds, institutionPermissions, institutionContent, type QualificationType } from '../../shared/institutions.mjs'
 import { createApp } from '../src/app.js'
 import { db, rows } from '../src/db.js'
 import { config } from '../src/config.js'
 
-test('one account owns one store with eight independently reviewed qualifications and optional personal publishing', async () => {
+test('one account owns one store with independently reviewed qualifications and optional personal publishing', async () => {
   const server = createApp().listen(0,'127.0.0.1')
   await once(server,'listening')
   const addr = server.address()
@@ -69,14 +69,15 @@ test('one account owns one store with eight independently reviewed qualification
     assert.deepEqual(pair.map(r=>r.status).sort(),[201,409])
     ids.set('rescue',pair.find(r=>r.status===201)!.data.id)
     for (const type of qualificationIds.filter(t=>t!=='rescue')) {
-      const r=await apply(type,['petStore','serviceAgency','petHospital','petClinic'].includes(type)?{...form,...venue}:form)
+      const r=await apply(type,qualifications[type].site?{...form,...venue}:form)
       assert.equal(r.status,201,type+': '+r.data.error);ids.set(type,r.data.id)
     }
     assert.equal((await request('/h5/catalog/stores/mine',owner.cookie)).data.stores.length,1)
     const work = (await request(root+'/workspace',owner.cookie)).data.items
     assert.equal(new Set(work.map((a:{institutionId:string})=>a.institutionId)).size,1)
     const submitted = (await request(review+'?status=pending',admin.cookie)).data.items.filter((a:{id:string})=>[...ids.values()].includes(a.id))
-    assert.equal(submitted.length,8)
+    assert.equal(submitted.length,qualificationIds.length)
+    assert.deepEqual(new Set(submitted.map((a:{id:string})=>a.id)),new Set(ids.values()))
     for (const row of submitted) {
       assert.equal(row.storeId,storeId); assert.equal(row.storePublicId,publicId)
       assert.equal(row.applicant,owner.name)
@@ -117,7 +118,7 @@ test('one account owns one store with eight independently reviewed qualification
     const history = await rows<{type:QualificationType}>(
       "SELECT qualification_type AS type FROM h5_store_permission_history WHERE store_id=? AND operator_id=? AND action='通过资质'",
       [storeId,admin.id])
-    assert.equal(history.length,8)
+    assert.equal(history.length,approved.size)
     assert.deepEqual(new Set(history.map(item=>item.type)),approved)
     const rename = {...profile,name:'新门店名称',logoImage:photo}
     assert.equal((await request(sitePath+'/'+storeId,admin.cookie,'PUT',rename)).status,404)
@@ -135,7 +136,8 @@ test('one account owns one store with eight independently reviewed qualification
     const agency=ids.get('serviceAgency')!
     assert.equal((await request(root+'/applications/'+agency+'/withdraw',owner.cookie,'POST',{})).status,200)
     assert.equal((await request('/h5/catalog/service-posts',owner.cookie,'POST',service)).status,403)
-    assert.equal((await request(home)).data.store.qualifications.length,7)
+    approved.delete('serviceAgency')
+    assert.deepEqual((await request(home)).data.store.qualifications.sort(),[...approved].sort())
     assert.equal((await request('/h5/jobs/mine/'+storeId,owner.cookie,'POST',job)).status,201)
     const again=await apply('serviceAgency',form)
     assert.equal(again.status,201)

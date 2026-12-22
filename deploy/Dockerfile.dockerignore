@@ -18,6 +18,7 @@ server/*
 !server/noseprint/
 !server/noseprint/requirements.txt
 !server/noseprint/scan.py
+!server/noseprint/match.py
 !shared/
 shared/*
 !shared/*.mjs

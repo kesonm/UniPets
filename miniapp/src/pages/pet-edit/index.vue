@@ -22,9 +22,11 @@ const form = reactive({
 const species = Object.entries(speciesNames).map(([id, label]) => ({ id, label }))
 const genders = Object.entries(genderNames).map(([id, label]) => ({ id, label }))
 const speciesLocked = ref(false)
+let fromDeskPet = false
 const canSave = computed(() => ready.value && !!form.name.trim())
 onLoad((q) => {
   id.value = q?.id || ''
+  fromDeskPet = q?.from === 'desk-pet'
   uni.setNavigationBarTitle({ title: id.value ? '编辑宠物档案' : '添加宠物' })
 })
 const { error, loading, refresh } = pageLoad(
@@ -59,7 +61,8 @@ function save() {
     } else if (id.value && pages.length > 1) {
       uni.navigateBack()
     } else {
-      uni.redirectTo({ url: '/pages/pet/index?id=' + result.pet.id, fail: petsTab })
+      const tab = fromDeskPet ? '&tab=' + encodeURIComponent('相册') : ''
+      uni.redirectTo({ url: '/pages/pet/index?id=' + result.pet.id + tab, fail: petsTab })
     }
   })
 }

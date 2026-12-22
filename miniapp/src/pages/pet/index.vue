@@ -4,7 +4,9 @@ import { onLoad } from '@dcloudio/uni-app'
 import type { Asset, Memory, Pet } from '../../../../src/lib/types'
 import { engagementNames, healthNames, type HealthKind, type HealthRecord, type PetRecords } from '../../../../src/h5/business'
 import { api, confirm, downloadAsset, genderNames, go, petsTab, speciesNames, toast, today, user } from '../../lib/client'
-import { getPet, petFields, scanPetIdentity } from '../../lib/pets'
+import { syncDeskPet } from '../../lib/desk-pet'
+import { getPet, identityModels, openIdentityScan, petFields } from '../../lib/pets'
+import { petScanMode, scanLabels, type IdentityModels } from '../../lib/pet-identity'
 import { choosePhoto } from '../../lib/photo'
 import { pageLoad, submitAction } from '../../lib/page'
 import { bookingLabel } from '../../lib/travel'
@@ -20,7 +22,8 @@ const pet = ref<Pet>()
 const assets = ref<Asset[]>([])
 const memories = ref<Memory[]>([])
 const records = ref<PetRecords>()
-const models = ref<string[]>([])
+const models = ref<IdentityModels>()
+const mode = computed(() => petScanMode(pet.value, models.value))
 const tab = ref('病历诊断')
 const tabs = ['病历诊断', '出行票夹', '相册', '成长记忆', '预约活动', '资料', '纪念馆', '已有动作']
 const photoUrls = ref<Record<string, string>>({})
@@ -122,27 +125,32 @@ async function hydratePhotoUrls(list: Asset[]) {
 async function load() {
   const owner = user.value?.id
   if (!owner) return
-  const [p, a, m, r, s] = await Promise.all([
+  const [p, a, m, r] = await Promise.all([
     getPet(id.value),
     api<{ assets: Asset[] }>('/assets?petId=' + id.value),
     api<{ memories: Memory[] }>('/memories'),
     api<PetRecords>('/h5/pet-records/' + id.value),
-    api<{ species: string[] }>('/pets/identity'),
   ])
   if (user.value?.id !== owner) return
   pet.value = p
   assets.value = a.assets
   memories.value = m.memories.filter(x => x.petId === id.value)
   records.value = r
-  models.value = s.species
+  models.value = undefined
   memorialTitle.value = r.memorial?.title || ''
   remembrance.value = r.memorial?.remembrance || ''
   uni.setNavigationBarTitle({ title: p.name + '的手帐' })
   void hydratePhotoUrls(a.assets)
+  // Keep existing numbers and codes accessible even if scanning is unavailable.
+  if (p.species !== 'other') {
+    const available = await identityModels()
+    if (user.value?.id === owner && pet.value?.id === p.id) models.value = available
+  }
 }
 
 const { error, loading, refresh } = pageLoad(load, () => {
   pet.value = undefined
+  models.value = undefined
   assets.value = []
   memories.value = []
   records.value = undefined
@@ -163,18 +171,10 @@ function previewAlbumPhoto(assetId: string) {
 
 function removePet() {
   return run(async () => {
-    if (!(await confirm('删除宠物档案', '将同时删除这只宠物的照片和记忆，删除后无法恢复。'))) return
+    if (!(await confirm('删除宠物档案', '将同时删除这只宠物的照片、记忆和专属桌宠，删除后无法恢复。已用的桌宠生成名额不会返还。'))) return
     await api('/pets/' + id.value, 'DELETE')
+    void syncDeskPet()
     petsTab()
-  })
-}
-
-function enroll() {
-  return run(async () => {
-    const updated = await scanPetIdentity(id.value)
-    if (!updated) return
-    pet.value = updated
-    toast('宠物身份证已生成')
   })
 }
 
@@ -339,12 +339,12 @@ function addTribute() {
           <view class="panel-actions">
             <button class="pet-btn primary" @tap="go('pet-edit', { id })">编辑档案</button>
             <button
-              v-if="!pet.identityNumber && models.includes(pet.species)"
+              v-if="mode"
               class="pet-btn"
               :disabled="busy"
-              @tap="enroll"
+              @tap="openIdentityScan(mode, pet.id)"
             >
-              {{ busy ? '正在识别…' : '扫描鼻纹' }}
+              {{ scanLabels[mode] }}
             </button>
             <button class="pet-btn danger" :disabled="busy" @tap="removePet">删除档案</button>
           </view>

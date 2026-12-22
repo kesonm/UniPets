@@ -187,7 +187,10 @@ test('one store publishes under automatically selected qualifications and retain
         assert.equal((await request(path,guest.cookie)).data.bookings[0].status,'completed')
       }
       const channel = await request('/h5/catalog?module=' + template.module + '&category=' + template.category + '&q=' + type)
-      assert.ok(channel.data.listings.some((i:{id:string;qualificationId:string}) => i.id === posted.data.id && i.qualificationId === agency))
+      // The legacy agency URL identifies the store. Transport routes use its logistics grant.
+      const listing = channel.data.listings.find((i:{id:string}) => i.id === posted.data.id)
+      assert.ok(listing, type)
+      assert.equal(listing.qualificationId, type === 'place' ? ids.get('petLogistics') : agency, type)
     }
     const charityTypes = ['rescueNews','adoption','donation','petition','projectNews','volunteer','recruitment','ambassador','charityBundle'] as const
     const testedCategories = new Set<string>()
@@ -283,6 +286,15 @@ test('one store publishes under automatically selected qualifications and retain
     assert.equal((await request('/h5/catalog/' + items[0])).status,404)
     const blocked = await request('/h5/stores/mine/publications',owner.cookie,'POST',{...goods,requestKey:randomUUID(),images:[photo]})
     assert.equal(blocked.status,403)
+    // With only the logistics grant withdrawn, the agency must not take over transport routes.
+    assert.equal((await request(root + '/applications/' + ids.get('petLogistics') + '/withdraw',owner.cookie,'POST',{})).status,200)
+    const remaining = (await request('/h5/stores/mine/permissions',owner.cookie)).data.permissions
+    assert.ok(remaining.includes('nearby'))
+    assert.ok(!remaining.includes('place'))
+    const route = await request(root + '/applications/' + agency + '/publications',owner.cookie,'POST',{
+      type:'place', title:'宠物专线', description:'南昌至广州', requestKey:randomUUID(), images:[photo],
+    })
+    assert.equal(route.status,403)
   } finally {
     server.close()
     server.closeAllConnections()

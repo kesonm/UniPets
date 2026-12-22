@@ -2,7 +2,7 @@
 import { onHide, onLaunch, onPageNotFound, onShow } from '@dcloudio/uni-app'
 import { restoreSession } from './lib/client'
 import { startCompanion, stopCompanion } from './lib/companion'
-import { syncDeskPet } from './lib/desk-pet'
+import { suspendDeskPet, syncDeskPet } from './lib/desk-pet'
 import { legacyPageUrl } from './lib/routes'
 
 let foreground = false
@@ -43,15 +43,21 @@ function checkForUpdate() {
 
 onLaunch(() => {
   checkForUpdate()
-  void restoreSession().then(() => syncDeskPet())
+  void restoreSession()
+  uni.onNetworkStatusChange(({ isConnected }) => {
+    if (!isConnected) suspendDeskPet()
+    else if (foreground) void syncDeskPet()
+  })
 })
 onShow(() => {
   foreground = true
+  void syncDeskPet()
   offerUpdate()
   startCompanion()
 })
 onHide(() => {
   foreground = false
+  suspendDeskPet()
   stopCompanion()
 })
 onPageNotFound(({ path, query }) => {

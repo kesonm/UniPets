@@ -4,6 +4,7 @@ import { onShareAppMessage } from '@dcloudio/uni-app'
 import type { H5Order, WalletSummary } from '../../../../src/h5/business'
 import type { BoundStore, PersonalContentCounts, PersonalContentTab } from '../../../../src/h5/types'
 import { api, go, loggingIn, user } from '../../lib/client'
+import { canUseCustomDeskPet, deskPetMembership, deskPetSlots } from '../../lib/desk-pet'
 import { pageLoad } from '../../lib/page'
 import { useTabPage } from '../../lib/tab-page'
 import { orderShortcuts, type OrderFilter } from '../../lib/orders'
@@ -84,6 +85,20 @@ function editProfile() {
   if (requireLogin()) go('profile')
 }
 
+function openDeskPet() {
+  if (requireLogin()) go('profile', { panel: 'desk-pet' })
+}
+
+const deskPetHint = computed(() => {
+  if (canUseCustomDeskPet.value && deskPetSlots.value === 0) return '生成名额已用完，可切换已有桌宠'
+  switch (deskPetMembership.value?.status) {
+    case 'expired': return '会员已到期，已切回默认橘猫'
+    case 'paid': return '用猫狗照片生成专属桌宠'
+    case 'trial': return '3 个月免费试用中'
+    default: return '新老用户均可免费试用 3 个月'
+  }
+})
+
 function openContent(tab: PersonalContentTab) {
   if (requireLogin()) go('my-content', { tab })
 }
@@ -156,6 +171,16 @@ onShareAppMessage(() => ({
         <text class="error">{{ loadError }}</text>
         <button class="text-button" @tap="refresh">重试</button>
       </view>
+
+      <button id="account-desk-pet" class="account-card desk-pet-link" hover-class="tap-pressed" @tap="openDeskPet">
+        <image class="desk-pet-cover" src="/static/desk-pets/system-tabby-cat-avatar.png" mode="aspectFit" />
+        <view class="grow">
+          <text class="account-section-title">AI 桌宠</text>
+          <text class="sub">{{ deskPetHint }}</text>
+        </view>
+        <text>{{ deskPetMembership?.status === 'expired' ? '查看会员' : deskPetSlots === 0 ? '我的桌宠' : '去定制' }}</text>
+        <UiIcon name="right" :size="11" />
+      </button>
 
       <view class="account-card account-orders">
         <view class="account-section-head">
@@ -430,6 +455,17 @@ onShareAppMessage(() => ({
   background: #ffffff;
   box-shadow: 0 10px 26px -20px rgba(42, 56, 44, 0.18);
 }
+.desk-pet-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 16px 10px 12px;
+  background: linear-gradient(110deg, #fff6de, #fffdf7);
+  text-align: left;
+}
+.desk-pet-cover { width: 46px; height: 46px; }
+.desk-pet-link .sub { margin-top: 2px; font-weight: 500; }
 .account-section-head {
   display: flex;
   min-height: 30px;

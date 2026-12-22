@@ -9,8 +9,9 @@ import {
   type PetTravelBooking,
 } from '../../../../src/h5/business'
 import { api, genderNames, go, toast, user } from '../../lib/client'
-import { listPets, scanPetIdentity } from '../../lib/pets'
-import { pageLoad, submitAction } from '../../lib/page'
+import { identityModels, listPets, openIdentityScan } from '../../lib/pets'
+import { identifiableSpecies, petScanMode, scanLabels, type IdentityModels } from '../../lib/pet-identity'
+import { pageLoad } from '../../lib/page'
 import { bookingLabel } from '../../lib/travel'
 import { useTabPage } from '../../lib/tab-page'
 import LoginCard from '../../components/LoginCard.vue'
@@ -25,18 +26,10 @@ const selected = computed(() => pets.value.find(pet => pet.id === selectedId.val
 const speciesNames = { cat: '猫咪', dog: '狗狗', other: '其他宠物' }
 
 const records = ref<PetRecords | null>(null)
-const models = ref<string[] | null>(null)
+const models = ref<IdentityModels>()
 const sheet = ref<'codes' | null>(null)
-const { busy, run, error: enrollmentError } = submitAction()
-const scanTarget = ref('')
-
-const registration = computed(() => {
-  const pet = selected.value
-  if (pet?.identityNumber) return 'issued'
-  if (!pet || pet.species === 'other') return 'unavailable'
-  if (models.value === null) return 'unknown'
-  return models.value.includes(pet.species) ? 'available' : 'unavailable'
-})
+const mode = computed(() => petScanMode(selected.value, models.value))
+const canIdentify = computed(() => identifiableSpecies(pets.value, models.value).length > 0)
 
 const ageLabel = computed(() => {
   const b = selected.value?.birthday
@@ -126,15 +119,11 @@ async function load() {
   if (version !== loadVersion || user.value?.id !== owner) return
   pets.value = owned
   if (!owned.some(pet => pet.id === selectedId.value)) selectedId.value = owned[0]?.id || ''
-  if (selectedId.value) void loadPetRecords(selectedId.value)
-  if (!owned.some(pet => !pet.identityNumber && pet.species !== 'other')) return
-  try {
-    const result = await api<{ species: string[] }>('/pets/identity')
-    if (version === loadVersion && user.value?.id === owner) models.value = result.species
-  } catch (error) {
-    if (version === loadVersion && user.value?.id === owner) models.value = null
-    throw error
-  }
+  else void loadPetRecords(selectedId.value)
+  models.value = undefined
+  if (!owned.some(pet => pet.species !== 'other')) return
+  const result = await identityModels()
+  if (version === loadVersion && user.value?.id === owner) models.value = result
 }
 
 const { loading, error, refresh } = pageLoad(load, () => {
@@ -144,16 +133,13 @@ const { loading, error, refresh } = pageLoad(load, () => {
   pets.value = []
   selectedId.value = ''
   records.value = null
-  models.value = null
-  scanTarget.value = ''
-  enrollmentError.value = ''
+  models.value = undefined
 })
 
 watch(selectedId, nextId => {
   sheet.value = null
-  enrollmentError.value = ''
+  records.value = null
   if (nextId && user.value) void loadPetRecords(nextId)
-  else records.value = null
 })
 
 watch(
@@ -193,15 +179,9 @@ function copyNumber() {
   if (number) uni.setClipboardData({ data: number, fail: () => toast('请长按证号复制') })
 }
 
-function enroll() {
-  const pet = selected.value
-  if (!pet || registration.value !== 'available') return
-  return run(async () => {
-    scanTarget.value = pet.id
-    const updated = await scanPetIdentity(pet.id)
-    if (!updated) return
-    pets.value = pets.value.map(item => (item.id === updated.id ? updated : item))
-    await refresh()
+function identify() {
+  openIdentityScan('identify', undefined, id => {
+    if (pets.value.some(pet => pet.id === id)) selectedId.value = id
   })
 }
 </script>
@@ -252,8 +232,8 @@ function enroll() {
                 <view class="id-crest"><text>✦</text></view>
                 <text class="id-brand-text">拼宠宠 · 宠物身份证</text>
               </view>
-              <text :class="['id-status', registration]">
-                {{ registration === 'issued' ? '鼻纹已认证' : registration === 'available' ? '待登记鼻纹' : '电子档案' }}
+              <text :class="['id-status', { available: mode === 'enroll' || mode === 'upgrade' }]">
+                {{ mode === 'upgrade' ? '待补录特征' : selected.identityNumber ? '已签发' : mode === 'enroll' ? '待登记' : '电子档案' }}
               </text>
             </view>
 
@@ -284,25 +264,34 @@ function enroll() {
                   <text class="id-number-copy">复制</text>
                 </button>
                 <text v-else class="id-number-empty">
-                  {{ registration === 'available' ? '登记鼻纹后生成专属防伪证号' : '当前宠物品类使用电子档案号管理' }}
+                  {{ mode !== 'enroll' ? '当前宠物使用电子档案号管理' : selected.species === 'cat' ? '登记面部与鼻纹后生成专属证号' : '登记鼻纹后生成专属证号' }}
                 </text>
               </view>
             </view>
 
-            <text v-if="enrollmentError && scanTarget === selected.id" class="id-error" role="alert">{{ enrollmentError }}</text>
-
             <view class="id-foot">
-              <text class="id-foot-note">就医 · 托运 · 携宠酒店通用核验</text>
-              <button v-if="registration === 'issued'" id="show-pet-pass" class="id-pass-btn" @tap="sheet = 'codes'">
+              <button v-if="mode && selected.identityNumber" id="verify-nose" class="id-pass-btn secondary"
+                @tap="openIdentityScan(mode, selected.id)">{{ scanLabels[mode] }} ›</button>
+              <text v-else class="id-foot-note">{{ selected.identityNumber ? '查看二维码和条形码' : mode === 'enroll' ? '自动连拍，检查重复登记' : '查看基本信息和备注' }}</text>
+              <button v-if="selected.identityNumber" id="show-pet-pass" class="id-pass-btn" @tap="sheet = 'codes'">
                 出示亮证码 ›
               </button>
-              <button v-else-if="registration === 'available'" id="scan-nose" class="id-pass-btn" :disabled="busy" @tap="enroll">
-                {{ busy ? '识别中…' : '扫描鼻纹认证 ›' }}
+              <button v-else-if="mode" id="scan-nose" class="id-pass-btn" @tap="openIdentityScan(mode, selected.id)">
+                自动扫描登记 ›
               </button>
               <button v-else class="id-pass-btn" @tap="openArchive('资料')">查看资料 ›</button>
             </view>
           </view>
         </view>
+
+        <button v-if="canIdentify" id="identify-pet" class="identify-pet" hover-class="card-pressed" @tap="identify">
+          <image class="dossier-icon" src="/static/icons/identity-card.png" mode="aspectFit" aria-hidden="true" />
+          <view class="dossier-copy">
+            <text class="dossier-title">识别我的宠物</text>
+            <text class="dossier-desc">拍摄宠物，在本账号内查找对应的身份证</text>
+          </view>
+          <view class="dossier-chevron" aria-hidden="true" />
+        </button>
 
         <!-- 3. 临期出行登机牌条（仅存在进行中的宠物专线/携宠酒店时出现） -->
         <button v-if="upcomingTrip" class="next-trip-bar" hover-class="card-pressed" @tap="openArchive('出行票夹')">
@@ -410,7 +399,7 @@ function enroll() {
           </view>
           <view class="empty-body">
             <text class="empty-title">为毛孩子定制专属身份证</text>
-            <text class="empty-desc">统一管理鼻纹防伪证号、就医病历与诊断记录，以及宠物专线和携宠酒店出行票夹。</text>
+            <text class="empty-desc">为狗狗登记鼻纹，为猫咪登记面部与鼻纹。还可以管理病历、诊断记录和出行票夹。</text>
           </view>
           <button id="create-first-pet" class="id-empty-btn" @tap="createPet">立即创建宠物身份证 ›</button>
         </view>
@@ -428,7 +417,7 @@ function enroll() {
             <button class="text-button dialog-close" aria-label="关闭弹窗" @tap="sheet = null">关闭</button>
           </view>
           <PetIdentityCodes :key="selected.id" :pet-id="selected.id" :number="selected.identityNumber" switchable />
-          <text class="dialog-tip">宠物医院就诊、专线托运交接、携宠酒店入住时可出示核验</text>
+          <text class="dialog-tip">二维码和条形码对应同一证号，请仅向可信人员出示。</text>
         </view>
       </view>
     </template>
@@ -679,13 +668,6 @@ function enroll() {
   color: #776951;
 }
 
-.id-error {
-  display: block;
-  margin-top: 8px;
-  font-size: 12px;
-  color: #b44329;
-}
-
 .id-foot {
   display: flex;
   align-items: center;
@@ -714,6 +696,22 @@ function enroll() {
   box-shadow: 0 6px 14px -8px rgba(20, 58, 39, 0.6);
 }
 .id-pass-btn::after { border: 0; }
+.id-pass-btn.secondary {
+  color: #1d4a36;
+  background: #fffdf8;
+  box-shadow: inset 0 0 0 1px #d3bf96;
+}
+.identify-pet {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 12px 16px;
+  text-align: left;
+  border-radius: 18px;
+  border-color: #dedfcf;
+  background: #f3f7ef;
+}
 
 /* 3. 临期出行登机牌条（统一暖香槟 × 深森绿气质） */
 .next-trip-bar {

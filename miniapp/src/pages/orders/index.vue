@@ -129,30 +129,32 @@ function order() {
           <text v-else class="cart-store-name">{{ group.label }}</text>
           <text v-if="!group.eligible.length" class="cart-unavailable">暂不可在线结算</text>
         </view>
-        <view v-for="i in group.items" :key="cartLineKey(i)" class="cart-item">
-          <button class="cart-checkbox" :aria-label="'勾选' + i.title" :aria-pressed="selected.has(cartLineKey(i))" :disabled="busy || unavailable.has(i.itemId)"
-            @tap="toggleSelected(cartLineKey(i))">
-            <text :class="['cart-checkmark', { checked: selected.has(cartLineKey(i)) }]">{{ selected.has(cartLineKey(i)) ? '✓' : '' }}</text>
+        <view v-for="cartItem in group.items" :key="cartLineKey(cartItem)" class="cart-item">
+          <button class="cart-checkbox" :aria-label="'勾选' + cartItem.title" :aria-pressed="selected.has(cartLineKey(cartItem))" :disabled="busy || unavailable.has(cartItem.itemId)"
+            @tap="toggleSelected(cartLineKey(cartItem))">
+            <text :class="['cart-checkmark', { checked: selected.has(cartLineKey(cartItem)) }]">{{ selected.has(cartLineKey(cartItem)) ? '✓' : '' }}</text>
           </button>
-          <button class="cart-photo" :aria-label="'查看' + i.title" @tap="product(i.itemId)">
-            <image v-if="i.skuId && i.skuHasImage && !coverErrors.has(cartLineKey(i))"
-              :src="productSkuImage(i.itemId, i.skuId)" mode="aspectFill" lazy-load @error="coverErrors.add(cartLineKey(i))" />
-            <image v-else-if="i.hasCover !== false && i.hasCover !== 0 && !coverErrors.has(i.itemId)"
-              :src="productCover(i.itemId)" mode="aspectFill" lazy-load @error="coverErrors.add(i.itemId)" />
+          <button class="cart-photo" :aria-label="'查看' + cartItem.title" @tap="product(cartItem.itemId)">
+            <image v-if="cartItem.skuId && cartItem.skuHasImage && !coverErrors.has(cartLineKey(cartItem))"
+              :src="productSkuImage(cartItem.itemId, cartItem.skuId)" mode="aspectFill" lazy-load @error="coverErrors.add(cartLineKey(cartItem))" />
+            <image v-else-if="cartItem.hasCover !== false && cartItem.hasCover !== 0 && !coverErrors.has(cartItem.itemId)"
+              :src="productCover(cartItem.itemId)" mode="aspectFill" lazy-load @error="coverErrors.add(cartItem.itemId)" />
             <UiIcon v-else name="entry-shop" :size="23" />
           </button>
           <view class="cart-item-details">
-            <text class="cart-item-title" @tap="product(i.itemId)">{{ i.title }}</text>
-            <text v-if="group.eligible.length && unavailable.has(i.itemId)" class="cart-unavailable">暂不可在线结算</text>
-            <text v-if="i.skuName" class="cart-sku-tag">{{ i.skuName }}</text>
+            <view @tap="product(cartItem.itemId)">
+              <text class="cart-item-title">{{ cartItem.title }}</text>
+              <text class="cart-item-spec">{{ cartItem.skuName || '标准规格' }}</text>
+            </view>
+            <text v-if="group.eligible.length && unavailable.has(cartItem.itemId)" class="cart-unavailable">暂不可在线结算</text>
             <view class="cart-item-meta">
-              <text class="cart-price">{{ money(i.unitCents) }}</text>
-              <view class="cart-stepper" role="group" :aria-label="i.title + '数量'">
-                <button class="cart-minus" :aria-label="i.quantity === 1 ? '移除' + i.title : '减少数量'" :disabled="busy"
-                  @tap="quantity(cartLineKey(i), i.quantity - 1)">−</button>
-                <text class="cart-quantity">{{ i.quantity }}</text>
-                <button class="cart-plus" aria-label="增加数量" :disabled="busy || i.quantity >= 99"
-                  @tap="quantity(cartLineKey(i), i.quantity + 1)">＋</button>
+              <text class="cart-price">{{ money(cartItem.unitCents) }}</text>
+              <view class="cart-stepper" role="group" :aria-label="cartItem.title + '数量'">
+                <button class="cart-minus" :aria-label="cartItem.quantity === 1 ? '移除' + cartItem.title : '减少数量'" :disabled="busy"
+                  @tap="quantity(cartLineKey(cartItem), cartItem.quantity - 1)">−</button>
+                <text class="cart-quantity">{{ cartItem.quantity }}</text>
+                <button class="cart-plus" aria-label="增加数量" :disabled="busy || cartItem.quantity >= 99"
+                  @tap="quantity(cartLineKey(cartItem), cartItem.quantity + 1)">＋</button>
               </view>
             </view>
           </view>
@@ -319,16 +321,6 @@ button.cart-store-name { min-height:40px; padding:0; color:var(--ink); }
   gap: 7px;
   padding: 12px 10px 12px 3px;
 }
-.cart-sku-tag {
-  display: inline-block;
-  margin-top: 3px;
-  padding: 1px 7px;
-  border-radius: 6px;
-  background: var(--accent-wash);
-  color: #6b6355;
-  font-size: 11px;
-  font-weight: 650;
-}
 .cart-item + .cart-item { border-top: 1px solid var(--border); }
 .cart-checkbox, .cart-photo, .cart-stepper button {
   display: inline-flex;
@@ -370,6 +362,14 @@ button.cart-store-name { min-height:40px; padding:0; color:var(--ink); }
   color: var(--ink);
   font-size: 14px;
   font-weight: 750;
+}
+.cart-item-spec {
+  display: block;
+  margin: 3px 0 5px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
 }
 .cart-item-meta { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap; }
 .cart-price, .cart-total { white-space: nowrap; color: #a94b20; font-weight: 850; font-variant-numeric: tabular-nums; }

@@ -381,6 +381,19 @@
           "style": { "navigationBarTitleText": "签到与积分兑换" }
         }
       ]
+    },
+    {
+      "root": "pkg-identity",
+      "pages": [
+        {
+          "path": "scan/index",
+          "style": {
+            "navigationBarTitleText": "宠物身份扫描",
+            "navigationBarBackgroundColor": "#fffdf8",
+            "backgroundColor": "#f8f7f1"
+          }
+        }
+      ]
     }
   ],
   "globalStyle": {

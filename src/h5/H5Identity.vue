@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ArrowRight, Plus, Postcard } from '@element-plus/icons-vue'
+import { ArrowRight, Camera, Plus, Postcard } from '@element-plus/icons-vue'
 import H5Avatar from './H5Avatar.vue'
 import type { CloudPet } from './types'
 
 defineProps<{pets:CloudPet[];pet?:CloudPet;loading:boolean}>()
-const emit=defineEmits<{select:[id:string];detail:[id:string];create:[];enroll:[pet:CloudPet]}>()
+const emit=defineEmits<{select:[id:string];detail:[id:string];create:[];scan:[pet?:CloudPet]}>()
 const species={cat:'猫咪',dog:'狗狗',other:'其他宠物'}
 </script>
 
@@ -27,7 +27,9 @@ const species={cat:'猫咪',dog:'狗狗',other:'其他宠物'}
       <header class="h5-id-header">
         <h1 id="h5-id-title"><el-icon aria-hidden="true"><Postcard /></el-icon>宠物身份证</h1>
         <span v-if="pet.shared" class="h5-id-shared">共享档案</span>
-        <button v-else-if="!pet.identityNumber && pet.species!=='other'" type="button" class="h5-text-button h5-id-enroll" @click="emit('enroll',pet)">登记鼻纹</button>
+        <button v-else-if="pet.species!=='other'" type="button" class="h5-text-button h5-id-enroll" @click="emit('scan',pet)">
+          <el-icon aria-hidden="true"><Camera /></el-icon>{{ pet.identityNumber?'复扫核验':'扫描登记' }}
+        </button>
       </header>
       <div class="h5-id-body">
         <H5Avatar :key="pet.id" :pet="pet" class="h5-id-photo" />
@@ -49,6 +51,10 @@ const species={cat:'猫咪',dog:'狗狗',other:'其他宠物'}
       </footer>
     </section>
     <div v-else class="h5-card h5-empty" role="status">{{ loading?'正在读取宠物档案…':'暂无宠物档案' }}</div>
+    <button v-if="pets.some(item=>!item.shared && item.identityNumber && item.species!=='other')"
+      class="h5-secondary h5-id-identify" type="button" @click="emit('scan')">
+      <el-icon aria-hidden="true"><Camera /></el-icon>扫描识别我的宠物
+    </button>
   </div>
 </template>
 
@@ -63,6 +69,7 @@ const species={cat:'猫咪',dog:'狗狗',other:'其他宠物'}
 .h5-id-header .el-icon { font-size: 19px; }
 .h5-id-shared { color: #77591c; font-size: 11px; }
 .h5-id-enroll { position: relative; z-index: 1; white-space: nowrap; }
+.h5-id-identify { margin-top: 12px; width: 100%; }
 .h5-id-body { display: grid; grid-template-columns: clamp(76px,25vw,112px) minmax(0,1fr); align-items: center; gap: 14px; }
 .h5-id-photo { width: 100%; align-self: start; border: 1px solid #ebdfc2; border-radius: 12px; }
 .h5-id-personal h2 { overflow-wrap: anywhere; font-size: 23px; line-height: 1.2; font-weight: 850; }

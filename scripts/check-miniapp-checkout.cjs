@@ -33,6 +33,12 @@ for (const p of pkg.pages) {
   assert.equal(!!data.usingComponents['floating-desk-pet'], !['rewards/index', 'activity-edit/index', 'education-task-edit/index'].includes(p))
 }
 console.log('分包路由', pkg.pages.length, '静态依赖完整，桌宠注入正确，主包大小', size)
+// A loop alias can shadow the page's compiled busy flag and permanently disable the minus button.
+const cartMarkup = fs.readFileSync(base + 'pages/orders/index.wxml', 'utf8')
+const rowAlias = cartMarkup.match(/<view\b(?=[^>]*class="cart-item[ "])[^>]*wx:for-item="([^"]+)"/)?.[1]
+const minusDisabled = cartMarkup.match(/<button\b(?=[^>]*class="cart-minus[ "])[^>]*disabled="{{([^}]+)}}"/)?.[1]
+assert.ok(rowAlias && minusDisabled, '未找到购物车商品行或减号按钮的禁用条件')
+assert.notEqual(minusDisabled.trim(), rowAlias, '购物车减号的禁用条件被商品循环变量遮蔽')
 const code = fs.readFileSync(base + 'lib/payment.js', 'utf8')
 async function scenario(name, outcome, replies, expect, existing = false) {
   let opens = 0,
@@ -112,7 +118,16 @@ async function cartRetry() {
   })
   const state = cart.cart.value
   const item = { itemId: 'item', quantity: 1, unitCents: 3900 }
-  state.items.push({ ...item })
+  const sku = { ...item, skuId: 'small' }
+  state.items.push({ ...item }, sku)
+  const key = cart.cartLineKey(sku)
+  cart.quantity(key, 2)
+  assert.equal(sku.quantity, 2)
+  cart.quantity(key, 1)
+  assert.equal(sku.quantity, 1)
+  cart.quantity(key, 0)
+  assert.deepEqual([...state.items], [item])
+  console.log('通过 购物车加减和移除商品，仅影响指定规格')
   await assert.rejects(cart.checkout([item], 100), /offline/)
   await assert.rejects(cart.checkout([item], 100), /原订单已取消/)
   assert.equal(keys[0], keys[1])

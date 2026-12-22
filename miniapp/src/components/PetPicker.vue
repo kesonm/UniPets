@@ -40,7 +40,7 @@ const selectedPet = computed(() => props.pets.find(p => p.id === props.modelValu
             <text class="id-card-species">{{ speciesNames[p.species] }}{{ p.breed ? ' · ' + p.breed : '' }}</text>
           </view>
           <text :class="['id-card-num', { empty: !p.identityNumber }]">
-            {{ p.identityNumber ? '身份证号：' + p.identityNumber : '尚未签发鼻纹证号（可先绑定档案）' }}
+            {{ p.identityNumber ? '身份证号：' + p.identityNumber : '尚未签发证号（可先绑定档案）' }}
           </text>
         </view>
         <text v-if="p.id === modelValue" class="id-card-check" aria-hidden="true">✓</text>
@@ -53,7 +53,7 @@ const selectedPet = computed(() => props.pets.find(p => p.id === props.modelValu
     </view>
 
     <text v-if="selectedPet && !selectedPet.identityNumber" class="id-tip">
-      提示：购票记录将同步关联到「{{ selectedPet.name }}」的宠物身份证档案中；前往「宠物身份证」页扫描鼻纹后即可展示专属证号。
+      购票记录将关联到「{{ selectedPet.name }}」的档案。{{ selectedPet.species !== 'other' ? '可前往「宠物身份证」页自动扫描登记，签发后即可查看专属证号。' : '' }}
     </text>
   </view>
 

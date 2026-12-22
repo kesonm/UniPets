@@ -15,6 +15,7 @@ import H5Events from './H5Events.vue'
 import H5Feed from './H5Feed.vue'
 import H5Friends from './H5Friends.vue'
 import H5Identity from './H5Identity.vue'
+import H5IdentityScan from './H5IdentityScan.vue'
 import H5PetEditor from './H5PetEditor.vue'
 import H5PetRoom from './H5PetRoom.vue'
 import H5Stories from './H5Stories.vue'
@@ -66,7 +67,7 @@ const status=ref('')
 const authOpen=ref(false)
 const editOpen=ref(false)
 const editing=ref<Pet|null>(null)
-const issuingIdentity=ref(false)
+const identityScan=ref<{pet?:Pet}>()
 const area=ref(storedArea())
 const areaPicker=ref(false)
 const locating=ref(false)
@@ -181,7 +182,7 @@ function clearSession() {
   if(!user.value)return
   user.value=null;personal.value=[];social.value=emptySocial();selectedId.value=''
   accountRequest.value=null
-  editOpen.value=false;publishing.value=false;ensureSelection()
+  editOpen.value=false;identityScan.value=undefined;publishing.value=false;ensureSelection()
 }
 async function signed(next:User) {
   user.value=next;status.value=''
@@ -235,23 +236,25 @@ function closeRoom() {
 function addPet() {
   requireUser(()=>{
     if (personal.value.length>=3) {ElMessage.info('每个账号最多保留 3 个宠物档案');return}
-    issuingIdentity.value=false;editing.value=null;editOpen.value=true
+    editing.value=null;editOpen.value=true
   })
 }
-function editPet(pet:Pet) { issuingIdentity.value=false;editing.value=pet;editOpen.value=true }
-function registerIdentity(pet?:CloudPet) {
-  requireUser(()=>{
-    if (pet?.shared || pet?.identityNumber) return
-    if (!pet && personal.value.length>=3) {ElMessage.info('每个账号最多保留 3 个宠物档案');return}
-    issuingIdentity.value=true
-    editing.value=pet??null
-    editOpen.value=true
-  })
+function editPet(pet:Pet) { editing.value=pet;editOpen.value=true }
+function scanIdentity(pet?:CloudPet) {
+  if (!user.value || pet?.shared || pet?.species==='other') return
+  identityScan.value={pet}
 }
-function savedPet(pet:Pet) {
+function matchedPet(match:{id:string;identityNumber:string}) {
+  const pet=personal.value.find(item=>item.id===match.id)
+  if (!pet) return
+  pet.identityNumber=match.identityNumber
+  selectedId.value=pet.id
+}
+watch(tab,next=>{if (next!=='identity') identityScan.value=undefined})
+function savedPet(pet:Pet,scan:boolean) {
   personal.value=[pet,...personal.value.filter(item=>item.id!==pet.id)]
   selectedId.value=pet.id
-  if (issuingIdentity.value) navigate('identity')
+  if (scan) identityScan.value={pet}
   else if (tab.value==='me') openPetRecords()
   else if (tab.value==='home') navigate('identity')
 }
@@ -557,7 +560,7 @@ onBeforeUnmount(()=>{
         :focus-id="storyFocus" :show-mine="storyMine" @back="goHome" @login="login" @create="addPet"
         @changed="recordChanged" />
       <H5Identity v-else-if="tab==='identity'" :pets="cloudPets" :pet="currentPet" :loading="booting"
-        @select="selectedId=$event" @detail="openCloud('detail',$event)" @create="registerIdentity()" @enroll="registerIdentity" />
+        @select="selectedId=$event" @detail="openCloud('detail',$event)" @create="addPet" @scan="scanIdentity" />
       <H5Cloud v-else-if="tab==='cloud'" :pets="cloudPets" :selected-id="selectedId" :user="user"
         :section="cloudSection" :loading="booting" :records-revision="recordsRevision"
         @select="selectedId=$event" @section="openCloud" @back="closeCloudSection" @identity="navigate('identity')"
@@ -577,7 +580,9 @@ onBeforeUnmount(()=>{
     </nav>
 
     <H5Auth v-model="authOpen" @signed="signed" />
-    <H5PetEditor v-model="editOpen" :pet="editing" :issue-identity="issuingIdentity" @saved="savedPet" />
+    <H5PetEditor v-model="editOpen" :pet="editing" :issue-identity="tab==='identity'" @saved="savedPet" />
+    <H5IdentityScan v-if="identityScan" :pet="identityScan.pet" :pets="personal"
+      @matched="matchedPet" @close="identityScan=undefined" />
 
     <el-dialog v-model="areaPicker" title="选择商圈" class="h5-dialog" width="min(460px,92vw)" append-to-body>
       <button type="button" class="h5-secondary h5-locate" :disabled="locating" @click="locate"><el-icon><LocationFilled /></el-icon> {{ locating?'正在定位…':'使用当前位置' }}</button>
