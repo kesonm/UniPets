@@ -332,7 +332,7 @@ onShareTimeline(share.timeline)
       </view>
     </template>
     <template v-else-if="item?.kind === 'product'">
-      <ProductDetail :item="item" :scroll-top="pageScrollTop" :can-share-timeline="canShareTimeline" />
+      <ProductDetail :item="item" :scroll-top="pageScrollTop" />
     </template>
     <template v-else-if="event || item">
       <MedicalProjectDetail v-if="medicalProject" :item="medicalProject" :photos="institutionPhotos" :start="institutionStart"

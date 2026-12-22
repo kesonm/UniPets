@@ -15,18 +15,15 @@ import { api, confirm, go, message, productImage, productSkuImage, toast, user }
 import { submitAction } from '../lib/page'
 import { compactYuan, discountFoldText, promoPriceLabels, saveAmountText } from '../lib/promotions'
 import LoginCard from './LoginCard.vue'
-import TimelineShare from './TimelineShare.vue'
 import UiIcon from './UiIcon.vue'
 
 const props = withDefaults(
   defineProps<{
     item: Listing
     scrollTop?: number
-    canShareTimeline?: boolean
   }>(),
   {
     scrollTop: 0,
-    canShareTimeline: false,
   },
 )
 
@@ -404,14 +401,6 @@ function formatReviewDate(iso: string) {
           <text class="pd-nav-title">{{ item.title }}</text>
         </view>
         <view v-else class="pd-nav-spacer" />
-
-        <TimelineShare
-          v-if="canShareTimeline"
-          inline
-          :tone="navSolid ? 'light' : 'glass'"
-          label="发圈 ↗"
-          :copy-text="item.title"
-        />
       </view>
     </view>
 
